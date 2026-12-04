@@ -55,7 +55,7 @@ type Charge struct {
 	AccountID    string
 	TxID         string
 	Revision     int
-	Status       string // ATIVA or REMOVIDA_PELO_USUARIO_RECEBEDOR as stored; Get gives CONCLUIDA when paid
+	Status       string // ATIVA, REMOVIDA_PELO_USUARIO_RECEBEDOR or REMOVIDA_PELO_PSP as stored; Get gives CONCLUIDA when paid
 	Location     Location
 	Key          string
 	AmountCents  int64
@@ -94,6 +94,8 @@ type Store interface {
 	Charge(ctx context.Context, accountID, txID string) (Charge, bool, error)
 	// UpdateCharge stores c if its revision is still c.Revision-1.
 	UpdateCharge(ctx context.Context, c Charge) (bool, error)
+	// SetStatus changes the status of an ATIVA charge, keeping its revision; false when it is not ATIVA anymore.
+	SetStatus(ctx context.Context, accountID, txID, status string) (bool, error)
 }
 
 type Service struct {
@@ -289,9 +291,41 @@ func (s *Service) Get(ctx context.Context, accountID, txID string) (Charge, erro
 	if err != nil {
 		return Charge{}, err
 	}
-	if len(c.Paid) > 0 && c.Status == pix.CobActive {
-		c.Status = pix.CobConcluded
+	if c.Status != pix.CobActive {
+		return c, nil
 	}
+	if len(c.Paid) > 0 {
+		c.Status = pix.CobConcluded
+		return c, nil
+	}
+	return s.removeIfOrphan(ctx, c)
+}
+
+// removeIfOrphan removes an active charge whose chave left the account, or whose account is not active anymore: a payer
+// would pay the chave's new owner, or be refused. The API Pix counts a revision only on PUT and PATCH.
+func (s *Service) removeIfOrphan(ctx context.Context, c Charge) (Charge, error) {
+	owner, found, err := s.keys.AccountOf(ctx, c.Key)
+	if err != nil {
+		return Charge{}, err
+	}
+	if found && owner == c.AccountID {
+		a, err := s.accounts.Account(ctx, c.AccountID)
+		if err != nil {
+			return Charge{}, err
+		}
+		if a.Status == ledger.Active {
+			return c, nil
+		}
+	}
+	updated, err := s.store.SetStatus(ctx, c.AccountID, c.TxID, pix.CobRemovedByPSP)
+	if err != nil {
+		return Charge{}, err
+	}
+	if !updated {
+		// Changed meanwhile, by a PATCH or another read: what is stored wins.
+		return s.Get(ctx, c.AccountID, c.TxID)
+	}
+	c.Status = pix.CobRemovedByPSP
 	return c, nil
 }
 

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"pixfake/wallet/internal/brcode"
 	"pixfake/wallet/internal/jws"
 	"pixfake/wallet/internal/ledger"
@@ -58,6 +60,9 @@ func (p *fakePayments) ReceivedPix(_ context.Context, q payment.ReceivedQuery) (
 type fixture struct {
 	svc      *Service
 	payments *fakePayments
+	keys     fakeKeys
+	accounts *ledger.Ledger
+	pool     *pgxpool.Pool
 	signer   *jws.Signer
 	clock    time.Time
 }
@@ -80,9 +85,12 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{payments: &fakePayments{}, signer: signer, clock: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
-	keys := fakeKeys{anaKey: anaID, "bruno@example.com": brunoID, "closed@example.com": closed}
-	f.svc = New(accounts, keys, f.payments, NewPostgres(pool), signer, "pix.wallet.example", "RECIFE")
+	f := &fixture{
+		payments: &fakePayments{}, accounts: accounts, pool: pool, signer: signer,
+		clock: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
+		keys:  fakeKeys{anaKey: anaID, "bruno@example.com": brunoID, "closed@example.com": closed},
+	}
+	f.svc = New(accounts, f.keys, f.payments, NewPostgres(pool), signer, "pix.wallet.example", "RECIFE")
 	f.svc.now = func() time.Time { return f.clock }
 	return f
 }
@@ -357,6 +365,81 @@ func TestRevise(t *testing.T) {
 	f.payments.paid = []payment.Payment{{TxID: other}}
 	if _, err := f.svc.Revise(ctx, anaID, other, Revision{Remove: true}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("paid: %v", err)
+	}
+}
+
+func TestRemovedByPSP(t *testing.T) {
+	ctx := context.Background()
+	for name, change := range map[string]func(t *testing.T, f *fixture){
+		"chave deleted":    func(_ *testing.T, f *fixture) { delete(f.keys, anaKey) },
+		"chave of another": func(_ *testing.T, f *fixture) { f.keys[anaKey] = brunoID },
+		"account closed":   func(t *testing.T, f *fixture) { setStatus(t, f, ledger.Closed) },
+		"account blocked":  func(t *testing.T, f *fixture) { setStatus(t, f, ledger.Blocked) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			c, err := f.svc.Create(ctx, anaID, txID, input())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.svc.Revise(ctx, anaID, txID, Revision{PayerRequest: new(string)}); err != nil {
+				t.Fatal(err)
+			}
+			change(t, f)
+
+			got, err := f.svc.Get(ctx, anaID, txID)
+			if err != nil || got.Status != pix.CobRemovedByPSP || got.Revision != 1 {
+				t.Fatalf("Get = %+v, %v", got, err)
+			}
+			var status string
+			var revision int
+			if err := f.pool.QueryRow(ctx, `SELECT status, revision FROM charges WHERE account_id = $1 AND tx_id = $2`,
+				anaID, txID).Scan(&status, &revision); err != nil || status != pix.CobRemovedByPSP || revision != 1 {
+				t.Fatalf("stored = %s, %d, %v", status, revision, err)
+			}
+			if p := f.verify(t, mustPayload(t, f, c.Location.Token)); p.Status != pix.CobRemovedByPSP || p.Revisao != 1 {
+				t.Fatalf("payload = %s, revisao %d", p.Status, p.Revisao)
+			}
+			if _, err := f.svc.Revise(ctx, anaID, txID, Revision{Remove: true}); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Revise a removed charge: %v", err)
+			}
+			if reason, err := f.svc.PaymentReason(ctx, anaID, txID, 1250); err != nil || reason != "BE17" {
+				t.Fatalf("PaymentReason = %q, %v", reason, err)
+			}
+		})
+	}
+
+	t.Run("paid stays concluded", func(t *testing.T) {
+		f := newFixture(t)
+		if _, err := f.svc.Create(ctx, anaID, txID, input()); err != nil {
+			t.Fatal(err)
+		}
+		f.payments.paid = []payment.Payment{{TxID: txID, Status: payment.Settled}}
+		delete(f.keys, anaKey)
+		if got, err := f.svc.Get(ctx, anaID, txID); err != nil || got.Status != pix.CobConcluded {
+			t.Fatalf("Get = %+v, %v", got, err)
+		}
+	})
+
+	t.Run("removed by the receiver stays so", func(t *testing.T) {
+		f := newFixture(t)
+		if _, err := f.svc.Create(ctx, anaID, txID, input()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.svc.Revise(ctx, anaID, txID, Revision{Remove: true}); err != nil {
+			t.Fatal(err)
+		}
+		delete(f.keys, anaKey)
+		if got, err := f.svc.Get(ctx, anaID, txID); err != nil || got.Status != pix.CobRemovedByUser {
+			t.Fatalf("Get = %+v, %v", got, err)
+		}
+	})
+}
+
+func setStatus(t *testing.T, f *fixture, s ledger.AccountStatus) {
+	t.Helper()
+	if err := f.accounts.SetStatus(context.Background(), anaID, s); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -107,6 +107,12 @@ func (p *Postgres) UpdateCharge(ctx context.Context, c Charge) (bool, error) {
 	return tag.RowsAffected() == 1, err
 }
 
+func (p *Postgres) SetStatus(ctx context.Context, accountID, txID, status string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `UPDATE charges SET status = $3 WHERE account_id = $1 AND tx_id = $2 AND status = $4`,
+		accountID, txID, status, pix.CobActive)
+	return tag.RowsAffected() == 1, err
+}
+
 func marshalExtra(c Charge) (info, debtor []byte, err error) {
 	list := c.Info
 	if list == nil {

@@ -121,6 +121,8 @@ changes the key and its `kid`.
 
 A charge is `ATIVA` until a settled payment received with its txid arrives: it then reads `CONCLUIDA`. The wallet keeps no
 status of its own; it reads the payments. Expiry is `calendario.criacao` plus `calendario.expiracao` (default 86400 s).
+An active charge not yet paid becomes `REMOVIDA_PELO_PSP`, without a new `revisao`, when it is read after its `chave` left
+the account (deleted or claimed by another) or the account stopped being active (blocked or closed).
 
 ```sh
 curl -s -X PUT localhost:9091/api/v2/cob/a1b2c3d4e5f6a7b8c9d0e1f2a3 \
