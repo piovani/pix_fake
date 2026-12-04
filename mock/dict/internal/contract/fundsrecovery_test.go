@@ -3,6 +3,7 @@ package contract_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,9 @@ func TestSpecRequestsFundsRecovery(t *testing.T) {
 	if n := len(between(body, "<InfractionReports>", "</InfractionReports>")); n == 0 {
 		t.Fatalf("no reports\n%s", body)
 	}
+	if !strings.Contains(body, "<FundsRecoveryId>"+id+"</FundsRecoveryId>") || !strings.Contains(body, "<TransactionDepth>1</TransactionDepth>") {
+		t.Fatalf("the reports do not say which funds recovery opened them, and at what depth\n%s", body)
+	}
 	reports, err := s.svc.FundsRecoveryReports(ctx, reporter, id)
 	if err != nil || len(reports) != 2 {
 		t.Fatalf("reports = %+v, %v", reports, err)
@@ -92,7 +96,10 @@ func TestSpecRequestsFundsRecovery(t *testing.T) {
 	step("GET", "/event-notifications", "/event-notifications?Participant="+reporter+"&IncludeIndirectParticipants=false", "", as(reporter), http.StatusOK)
 	step("POST", "/funds-recoveries/{FundsRecoveryId}/refund", path+"/refund", withID(example("POST", "/funds-recoveries/{FundsRecoveryId}/refund")),
 		as(reporter), http.StatusOK)
-	step("GET", "/funds-recoveries/{FundsRecoveryId}/refunds", path+"/refunds", "", as(reporter), http.StatusOK)
+	body = step("GET", "/funds-recoveries/{FundsRecoveryId}/refunds", path+"/refunds", "", as(reporter), http.StatusOK)
+	if !strings.Contains(body, "<FundsRecoveryId>"+id+"</FundsRecoveryId>") {
+		t.Fatalf("the refunds do not say which funds recovery asked for them\n%s", body)
+	}
 	step("POST", "/funds-recoveries/{FundsRecoveryId}/tracking-graph", path+"/tracking-graph",
 		withID(example("POST", "/funds-recoveries/{FundsRecoveryId}/tracking-graph")), as(reporter), http.StatusGone)
 	step("POST", "/funds-recoveries/{FundsRecoveryId}/block", path+"/block", withID(example("POST", "/funds-recoveries/{FundsRecoveryId}/block")),
