@@ -117,6 +117,9 @@ func (s *Service) ResolveQRCode(ctx context.Context, accountID, payload string) 
 
 // resolveCharge reads the charge at location. The BR Code's amount and txid are ignored: the payload's prevail.
 func (s *Service) resolveCharge(ctx context.Context, accountID, location string) (QRResolution, error) {
+	if dueDate(location) {
+		return QRResolution{}, fmt.Errorf("%w: charges with a due date (cobv) are not supported yet", ErrQRCodeUnsupported)
+	}
 	if s.charges == nil {
 		return QRResolution{}, fmt.Errorf("%w: dynamic QR codes", ErrQRCodeUnsupported)
 	}
@@ -163,4 +166,16 @@ func (s *Service) resolveCharge(ctx context.Context, accountID, location string)
 		out.SuggestedCents = cents
 	}
 	return out, nil
+}
+
+// dueDate tells a location of a charge with a due date (/cobv/), whose amount is valor.final: the wallet does not pay those
+// yet. The host is not part of the path.
+func dueDate(location string) bool {
+	_, path, _ := strings.Cut(location, "/")
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "cobv" {
+			return true
+		}
+	}
+	return false
 }

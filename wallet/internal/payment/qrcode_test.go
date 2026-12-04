@@ -287,6 +287,21 @@ func TestPayDynamicQRCodeAmountEditable(t *testing.T) {
 	}
 }
 
+func TestPayDynamicQRCodeDueDate(t *testing.T) {
+	f := newFixture(t)
+	c := f.charge("12.00", false)
+	code, err := brcode.Encode(brcode.Code{URL: "pix.example.com/qr/v2/cobv/tok", Name: "Carla Dias", City: "Recife"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ResolveQRCode(context.Background(), anaID, code); !errors.Is(err, ErrQRCodeUnsupported) {
+		t.Fatalf("err = %v; want ErrQRCodeUnsupported", err)
+	}
+	if len(c.asked) != 0 {
+		t.Fatalf("the location was read for a charge with a due date: %v", c.asked)
+	}
+}
+
 func TestPayDynamicQRCodeRefused(t *testing.T) {
 	tests := map[string]struct {
 		change func(*fixture, *fakeCharges)

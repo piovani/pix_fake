@@ -157,7 +157,7 @@ Errors:
 - `FAILED_PRECONDITION`: the charge is paid (`CONCLUIDA`) or removed, or expired, or the location does not know it.
 - `INVALID_ARGUMENT`: a bad signature or payload, a txid that is not 26 to 35 letters and digits, or a zero charge the
   payer cannot change.
-- `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`).
+- `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`), and charges with a due date (a `/cobv/` location).
 - `UNAVAILABLE`: the location cannot be reached.
 
 ## MED
