@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,9 +40,19 @@ type fakePayments struct {
 	q    payment.ReceivedQuery
 }
 
+// Without Statuses it gives every payment in paid, as if all were settled.
 func (p *fakePayments) ReceivedPix(_ context.Context, q payment.ReceivedQuery) ([]payment.Payment, int, error) {
 	p.q = q
-	return p.paid, len(p.paid), p.err
+	if len(q.Statuses) == 0 {
+		return p.paid, len(p.paid), p.err
+	}
+	var out []payment.Payment
+	for _, got := range p.paid {
+		if slices.Contains(q.Statuses, got.Status) {
+			out = append(out, got)
+		}
+	}
+	return out, len(out), p.err
 }
 
 type fixture struct {
@@ -354,5 +365,68 @@ func TestAmount(t *testing.T) {
 		if got := Amount(cents); got != want {
 			t.Errorf("Amount(%d) = %s", cents, got)
 		}
+	}
+}
+
+func TestPaymentReason(t *testing.T) {
+	ctx := context.Background()
+	for name, tt := range map[string]struct {
+		in      func(*Input)
+		setup   func(t *testing.T, f *fixture)
+		account string
+		txid    string
+		cents   int64
+		want    string
+	}{
+		"accepted":        {want: ""},
+		"no such charge":  {txid: "outro42abcdefghijklmnopqrst", want: "BE17"},
+		"other account":   {account: brunoID, want: "BE17"},
+		"wrong amount":    {cents: 1251, want: "INDT"},
+		"editable amount": {in: func(i *Input) { i.Editable = true }, cents: 9999, want: ""},
+		"removed": {setup: func(t *testing.T, f *fixture) {
+			if _, err := f.svc.Revise(ctx, anaID, txID, Revision{Remove: true}); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "BE17"},
+		"expired": {in: func(i *Input) { i.Expiration = 60 }, setup: func(_ *testing.T, f *fixture) {
+			f.clock = f.clock.Add(time.Minute)
+		}, want: "BE17"},
+		"paid": {setup: func(_ *testing.T, f *fixture) {
+			f.payments.paid = []payment.Payment{{TxID: txID, Status: payment.Settled}}
+		}, want: "DUPL"},
+		"paid, waiting for the settlement": {setup: func(_ *testing.T, f *fixture) {
+			f.payments.paid = []payment.Payment{{TxID: txID, Status: payment.Pending}}
+		}, want: "DUPL"},
+		"a rejected payment": {setup: func(_ *testing.T, f *fixture) {
+			f.payments.paid = []payment.Payment{{TxID: txID, Status: payment.Rejected}}
+		}, want: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			in := input()
+			if tt.in != nil {
+				tt.in(&in)
+			}
+			if _, err := f.svc.Create(ctx, anaID, txID, in); err != nil {
+				t.Fatal(err)
+			}
+			if tt.setup != nil {
+				tt.setup(t, f)
+			}
+			account, txid, cents := anaID, txID, int64(1250)
+			if tt.account != "" {
+				account = tt.account
+			}
+			if tt.txid != "" {
+				txid = tt.txid
+			}
+			if tt.cents != 0 {
+				cents = tt.cents
+			}
+			got, err := f.svc.PaymentReason(ctx, account, txid, cents)
+			if err != nil || got != tt.want {
+				t.Fatalf("PaymentReason = %q, %v; want %q", got, err, tt.want)
+			}
+		})
 	}
 }

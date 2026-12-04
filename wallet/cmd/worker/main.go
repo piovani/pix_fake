@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"pixfake/wallet/internal/cob"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/med"
 	"pixfake/wallet/internal/payment"
@@ -65,6 +66,8 @@ func main() {
 	spi := pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
 	payments := payment.New(accounts, keys, dict, spi, payment.NewPostgres(pool), cfg.ISPB)
+	// checks the charges of the pacs.008 QRDN the wallet receives; the worker serves no location, so there is no signer
+	payments.WithOwnCharges(cob.New(accounts, keys, payments, cob.NewPostgres(pool), nil, cfg.PublicHost, cfg.QRCity))
 	fraud := med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

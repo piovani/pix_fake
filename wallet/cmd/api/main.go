@@ -72,6 +72,7 @@ func main() {
 		os.Exit(1)
 	}
 	charges := cob.New(accounts, keys, payments, cob.NewPostgres(pool), signer, cfg.PublicHost, cfg.QRCity)
+	payments.WithOwnCharges(charges)
 	web := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).Handler(), ReadHeaderTimeout: 5 * time.Second,
 	}

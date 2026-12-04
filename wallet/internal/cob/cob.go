@@ -295,6 +295,32 @@ func (s *Service) Get(ctx context.Context, accountID, txID string) (Charge, erro
 	return c, nil
 }
 
+// PaymentReason tells whether a payment of amountCents may pay the charge, for payment.OwnCharges: BE17 when the
+// charge does not exist, was removed or expired; DUPL when a payment of it was already received, pending included, since
+// the credit waits for the settlement; INDT when the amount differs from a fixed one; "" accepts it.
+func (s *Service) PaymentReason(ctx context.Context, accountID, txID string, amountCents int64) (string, error) {
+	c, found, err := s.store.Charge(ctx, accountID, txID)
+	if err != nil {
+		return "", err
+	}
+	if !found || c.Status != pix.CobActive || !s.now().Before(c.CreatedAt.Add(time.Duration(c.Expiration)*time.Second)) {
+		return "BE17", nil
+	}
+	_, n, err := s.payments.ReceivedPix(ctx, payment.ReceivedQuery{
+		AccountID: accountID, TxID: txID, Statuses: []payment.Status{payment.Pending, payment.Settled}, Limit: 1,
+	})
+	if err != nil {
+		return "", err
+	}
+	if n > 0 {
+		return "DUPL", nil
+	}
+	if !c.Editable && amountCents != c.AmountCents {
+		return "INDT", nil
+	}
+	return "", nil
+}
+
 // Payload is the signed payload of the charge at the location with token (GET /qr/v2/cob/{token}).
 func (s *Service) Payload(ctx context.Context, token string) (string, error) {
 	l, found, err := s.store.LocationByToken(ctx, token)

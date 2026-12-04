@@ -353,10 +353,17 @@ func isCode(err error, code string) bool {
 }
 
 func (p *Postgres) Received(ctx context.Context, q ReceivedQuery) ([]Payment, int, error) {
-	const where = `account_id = $1 AND direction = 'INBOUND' AND type IN ('PIX', 'BOOK_TRANSFER') AND status = 'SETTLED'
+	const where = `account_id = $1 AND direction = 'INBOUND' AND type IN ('PIX', 'BOOK_TRANSFER') AND status = ANY($5::text[])
 		AND ($2::timestamptz IS NULL OR finished_at >= $2) AND ($3::timestamptz IS NULL OR finished_at < $3)
 		AND ($4 = '' OR tx_id = $4)`
-	args := []any{q.AccountID, nullTime(q.From), nullTime(q.To), q.TxID}
+	statuses := []string{string(Settled)}
+	if len(q.Statuses) > 0 {
+		statuses = make([]string, len(q.Statuses))
+		for i, st := range q.Statuses {
+			statuses[i] = string(st)
+		}
+	}
+	args := []any{q.AccountID, nullTime(q.From), nullTime(q.To), q.TxID, statuses}
 	var total int
 	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM payments WHERE `+where, args...).Scan(&total); err != nil {
 		if isCode(err, "22P02") {
@@ -364,7 +371,7 @@ func (p *Postgres) Received(ctx context.Context, q ReceivedQuery) ([]Payment, in
 		}
 		return nil, 0, err
 	}
-	list, err := p.many(ctx, `SELECT `+columns+` FROM payments WHERE `+where+` ORDER BY finished_at, id LIMIT $5 OFFSET $6`,
+	list, err := p.many(ctx, `SELECT `+columns+` FROM payments WHERE `+where+` ORDER BY finished_at, id LIMIT $6 OFFSET $7`,
 		append(args, q.Limit, q.Offset)...)
 	return list, total, err
 }
