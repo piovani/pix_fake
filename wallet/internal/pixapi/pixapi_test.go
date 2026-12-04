@@ -103,13 +103,39 @@ func (p *fakePayments) ReceivedByEndToEnd(_ context.Context, _, endToEndID strin
 	return p.one, p.oneEr
 }
 
+// fakeAccounts behaves as ledger.Account: an unknown id, or one that is not a UUID, is ErrAccountNotFound.
+type fakeAccounts struct {
+	known map[string]bool
+	err   error
+	asked []string
+}
+
+func (a *fakeAccounts) Account(_ context.Context, accountID string) (ledger.Account, error) {
+	a.asked = append(a.asked, accountID)
+	if a.err != nil {
+		return ledger.Account{}, a.err
+	}
+	if !a.known[accountID] {
+		return ledger.Account{}, ledger.ErrAccountNotFound
+	}
+	return ledger.Account{ID: accountID, Status: ledger.Active}, nil
+}
+
 type fixture struct {
 	charges  *fakeCharges
 	payments *fakePayments
+	accounts *fakeAccounts
 	h        http.Handler
 }
 
 func newFixture() *fixture {
+	f := newFixtureWithoutAccounts()
+	f.accounts = &fakeAccounts{known: map[string]bool{anaID: true}}
+	f.h = New(f.charges, f.payments, []byte(`{"keys":[]}`)).WithAccounts(f.accounts).Handler()
+	return f
+}
+
+func newFixtureWithoutAccounts() *fixture {
 	f := &fixture{
 		charges: &fakeCharges{
 			charge: activeCharge(),
@@ -119,6 +145,19 @@ func newFixture() *fixture {
 	}
 	f.h = New(f.charges, f.payments, []byte(`{"keys":[]}`)).Handler()
 	return f
+}
+
+func (f *fixture) doAs(t *testing.T, method, path, body, accountID string) *httptest.ResponseRecorder {
+	t.Helper()
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, r)
+	req.Header.Set(AccountHeader, accountID)
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, req)
+	return rec
 }
 
 func activeCharge() cob.Charge {
@@ -183,21 +222,25 @@ const cobBodyJSON = `{
 	"infoAdicionais": [{"nome": "pedido", "valor": "42"}]
 }`
 
+var authRoutes = []struct{ method, path, body string }{
+	{http.MethodPut, "/api/v2/cob/" + txID, cobBodyJSON},
+	{http.MethodPost, "/api/v2/cob", cobBodyJSON},
+	{http.MethodPatch, "/api/v2/cob/" + txID, `{"solicitacaoPagador": "x"}`},
+	{http.MethodGet, "/api/v2/cob/" + txID, ""},
+	{http.MethodPost, "/api/v2/loc", `{"tipoCob": "cob"}`},
+	{http.MethodGet, "/api/v2/loc/7", ""},
+	{http.MethodGet, "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", ""},
+	{http.MethodGet, "/api/v2/pix/E123", ""},
+}
+
 func TestMissingAccountHeader(t *testing.T) {
-	routes := []struct{ method, path string }{
-		{http.MethodPut, "/api/v2/cob/" + txID},
-		{http.MethodPost, "/api/v2/cob"},
-		{http.MethodPatch, "/api/v2/cob/" + txID},
-		{http.MethodGet, "/api/v2/cob/" + txID},
-		{http.MethodPost, "/api/v2/loc"},
-		{http.MethodGet, "/api/v2/loc/7"},
-		{http.MethodGet, "/api/v2/pix"},
-		{http.MethodGet, "/api/v2/pix/E123"},
-	}
-	for _, r := range routes {
+	for _, r := range authRoutes {
 		t.Run(r.method+" "+r.path, func(t *testing.T) {
 			f := newFixture()
 			wantProblem(t, f.do(t, r.method, r.path, "{}", false), http.StatusForbidden, "AcessoNegado")
+			if len(f.accounts.asked) != 0 {
+				t.Errorf("accounts asked %v without a header", f.accounts.asked)
+			}
 		})
 	}
 	t.Run("blank header", func(t *testing.T) {
@@ -208,6 +251,86 @@ func TestMissingAccountHeader(t *testing.T) {
 		f.h.ServeHTTP(rec, req)
 		wantProblem(t, rec, http.StatusForbidden, "AcessoNegado")
 	})
+}
+
+func TestUnknownAccount(t *testing.T) {
+	ids := map[string]string{
+		"unknown UUID": "7c1e5b0a-3f2d-4e8a-9b6c-1d2e3f4a5b6c",
+		"not a UUID":   "not-a-uuid",
+	}
+	for name, id := range ids {
+		for _, r := range authRoutes {
+			t.Run(name+" "+r.method+" "+r.path, func(t *testing.T) {
+				f := newFixture()
+				wantProblem(t, f.doAs(t, r.method, r.path, r.body, id), http.StatusForbidden, "AcessoNegado")
+				if len(f.accounts.asked) != 1 || f.accounts.asked[0] != id {
+					t.Errorf("accounts asked %v, want [%s]", f.accounts.asked, id)
+				}
+				if f.charges.accountID != "" || f.payments.q.AccountID != "" || f.payments.e2eID != "" {
+					t.Error("handler ran for an unknown account")
+				}
+			})
+		}
+	}
+}
+
+func TestKnownAccountReachesEveryRoute(t *testing.T) {
+	for _, r := range authRoutes {
+		t.Run(r.method+" "+r.path, func(t *testing.T) {
+			f := newFixture()
+			rec := f.doAs(t, r.method, r.path, r.body, anaID)
+			if rec.Code >= 300 {
+				t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
+			}
+			if len(f.accounts.asked) != 1 || f.accounts.asked[0] != anaID {
+				t.Errorf("accounts asked %v", f.accounts.asked)
+			}
+		})
+	}
+}
+
+func TestAccountLookupError(t *testing.T) {
+	f := newFixture()
+	f.accounts.err = errors.New("db down")
+	wantProblem(t, f.do(t, http.MethodGet, "/api/v2/cob/"+txID, "", true), http.StatusInternalServerError, "ErroInternoDoServidor")
+	if f.charges.accountID != "" {
+		t.Error("handler ran after the account lookup failed")
+	}
+}
+
+// Without WithAccounts the header alone names the account, as before.
+func TestWithoutAccountsAnyIDPasses(t *testing.T) {
+	for _, id := range []string{"7c1e5b0a-3f2d-4e8a-9b6c-1d2e3f4a5b6c", "not-a-uuid"} {
+		for _, r := range authRoutes {
+			t.Run(id+" "+r.method+" "+r.path, func(t *testing.T) {
+				f := newFixtureWithoutAccounts()
+				rec := f.doAs(t, r.method, r.path, r.body, id)
+				if rec.Code >= 300 {
+					t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
+				}
+				if got := f.charges.accountID + f.payments.q.AccountID; f.payments.e2eID == "" && got != id {
+					t.Errorf("handler got account %q, want %q", got, id)
+				}
+			})
+		}
+	}
+	t.Run("missing header", func(t *testing.T) {
+		f := newFixtureWithoutAccounts()
+		wantProblem(t, f.do(t, http.MethodGet, "/api/v2/cob/"+txID, "", false), http.StatusForbidden, "AcessoNegado")
+	})
+}
+
+func TestPublicRoutesTakeNoAccount(t *testing.T) {
+	f := newFixture()
+	f.charges.payload = "jws"
+	for _, path := range []string{"/qr/v2/cob/tok7", "/qr/v2/jwks"} {
+		if rec := f.do(t, http.MethodGet, path, "", false); rec.Code != http.StatusOK {
+			t.Errorf("%s: status = %d; body %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	if len(f.accounts.asked) != 0 {
+		t.Errorf("accounts asked %v on public routes", f.accounts.asked)
+	}
 }
 
 func TestPutCob(t *testing.T) {
@@ -666,6 +789,8 @@ func TestListPixInvalid(t *testing.T) {
 		{"negative paginaAtual", window + "&paginacao.paginaAtual=-1"},
 		{"paginaAtual not a number", window + "&paginacao.paginaAtual=x"},
 		{"itensPorPagina not a number", window + "&paginacao.itensPorPagina=dez"},
+		{"paginaAtual above the limit", window + "&paginacao.paginaAtual=1000001"},
+		{"huge paginaAtual", window + "&paginacao.paginaAtual=9223372036854775807"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -680,6 +805,25 @@ func TestListPixError(t *testing.T) {
 	f.payments.err = errors.New("db down")
 	rec := f.do(t, http.MethodGet, "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", "", true)
 	wantProblem(t, rec, http.StatusInternalServerError, "ErroInternoDoServidor")
+}
+
+func TestListPixAtPageLimit(t *testing.T) {
+	f := newFixture()
+	rec := f.do(t, http.MethodGet, "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z"+
+		"&paginacao.paginaAtual=1000000&paginacao.itensPorPagina=1000", "", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	if f.payments.q.Offset != 1_000_000_000 {
+		t.Errorf("offset = %d", f.payments.q.Offset)
+	}
+}
+
+func TestListPixInvalidQueryFromService(t *testing.T) {
+	f := newFixture()
+	f.payments.err = fmt.Errorf("%w: offset", payment.ErrInvalid)
+	rec := f.do(t, http.MethodGet, "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", "", true)
+	wantProblem(t, rec, http.StatusBadRequest, "PixConsultaInvalida")
 }
 
 func TestGetPix(t *testing.T) {

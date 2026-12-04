@@ -40,14 +40,25 @@ type Payments interface {
 	ReceivedByEndToEnd(ctx context.Context, accountID, endToEndID string) (payment.Payment, error)
 }
 
+type Accounts interface {
+	Account(ctx context.Context, accountID string) (ledger.Account, error)
+}
+
 type Server struct {
 	charges  Charges
 	payments Payments
+	accounts Accounts
 	jwks     []byte
 }
 
 func New(charges Charges, payments Payments, jwks []byte) *Server {
 	return &Server{charges: charges, payments: payments, jwks: jwks}
+}
+
+// WithAccounts makes every authenticated route deny an account a does not know (or an id that is not a UUID).
+func (s *Server) WithAccounts(a Accounts) *Server {
+	s.accounts = a
+	return s
 }
 
 // Handler serves the API at /api/v2 and the locations at /qr/v2.
@@ -80,6 +91,17 @@ func (s *Server) auth(h handler) http.HandlerFunc {
 		if id == "" {
 			problem(w, http.StatusForbidden, "AcessoNegado", "Acesso Negado", "header "+AccountHeader+" required")
 			return
+		}
+		if s.accounts != nil {
+			_, err := s.accounts.Account(r.Context(), id)
+			if errors.Is(err, ledger.ErrAccountNotFound) {
+				problem(w, http.StatusForbidden, "AcessoNegado", "Acesso Negado", "unknown account")
+				return
+			}
+			if err != nil {
+				internal(w, r, err)
+				return
+			}
 		}
 		h(w, r, id)
 	}
@@ -344,6 +366,9 @@ func (s *Server) locView(l cob.Location) locView {
 	return locView{ID: l.ID, Location: s.charges.URL(l), TipoCob: "cob", Criacao: l.CreatedAt, TxID: l.TxID}
 }
 
+// maxPage keeps paginaAtual * itensPorPagina far from overflowing the offset.
+const maxPage = 1_000_000
+
 func (s *Server) listPix(w http.ResponseWriter, r *http.Request, accountID string) {
 	q := r.URL.Query()
 	from, err1 := time.Parse(time.RFC3339, q.Get("inicio"))
@@ -363,6 +388,10 @@ func (s *Server) listPix(w http.ResponseWriter, r *http.Request, accountID strin
 			*dst = n
 		}
 	}
+	if page > maxPage {
+		problem(w, http.StatusBadRequest, "PixConsultaInvalida", "Consulta inválida.", fmt.Sprintf("paginacao.paginaAtual up to %d", maxPage))
+		return
+	}
 	if size < 1 || size > 1000 {
 		problem(w, http.StatusBadRequest, "PixConsultaInvalida", "Consulta inválida.", "paginacao.itensPorPagina from 1 to 1000")
 		return
@@ -370,6 +399,10 @@ func (s *Server) listPix(w http.ResponseWriter, r *http.Request, accountID strin
 	list, total, err := s.payments.ReceivedPix(r.Context(), payment.ReceivedQuery{
 		AccountID: accountID, From: from, To: to, TxID: q.Get("txid"), Limit: size, Offset: page * size,
 	})
+	if errors.Is(err, payment.ErrInvalid) {
+		problem(w, http.StatusBadRequest, "PixConsultaInvalida", "Consulta inválida.", err.Error())
+		return
+	}
 	if err != nil {
 		internal(w, r, err)
 		return
