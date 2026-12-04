@@ -136,14 +136,14 @@ account.
 Simplifications against the real API:
 
 - No `cobv`, `lotecobv`, `rec`, webhooks or devolução.
-- Plain HTTP locally: `WALLET_QR_LOCATION_SCHEME=http`, as `make e2e` runs it. No certificates and no `x5t`.
+- Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`.
 - `X-Account-Id` instead of OAuth 2.0 and mTLS.
 
 | Variable | Default | |
 |----------|---------|-|
 | `WALLET_HTTP_ADDR` | `:9091` | where the API Pix and the locations listen |
 | `WALLET_PUBLIC_HOST` | `localhost:9091` | the host payers reach the locations at; the BR Codes carry it |
-| `WALLET_QR_LOCATION_SCHEME` | `https` | how the locations are read and the `jku` is written; `http` for the mocks |
+| `WALLET_QR_LOCATION_SCHEME` | `http` | how the locations are read and the `jku` is written: `http` for the local mocks, `https` in production |
 
 ### Paying dynamic QR codes
 

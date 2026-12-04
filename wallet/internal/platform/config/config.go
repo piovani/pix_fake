@@ -16,7 +16,8 @@ type Config struct {
 	MEDContactPhone string
 	// The city written in the QR codes the wallet makes: up to 15 characters.
 	QRCity string
-	// How the locations of dynamic QR codes are read: https in the real world, http against the mocks.
+	// How the locations of dynamic QR codes are read: https in the real world. The default is http, which the local
+	// mocks serve.
 	QRLocationScheme string
 	// Where the API Pix (/api/v2) and the locations of the wallet's charges (/qr/v2) listen, and the host payers reach
 	// them at: the BR Codes carry it.
@@ -37,7 +38,7 @@ func Load() Config {
 		MEDContactEmail:  env("WALLET_MED_CONTACT_EMAIL", "med@wallet.example"),
 		MEDContactPhone:  env("WALLET_MED_CONTACT_PHONE", "+5511900000000"),
 		QRCity:           env("WALLET_QR_CITY", "SAO PAULO"),
-		QRLocationScheme: env("WALLET_QR_LOCATION_SCHEME", "https"),
+		QRLocationScheme: env("WALLET_QR_LOCATION_SCHEME", "http"),
 		HTTPAddr:         env("WALLET_HTTP_ADDR", ":9091"),
 		PublicHost:       env("WALLET_PUBLIC_HOST", "localhost:9091"),
 	}
