@@ -73,7 +73,7 @@ func main() {
 	}
 	charges := cob.New(accounts, keys, payments, cob.NewPostgres(pool), signer, cfg.PublicHost, cfg.QRCity)
 	web := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).Handler(), ReadHeaderTimeout: 5 * time.Second,
+		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).Handler(), ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
 		slog.Info("listening", "addr", cfg.HTTPAddr, "api", "pix")
