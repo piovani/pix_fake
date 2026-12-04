@@ -96,6 +96,10 @@ if [ "$rc" -eq 0 ]; then
     if (exec 3<>"/dev/tcp/localhost/$WALLET_PORT") 2>/dev/null; then break; fi
     sleep 0.2
   done
+  for _ in $(seq 1 50); do
+    if (exec 3<>"/dev/tcp/localhost/$WALLET_HTTP_PORT") 2>/dev/null; then break; fi
+    sleep 0.2
+  done
   # the API has applied the migrations by now; the worker settles the payments
   DICT_BASE_URL="http://localhost:$DICT_PORT/api/v2" SPI_BASE_URL="http://localhost:$SPI_PORT/api/v1" \
     "$WORK/wallet-worker" >"$WORK/wallet-worker.log" 2>&1 &

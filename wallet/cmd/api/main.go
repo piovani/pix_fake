@@ -61,6 +61,11 @@ func main() {
 		slog.Error("listen", "addr", cfg.GRPCAddr, "err", err)
 		os.Exit(1)
 	}
+	httpLis, err := net.Listen("tcp", cfg.HTTPAddr)
+	if err != nil {
+		slog.Error("listen", "addr", cfg.HTTPAddr, "api", "pix", "err", err)
+		os.Exit(1)
+	}
 	accounts := ledger.New(pool)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
@@ -78,7 +83,7 @@ func main() {
 	}
 	go func() {
 		slog.Info("listening", "addr", cfg.HTTPAddr, "api", "pix")
-		if err := web.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := web.Serve(httpLis); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("serve http", "err", err)
 		}
 	}()
