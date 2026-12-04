@@ -158,12 +158,22 @@ type Store interface {
 	Close(ctx context.Context, id string, status Status, rejectCode, rejectReason string, at time.Time) (bool, error)
 	Unsent(ctx context.Context, before time.Time, limit int) ([]Payment, error)
 	List(ctx context.Context, q Query) ([]Payment, error)
+	Received(ctx context.Context, q ReceivedQuery) ([]Payment, int, error)
 
 	PendingBookTransfers(ctx context.Context, before time.Time, limit int) ([]Payment, error)
 	UnreportedBookTransfers(ctx context.Context, before time.Time, limit int) ([]Payment, error)
 	SetReport(ctx context.Context, id, status, reason string, at time.Time) error
 	RejectedReports(ctx context.Context, limit int) ([]Payment, error)
 	ResetReport(ctx context.Context, id string) (bool, error)
+}
+
+// ReceivedQuery selects the settled payments an account received (Pix and book transfers), oldest first.
+type ReceivedQuery struct {
+	AccountID string
+	From, To  time.Time // To excluded; zero means no bound
+	TxID      string
+	Limit     int
+	Offset    int
 }
 
 type Query struct {

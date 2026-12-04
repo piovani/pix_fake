@@ -6,7 +6,7 @@
 #
 #   make e2e
 #
-# The mocks listen on 18080 (DICT) and 18081 (SPI) and the wallet on 19090, so what you already have running on the
+# The mocks listen on 18080 (DICT) and 18081 (SPI) and the wallet on 19090 (gRPC) and 19091 (API Pix), so what you already have running on the
 # usual ports is not touched. The wallet leg uses its own schema in the wallet's database, dropped at the end, so the data
 # of `make up` stays. The SPI runs with a 2-second payment timeout, to try the timeout scenario without a 40-second wait.
 # The PostgreSQL containers are left running; stop them with `make db-down` in mock/dict and mock/spi, and
@@ -21,6 +21,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DICT_PORT="${DICT_PORT:-18080}"
 SPI_PORT="${SPI_PORT:-18081}"
 WALLET_PORT="${WALLET_PORT:-19090}"
+WALLET_HTTP_PORT="${WALLET_HTTP_PORT:-19091}"
 TIMEOUT="${PIX_E2E_TIMEOUT:-2s}"
 SCHEMA=""
 
@@ -70,7 +71,7 @@ echo "==> loading the seed data"
 echo "==> starting the mocks"
 DICT_ADDR=":$DICT_PORT" "$WORK/dict" >"$WORK/dict.log" 2>&1 &
 pids+=("$!")
-SPI_ADDR=":$SPI_PORT" SPI_POLL_WAIT=1s SPI_TIMEOUT="$TIMEOUT" SPI_DICT_URL="http://localhost:$DICT_PORT" "$WORK/spi" >"$WORK/spi.log" 2>&1 &
+SPI_ADDR=":$SPI_PORT" SPI_PUBLIC_URL="http://localhost:$SPI_PORT" SPI_POLL_WAIT=1s SPI_TIMEOUT="$TIMEOUT" SPI_DICT_URL="http://localhost:$DICT_PORT" "$WORK/spi" >"$WORK/spi.log" 2>&1 &
 pids+=("$!")
 wait_healthy "http://localhost:$DICT_PORT" dict
 wait_healthy "http://localhost:$SPI_PORT" spi
@@ -87,7 +88,8 @@ if [ "$rc" -eq 0 ]; then
   export WALLET_DATABASE_URL="postgres://wallet:wallet@localhost:5434/wallet?sslmode=disable&search_path=$SCHEMA"
   if [ -n "${WALLET_COVERDIR:-}" ]; then export GOCOVERDIR="$WALLET_COVERDIR"; fi
   "$WORK/wallet-seed"
-  WALLET_GRPC_ADDR=":$WALLET_PORT" DICT_BASE_URL="http://localhost:$DICT_PORT/api/v2" SPI_BASE_URL="http://localhost:$SPI_PORT/api/v1" \
+  WALLET_GRPC_ADDR=":$WALLET_PORT" WALLET_HTTP_ADDR=":$WALLET_HTTP_PORT" WALLET_PUBLIC_HOST="localhost:$WALLET_HTTP_PORT" \
+    WALLET_QR_LOCATION_SCHEME=http DICT_BASE_URL="http://localhost:$DICT_PORT/api/v2" SPI_BASE_URL="http://localhost:$SPI_PORT/api/v1" \
     "$WORK/wallet-api" >"$WORK/wallet.log" 2>&1 &
   pids+=("$!")
   for _ in $(seq 1 50); do
@@ -100,7 +102,7 @@ if [ "$rc" -eq 0 ]; then
   pids+=("$!")
 
   echo "==> running the wallet end-to-end tests"
-  (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_DICT_URL="http://localhost:$DICT_PORT/api/v2" \
+  (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="http://localhost:$WALLET_HTTP_PORT" WALLET_E2E_DICT_URL="http://localhost:$DICT_PORT/api/v2" \
     WALLET_E2E_SPI_URL="http://localhost:$SPI_PORT/api/v1" WALLET_E2E_BIN="$WORK" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
     go test -count=1 -v ./e2e) || rc=$?
 fi
