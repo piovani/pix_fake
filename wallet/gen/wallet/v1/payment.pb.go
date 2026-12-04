@@ -441,12 +441,15 @@ type ResolveQRCodeResponse struct {
 	ResolutionId string `protobuf:"bytes,1,opt,name=resolution_id,json=resolutionId,proto3" json:"resolution_id,omitempty"`
 	Payee        *Payee `protobuf:"bytes,2,opt,name=payee,proto3" json:"payee,omitempty"`
 	BookTransfer bool   `protobuf:"varint,3,opt,name=book_transfer,json=bookTransfer,proto3" json:"book_transfer,omitempty"`
-	// The amount the code sets: the payment must have it. 0 lets the payer choose.
+	// The amount to pay: the payment must have it, unless amount_editable, when it is only a suggestion (0 for none).
 	AmountCents int64 `protobuf:"varint,4,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"`
 	// The receiver's reconciliation id; the payment carries it.
 	TxId string `protobuf:"bytes,5,opt,name=tx_id,json=txId,proto3" json:"tx_id,omitempty"`
 	// Free text of the receiver, to show the payer.
-	Info          string `protobuf:"bytes,6,opt,name=info,proto3" json:"info,omitempty"`
+	Info           string `protobuf:"bytes,6,opt,name=info,proto3" json:"info,omitempty"`
+	AmountEditable bool   `protobuf:"varint,7,opt,name=amount_editable,json=amountEditable,proto3" json:"amount_editable,omitempty"`
+	// What the receiver asks the payer to write: the answer goes as the payment's message.
+	PayerRequest  string `protobuf:"bytes,8,opt,name=payer_request,json=payerRequest,proto3" json:"payer_request,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -519,6 +522,20 @@ func (x *ResolveQRCodeResponse) GetTxId() string {
 func (x *ResolveQRCodeResponse) GetInfo() string {
 	if x != nil {
 		return x.Info
+	}
+	return ""
+}
+
+func (x *ResolveQRCodeResponse) GetAmountEditable() bool {
+	if x != nil {
+		return x.AmountEditable
+	}
+	return false
+}
+
+func (x *ResolveQRCodeResponse) GetPayerRequest() string {
+	if x != nil {
+		return x.PayerRequest
 	}
 	return ""
 }
@@ -1270,14 +1287,16 @@ const file_wallet_v1_payment_proto_rawDesc = "" +
 	"\x14ResolveQRCodeRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x18\n" +
-	"\apayload\x18\x02 \x01(\tR\apayload\"\xd5\x01\n" +
+	"\apayload\x18\x02 \x01(\tR\apayload\"\xa3\x02\n" +
 	"\x15ResolveQRCodeResponse\x12#\n" +
 	"\rresolution_id\x18\x01 \x01(\tR\fresolutionId\x12&\n" +
 	"\x05payee\x18\x02 \x01(\v2\x10.wallet.v1.PayeeR\x05payee\x12#\n" +
 	"\rbook_transfer\x18\x03 \x01(\bR\fbookTransfer\x12!\n" +
 	"\famount_cents\x18\x04 \x01(\x03R\vamountCents\x12\x13\n" +
 	"\x05tx_id\x18\x05 \x01(\tR\x04txId\x12\x12\n" +
-	"\x04info\x18\x06 \x01(\tR\x04info\"\x98\x01\n" +
+	"\x04info\x18\x06 \x01(\tR\x04info\x12'\n" +
+	"\x0famount_editable\x18\a \x01(\bR\x0eamountEditable\x12#\n" +
+	"\rpayer_request\x18\b \x01(\tR\fpayerRequest\"\x98\x01\n" +
 	"\x19CreateStaticQRCodeRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x10\n" +

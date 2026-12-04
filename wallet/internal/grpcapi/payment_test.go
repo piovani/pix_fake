@@ -141,8 +141,14 @@ func TestQRCodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.resolved != [2]string{"acc", "000201"} || r.GetResolutionId() != "res-3" || r.GetAmountCents() != 2590 ||
-		r.GetTxId() != "pedido42" || r.GetInfo() != "Pedido 42" || r.GetPayee().GetName() != "Carla Dias" || r.GetBookTransfer() {
+		r.GetTxId() != "pedido42" || r.GetInfo() != "Pedido 42" || r.GetPayee().GetName() != "Carla Dias" || r.GetBookTransfer() ||
+		r.GetAmountEditable() {
 		t.Fatalf("resolved %v: %v", f.resolved, r)
+	}
+	f.qrResolution = payment.QRResolution{Resolution: payment.Resolution{ID: "res-4"}, SuggestedCents: 500, PayerRequest: "Pedido?"}
+	r, err = client.ResolveQRCode(ctx5(t), &walletv1.ResolveQRCodeRequest{AccountId: "acc", Payload: "000201"})
+	if err != nil || !r.GetAmountEditable() || r.GetAmountCents() != 500 || r.GetPayerRequest() != "Pedido?" {
+		t.Fatalf("editable: %v, %v", r, err)
 	}
 
 	q, err := client.CreateStaticQRCode(ctx5(t), &walletv1.CreateStaticQRCodeRequest{
@@ -206,6 +212,7 @@ func TestPaymentErrors(t *testing.T) {
 		{payment.ErrInvalid, codes.InvalidArgument},
 		{payment.ErrQRCodeInvalid, codes.InvalidArgument},
 		{payment.ErrQRCodeUnsupported, codes.Unimplemented},
+		{payment.ErrChargeUnavailable, codes.FailedPrecondition},
 		{ledger.ErrAccountNotFound, codes.NotFound},
 		{payment.ErrKeyNotFound, codes.NotFound},
 		{payment.ErrResolutionNotFound, codes.NotFound},

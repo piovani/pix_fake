@@ -12,9 +12,11 @@ service PaymentService {
   // Errors: NOT_FOUND, UNAVAILABLE.
   rpc ResolveKey(ResolveKeyRequest) returns (ResolveKeyResponse);
 
-  // ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does.
-  // Only static QR codes for now. Errors: INVALID_ARGUMENT (not a valid BR Code), UNIMPLEMENTED (dynamic or composite
-  // QR codes, Pix Saque), NOT_FOUND, UNAVAILABLE.
+  // ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
+  // dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. Errors:
+  // INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
+  // removed or expired), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
+  // the location).
   rpc ResolveQRCode(ResolveQRCodeRequest) returns (ResolveQRCodeResponse);
 
   // CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
@@ -72,12 +74,15 @@ message ResolveQRCodeResponse {
   string resolution_id = 1;
   Payee payee = 2;
   bool book_transfer = 3;
-  // The amount the code sets: the payment must have it. 0 lets the payer choose.
+  // The amount to pay: the payment must have it, unless amount_editable, when it is only a suggestion (0 for none).
   int64 amount_cents = 4;
   // The receiver's reconciliation id; the payment carries it.
   string tx_id = 5;
   // Free text of the receiver, to show the payer.
   string info = 6;
+  bool amount_editable = 7;
+  // What the receiver asks the payer to write: the answer goes as the payment's message.
+  string payer_request = 8;
 }
 
 message CreateStaticQRCodeRequest {

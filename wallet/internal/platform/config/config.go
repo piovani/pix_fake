@@ -16,6 +16,8 @@ type Config struct {
 	MEDContactPhone string
 	// The city written in the QR codes the wallet makes: up to 15 characters.
 	QRCity string
+	// How the locations of dynamic QR codes are read: https in the real world, http against the mocks.
+	QRLocationScheme string
 }
 
 // Load reads the environment, with the defaults of the local environment started by `make up`.
@@ -28,9 +30,10 @@ func Load() Config {
 		ISPB:        env("WALLET_ISPB", "99000001"),
 		OTLP:        env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
 
-		MEDContactEmail: env("WALLET_MED_CONTACT_EMAIL", "med@wallet.example"),
-		MEDContactPhone: env("WALLET_MED_CONTACT_PHONE", "+5511900000000"),
-		QRCity:          env("WALLET_QR_CITY", "SAO PAULO"),
+		MEDContactEmail:  env("WALLET_MED_CONTACT_EMAIL", "med@wallet.example"),
+		MEDContactPhone:  env("WALLET_MED_CONTACT_PHONE", "+5511900000000"),
+		QRCity:           env("WALLET_QR_CITY", "SAO PAULO"),
+		QRLocationScheme: env("WALLET_QR_LOCATION_SCHEME", "https"),
 	}
 }
 

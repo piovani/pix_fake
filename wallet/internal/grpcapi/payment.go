@@ -46,10 +46,14 @@ func (s *paymentService) ResolveQRCode(ctx context.Context, req *walletv1.Resolv
 	if err != nil {
 		return nil, paymentError("resolve qr code", err)
 	}
-	return &walletv1.ResolveQRCodeResponse{
+	out := &walletv1.ResolveQRCodeResponse{
 		ResolutionId: r.ID, Payee: toProtoPayee(r.Payee), BookTransfer: r.BookTransfer, AmountCents: r.AmountCents,
-		TxId: r.TxID, Info: r.Info,
-	}, nil
+		TxId: r.TxID, Info: r.Info, PayerRequest: r.PayerRequest, AmountEditable: r.AmountCents == 0,
+	}
+	if out.AmountEditable {
+		out.AmountCents = r.SuggestedCents
+	}
+	return out, nil
 }
 
 func (s *paymentService) CreateStaticQRCode(ctx context.Context, req *walletv1.CreateStaticQRCodeRequest) (*walletv1.CreateStaticQRCodeResponse, error) {
@@ -114,6 +118,8 @@ func paymentError(op string, err error) error {
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, payment.ErrQRCodeUnsupported):
 		return status.Error(codes.Unimplemented, err.Error())
+	case errors.Is(err, payment.ErrChargeUnavailable):
+		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, ledger.ErrAccountNotFound):
 		return status.Error(codes.NotFound, "account not found")
 	case errors.Is(err, payment.ErrKeyNotFound):
@@ -135,7 +141,7 @@ func paymentError(op string, err error) error {
 	case errors.Is(err, pix.ErrRateLimited):
 		return status.Error(codes.ResourceExhausted, "dict rate limit, try again later")
 	case errors.Is(err, pix.ErrUnavailable):
-		return status.Error(codes.Unavailable, "dict unavailable, try again later")
+		return status.Error(codes.Unavailable, "dict, spi or charge location unavailable, try again later")
 	}
 	slog.Error(op, "err", err)
 	return status.Error(codes.Internal, "internal error")

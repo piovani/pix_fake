@@ -186,6 +186,7 @@ type Service struct {
 	store    Store
 	ispb     string
 	city     string // of the QR codes the wallet makes
+	charges  Charges
 	now      func() time.Time
 }
 

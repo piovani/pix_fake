@@ -37,9 +37,11 @@ type PaymentServiceClient interface {
 	// ResolveKey looks the key up in the DICT, or in the wallet's records when it is the wallet's own (a book transfer).
 	// Errors: NOT_FOUND, UNAVAILABLE.
 	ResolveKey(ctx context.Context, in *ResolveKeyRequest, opts ...grpc.CallOption) (*ResolveKeyResponse, error)
-	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does.
-	// Only static QR codes for now. Errors: INVALID_ARGUMENT (not a valid BR Code), UNIMPLEMENTED (dynamic or composite
-	// QR codes, Pix Saque), NOT_FOUND, UNAVAILABLE.
+	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
+	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. Errors:
+	// INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
+	// removed or expired), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
+	// the location).
 	ResolveQRCode(ctx context.Context, in *ResolveQRCodeRequest, opts ...grpc.CallOption) (*ResolveQRCodeResponse, error)
 	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
 	// Errors: INVALID_ARGUMENT (the key is not of the account, or the fields do not fit in the code).
@@ -144,9 +146,11 @@ type PaymentServiceServer interface {
 	// ResolveKey looks the key up in the DICT, or in the wallet's records when it is the wallet's own (a book transfer).
 	// Errors: NOT_FOUND, UNAVAILABLE.
 	ResolveKey(context.Context, *ResolveKeyRequest) (*ResolveKeyResponse, error)
-	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does.
-	// Only static QR codes for now. Errors: INVALID_ARGUMENT (not a valid BR Code), UNIMPLEMENTED (dynamic or composite
-	// QR codes, Pix Saque), NOT_FOUND, UNAVAILABLE.
+	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
+	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. Errors:
+	// INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
+	// removed or expired), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
+	// the location).
 	ResolveQRCode(context.Context, *ResolveQRCodeRequest) (*ResolveQRCodeResponse, error)
 	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
 	// Errors: INVALID_ARGUMENT (the key is not of the account, or the fields do not fit in the code).
