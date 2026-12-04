@@ -65,9 +65,9 @@ func run(cfg config.Config, log *slog.Logger) error {
 	repo := postgres.NewRepository(pool)
 	svc := spi.NewService(repo, cfg.PollWait)
 	participants := pix.DefaultParticipants()
-	proc := pix.NewProcessor(svc, repo, participants, pix.AccountResponder{Accounts: repo}, log)
-	proc.Timeout = cfg.Timeout
 	charges := charge.New(repo, repo, participants, cfg.PublicURL)
+	proc := pix.NewProcessor(svc, repo, participants, charge.Responder{Charges: charges, Next: pix.AccountResponder{Accounts: repo}}, log)
+	proc.Timeout = cfg.Timeout
 	proc.OnSettled = charges.OnSettled
 	svc.SetHandler(proc)
 	go proc.RunExpiry(ctx, min(time.Second, cfg.Timeout/2))

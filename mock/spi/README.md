@@ -108,6 +108,13 @@ mock's port, so a wallet can pay a dynamic QR code (Manual de Padrões para Inic
   starts. Unknown token: `404` `CobPayloadNaoEncontrado`.
 - A `pacs.008` with `QRDN` and the charge's `TxId` that settles concludes it (`CONCLUIDA`, with the EndToEndId).
   `GET /mock/charges/{ispb}/{txid}` reads it; `DELETE` removes an active one (`REMOVIDA_PELO_USUARIO_RECEBEDOR`).
+- The simulated bank checks the charge of a `QRDN` payment before the account, and rejects it with:
+  - `BE17`: no charge with that `TxId`, removed, expired (`expiration` seconds after it was made), or the payment's key
+    or creditor account is not the charge's;
+  - `DUPL`: the charge was already concluded;
+  - `INDT`: the amount differs from the charge's and the charge is not `editable`.
+
+  Otherwise it answers by account, as in [Seed data](#seed-data).
 
 ## Seed data
 

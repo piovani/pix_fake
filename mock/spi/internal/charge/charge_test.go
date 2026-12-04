@@ -323,3 +323,72 @@ func TestControl(t *testing.T) {
 		t.Fatalf("unknown: %d", status)
 	}
 }
+
+type recorder struct{ calls int }
+
+func (r *recorder) Decide(context.Context, pix.Payment) pix.Decision {
+	r.calls++
+	return pix.Decision{Accept: true}
+}
+
+func TestResponder(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	now := time.Now()
+	e.svc.SetNow(func() time.Time { return now })
+	fixed, _ := e.create(t, charge.Input{Participant: alfa, Account: carlos, Key: key, AmountCents: 1050, Expiration: 600})
+	editable, _ := e.create(t, charge.Input{Participant: alfa, Account: carlos, Key: key, AmountCents: 1050, Editable: true})
+	removed, _ := e.create(t, charge.Input{Participant: alfa, Account: carlos, Key: key, AmountCents: 1050})
+	if _, err := e.svc.Remove(ctx, alfa, removed.TxID); err != nil {
+		t.Fatal(err)
+	}
+	concluded, _ := e.create(t, charge.Input{Participant: alfa, Account: carlos, Key: key, AmountCents: 1050})
+	if _, err := e.store.ConcludeCharge(ctx, alfa, concluded.TxID, "E1", now); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.SetNow(func() time.Time { return now.Add(time.Minute) })
+
+	pay := func(c charge.Charge) pix.Payment {
+		return pix.Payment{Kind: pix.KindPayment, Initiation: "QRDN", TxID: c.TxID, PayeeISPB: alfa, PayeeAccount: carlos,
+			PayeeKey: key, AmountCents: 1050}
+	}
+	tests := map[string]struct {
+		p    pix.Payment
+		code string // empty: passed on to Next
+	}{
+		"fixed amount":             {p: pay(fixed)},
+		"editable, another amount": {p: func() pix.Payment { p := pay(editable); p.AmountCents = 1; return p }()},
+		"unknown txid":             {p: func() pix.Payment { p := pay(fixed); p.TxID = "nope"; return p }(), code: "BE17"},
+		"removed":                  {p: pay(removed), code: "BE17"},
+		"another key":              {p: func() pix.Payment { p := pay(fixed); p.PayeeKey = "other@example.com"; return p }(), code: "BE17"},
+		"another account":          {p: func() pix.Payment { p := pay(fixed); p.PayeeAccount = "00999999"; return p }(), code: "BE17"},
+		"concluded":                {p: pay(concluded), code: "DUPL"},
+		"fixed, another amount":    {p: func() pix.Payment { p := pay(fixed); p.AmountCents = 1049; return p }(), code: "INDT"},
+		"not a dynamic QR code":    {p: func() pix.Payment { p := pay(removed); p.Initiation = "QRES"; return p }()},
+		"a return":                 {p: func() pix.Payment { p := pay(removed); p.Kind = pix.KindReturn; return p }()},
+		"not a simulated bank":     {p: func() pix.Payment { p := pay(removed); p.PayeeISPB = "99000001"; return p }()},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			next := &recorder{}
+			d := charge.Responder{Charges: e.svc, Next: next}.Decide(ctx, tc.p)
+			if tc.code == "" {
+				if next.calls != 1 || !d.Accept {
+					t.Fatalf("decision %+v, next called %d times; want it passed on", d, next.calls)
+				}
+				return
+			}
+			if next.calls != 0 || d.Accept || d.ReasonCode != tc.code || d.Detail == "" {
+				t.Fatalf("decision %+v, next called %d times; want %s", d, next.calls, tc.code)
+			}
+		})
+	}
+
+	t.Run("expired", func(t *testing.T) {
+		e.svc.SetNow(func() time.Time { return now.Add(600 * time.Second) }) // fixed expires 600 s after it was made
+		next := &recorder{}
+		if d := (charge.Responder{Charges: e.svc, Next: next}).Decide(ctx, pay(fixed)); d.ReasonCode != "BE17" || next.calls != 0 {
+			t.Fatalf("decision %+v, next called %d times; want BE17", d, next.calls)
+		}
+	})
+}
