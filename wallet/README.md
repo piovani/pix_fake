@@ -26,7 +26,10 @@ internal/pixkey        the wallet's keys, registered in the DICT
 internal/payment       payment flows and their status
 internal/brcode        the BR Code of Pix QR codes (EMV, CRC16)
 internal/med           the MED, as the payer's and as the payee's participant
-internal/pix           DICT and SPI clients, ISO 20022 messages
+internal/pix           DICT and SPI clients, ISO 20022 messages, the location reader of dynamic QR codes
+internal/cob           immediate charges (cob) and their locations, as the receiver's PSP
+internal/pixapi        HTTP: the API Pix (/api/v2) and the locations (/qr/v2)
+internal/jws           the signed payload of a dynamic QR code (JWS, RS256)
 internal/grpcapi       gRPC adapter, no business rules
 internal/platform      config, db, telemetry
 ```
@@ -37,7 +40,7 @@ Modules only use each other's exported API, never each other's tables.
 
 ```sh
 make up                  # repo root: both mocks + the wallet's database, migrated and seeded
-go run ./cmd/api         # gRPC on :9090
+go run ./cmd/api         # gRPC on :9090, the API Pix and the QR code locations on :9091
 go run ./cmd/worker      # without it, payments stay PENDING
 make proto               # after changing a .proto
 ```
@@ -74,8 +77,8 @@ Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `
   free text; nothing is stored. `ResolveQRCode` reads one (the "Pix Copia e Cola" text) and resolves its key: the
   payment must have the code's amount, if it sets one, and goes as `QRES` with the `tx_id` in the `pacs.008`. A code of
   another customer of the wallet makes a book transfer, reported as `QRES`. Received payments keep their `initiation`
-  and `tx_id`, so the receiver can reconcile them. Dynamic and composite codes and Pix Saque are refused for now
-  (`UNIMPLEMENTED`).
+  and `tx_id`, so the receiver can reconcile them. Composite codes and Pix Saque are refused (`UNIMPLEMENTED`).
+  Dynamic codes are read at their location, see [API Pix](#api-pix).
 - **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left). A
   `pacs.004` from another bank credits the payer on `ACCC`.
 - **Statement.** `GetStatement` is the money that moved; `ListPayments` is every payment with its status.
@@ -86,6 +89,76 @@ Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `
 
 **Worker jobs**, every 5 s: resend what the SPI didn't take, finish interrupted book transfers, send reports, release
 reservations no payment points to (after 10 min), and follow the MED.
+
+## API Pix
+
+The wallet is the receiver's PSP of dynamic QR codes: `cmd/api` serves a subset of the API Pix 2.10.0 on `WALLET_HTTP_ADDR`,
+and the locations payers read the charges at. The spec is Bacen's OpenAPI of the API Pix 2.10.0, kept unchanged in
+[`docs/api-pix/`](docs/api-pix/). SHA-256, to notice when Bacen replaces it:
+
+```
+5c39d711674551c2ce2ced9263724d58237ea84cf9594950a5c479a96e354310  openapi-2.10.0.yaml
+```
+
+| Route | |
+|-------|-|
+| `PUT /api/v2/cob/{txid}`, `POST /api/v2/cob` | create an immediate charge |
+| `GET /api/v2/cob/{txid}` | read it |
+| `PATCH /api/v2/cob/{txid}` | revise an active charge not yet paid, or remove it (`status` `REMOVIDA_PELO_USUARIO_RECEBEDOR`) |
+| `POST /api/v2/loc`, `GET /api/v2/loc/{id}` | locations (`tipoCob` `cob` only) |
+| `GET /api/v2/pix`, `GET /api/v2/pix/{e2eid}` | Pix received |
+| `GET /qr/v2/cob/{token}` | the location: the charge's payload, signed |
+| `GET /qr/v2/jwks` | the key that verifies the payload |
+
+Every `/api/v2` route takes the account's ID in the `X-Account-Id` header, a stand-in for OAuth 2.0 over mTLS: without it the
+answer is `403` `AcessoNegado`. The locations take no account.
+
+A charge's location is `{WALLET_PUBLIC_HOST}/qr/v2/cob/{token}`, without the protocol, as the BR Code carries it. Payers
+read it over `WALLET_QR_LOCATION_SCHEME`. The payload is a compact JWS (RFC 7515) signed with RS256. Its header has `kid`
+and `jku` (`{WALLET_QR_LOCATION_SCHEME}://{WALLET_PUBLIC_HOST}/qr/v2/jwks`) and no `x5t`, as there are no certificates; the
+verifier requires the `jku` on the location's host. The RSA key (2048 bits) is made when the API starts, so a restart
+changes the key and its `kid`.
+
+A charge is `ATIVA` until a settled payment received with its txid arrives: it then reads `CONCLUIDA`. The wallet keeps no
+status of its own; it reads the payments. Expiry is `calendario.criacao` plus `calendario.expiracao` (default 86400 s).
+
+```sh
+curl -s -X PUT localhost:9091/api/v2/cob/a1b2c3d4e5f6a7b8c9d0e1f2a3 \
+  -H 'X-Account-Id: 0a1b2c3d-0001-4000-8000-000000000001' \
+  -H 'Content-Type: application/json' \
+  -d '{"calendario": {"expiracao": 3600}, "valor": {"original": "12.00"},
+       "chave": "52998224725", "solicitacaoPagador": "Pedido 42"}'
+```
+
+The answer is `201` with the charge, its `location` and the `pixCopiaECola` to show. The `chave` must be a key of the
+account.
+
+Simplifications against the real API:
+
+- No `cobv`, `lotecobv`, `rec`, webhooks or devolução.
+- Plain HTTP locally: `WALLET_QR_LOCATION_SCHEME=http`, as `make e2e` runs it. No certificates and no `x5t`.
+- `X-Account-Id` instead of OAuth 2.0 and mTLS.
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_HTTP_ADDR` | `:9091` | where the API Pix and the locations listen |
+| `WALLET_PUBLIC_HOST` | `localhost:9091` | the host payers reach the locations at; the BR Codes carry it |
+| `WALLET_QR_LOCATION_SCHEME` | `https` | how the locations are read and the `jku` is written; `http` for the mocks |
+
+### Paying dynamic QR codes
+
+`ResolveQRCode` reads a dynamic BR Code's URL and fetches the location (5 s timeout), then checks the signature: RS256, the
+key of the header's `kid` in the JWKS at its `jku`, which must be on the location's host. The payload's `chave`,
+`valor.original` and `txid` prevail over the code's. With `modalidadeAlteracao` 1 the payer may change the amount, and the
+payload's amount is then a suggestion. The payment goes as `QRDN` with the charge's txid.
+
+Errors:
+
+- `FAILED_PRECONDITION`: the charge is paid (`CONCLUIDA`) or removed, or expired, or the location does not know it.
+- `INVALID_ARGUMENT`: a bad signature or payload, a txid that is not 26 to 35 letters and digits, or a zero charge the
+  payer cannot change.
+- `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`).
+- `UNAVAILABLE`: the location cannot be reached.
 
 ## MED
 
