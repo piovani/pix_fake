@@ -53,8 +53,10 @@ type Report struct {
 	BlockedCents  int64
 	BlockStatus   string
 	Result        string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// FundsRecoveryID is the funds recovery of another participant that opened the report, if any.
+	FundsRecoveryID string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type Refund struct {
@@ -75,11 +77,13 @@ type Refund struct {
 
 type Directory interface {
 	ListInfractionReports(ctx context.Context, p pix.ListReportsParams) ([]pix.InfractionReport, bool, error)
+	GetInfractionReport(ctx context.Context, id string) (pix.InfractionReport, error)
 	AcknowledgeInfractionReport(ctx context.Context, id string) (pix.InfractionReport, error)
 	CloseInfractionReport(ctx context.Context, id, result, fraudType, details string) (pix.InfractionReport, error)
 	ListRefunds(ctx context.Context, p pix.ListRefundsParams) (pix.RefundsPage, error)
 	GetRefund(ctx context.Context, id string) (pix.Refund, error)
 	CloseRefund(ctx context.Context, p pix.CloseRefundParams) (pix.Refund, error)
+	ListEventNotifications(ctx context.Context, cursor string) (pix.EventsPage, error)
 	ContestDirectory
 }
 
@@ -101,6 +105,7 @@ type Store interface {
 	// BlockedFor returns the AGREED report of the transaction whose block is still held.
 	BlockedFor(ctx context.Context, transactionID string) (Report, bool, error)
 	AwaitingAnalysis(ctx context.Context) ([]Report, error)
+	ReportsOfRecovery(ctx context.Context, recoveryID string) ([]Report, error)
 
 	Refund(ctx context.Context, id string) (Refund, bool, error)
 	// InsertRefund stores a new refund; one already stored is returned with created == false.
@@ -110,6 +115,8 @@ type Store interface {
 
 	Watermark(ctx context.Context, name string) (time.Time, error)
 	SetWatermark(ctx context.Context, name string, at time.Time) error
+	EventPosition(ctx context.Context, name string) (EventPosition, error)
+	SetEventPosition(ctx context.Context, name string, p EventPosition) error
 
 	ContestStore
 }
@@ -119,11 +126,12 @@ type Service struct {
 	accounts Accounts
 	payments Payments
 	store    Store
+	contact  Contact
 	now      func() time.Time
 }
 
-func New(dict Directory, accounts Accounts, payments Payments, store Store) *Service {
-	return &Service{dict: dict, accounts: accounts, payments: payments, store: store, now: time.Now}
+func New(dict Directory, accounts Accounts, payments Payments, store Store, contact Contact) *Service {
+	return &Service{dict: dict, accounts: accounts, payments: payments, store: store, contact: contact, now: time.Now}
 }
 
 const listLimit = 200
@@ -184,10 +192,12 @@ func (s *Service) onReport(ctx context.Context, r pix.InfractionReport) (bool, e
 				return false, err
 			}
 		}
-		if found && local.Status != ReportOpen {
+		// the funds recovery that opened it may have changed what it says
+		if found && (local.Status != ReportOpen && local.Status != ReportAcknowledged ||
+			local.Status == ReportAcknowledged && local.Situation == r.SituationType && local.Details == r.Details) {
 			return false, nil
 		}
-		local.Status = ReportAcknowledged
+		local.Status, local.Situation, local.Details = ReportAcknowledged, r.SituationType, r.Details
 		return true, s.saveReport(ctx, local)
 	case ReportCancelled:
 		if !found || local.Status == ReportCancelled {
@@ -219,7 +229,7 @@ func (s *Service) onReport(ctx context.Context, r pix.InfractionReport) (bool, e
 func (s *Service) block(ctx context.Context, r pix.InfractionReport) (Report, error) {
 	local := Report{
 		ID: r.ID, TransactionID: r.TransactionID, Status: ReportOpen, Situation: r.SituationType, Details: r.Details,
-		AmountCents: r.AmountCents, CreatedAt: s.now(),
+		AmountCents: r.AmountCents, FundsRecoveryID: r.FundsRecoveryID, CreatedAt: s.now(),
 	}
 	pay, found, err := s.payments.Received(ctx, r.TransactionID)
 	if err != nil {

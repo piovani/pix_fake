@@ -6,7 +6,7 @@ What comes first and what depends on what. No dates.
 flowchart LR
     P1["1. DICT mock<br/>Done"] --> P2["2. SPI mock<br/>Done"]
     P2 --> P3["3. Wallet<br/>Done"]
-    P3 --> P4["4. MED<br/>In progress"]
+    P3 --> P4["4. MED<br/>Done"]
     P4 --> P5["5. Pix Offline<br/>Later"]
     P5 --> P6["6. More Pix products<br/>Later"]
 ```
@@ -16,7 +16,7 @@ flowchart LR
 | 1 | DICT mock: Pix key directory | Done |
 | 2 | SPI mock: instant payment settlement | Done |
 | 3 | Wallet, its Pix integration and key reconciliation | Done |
-| 4 | MED: infraction reports, refunds, funds recovery | In progress |
+| 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
 | 6 | More Pix products: BR Code, charges, Pix Automático... | Later |
 
@@ -55,26 +55,19 @@ the DICT. Decisions:
   `EndToEndId` and makes the payment idempotent.
 - **No authentication yet.** The ISPB is fictional (`WALLET_ISPB`, default `99000001`).
 
+**4. MED** (fraud handling, where the DICT API puts it): in `mock/dict` the infraction reports, fraud markers,
+refunds, statistics, funds recovery (the `AUTOMATED` flow) and event notifications; in `mock/spi` the settled payments
+told to the DICT and the MED returns (`pacs.004` `FR01` and `BE08`), closing test [`e2e/med_test.go`](../e2e/med_test.go);
+in the wallet ([README](../wallet/README.md#med)) both sides. As the payee's participant it blocks the money reported,
+analyses it (`cmd/med`) and answers the refunds with a return; as the payer's it contests a payment (`ContestService`)
+with a report, or with a funds recovery that follows the money, and follows the DICT's event notifications.
+
 **Environment and quality**: `make up`/`setup`/`e2e`/`coverage`; CI with lint, tidy, staticcheck, govulncheck,
 generated code, unit, PostgreSQL and e2e tests (coverage floor 85%); Dependabot; contract tests; faults and a control API
 in both mocks; the [integration guide](integration-guide.md); the simulator; OpenTelemetry with Grafana.
 
 The Bacen specs were re-checked on 2026-11-25 (DICT API v2.13.0, SPI catalog 5.13, Interfaces manual 1.12). Re-check at
 every new version.
-
-## Phase 4: MED (in progress)
-
-Fraud handling. It extends `mock/dict`, where the DICT API puts it, and reaches the SPI (returns) and the wallet.
-
-- [x] `mock/dict`: infraction reports, fraud markers, refunds, statistics, funds recovery (the `AUTOMATED` flow) and
-  event notifications
-- [x] `mock/spi`: tells the DICT of every settled payment; MED returns (`pacs.004` `FR01` and `BE08`). Closing test:
-  [`e2e/med_test.go`](../e2e/med_test.go)
-- [x] Wallet as the payee's participant: acknowledges the reports against its customers, blocks the money, analyses
-  them (`cmd/med`) and answers the refunds with a return from the block
-- [x] Wallet as the payer's participant: a customer contests a payment (`ContestService`), the wallet reports it, asks for
-  the refund when the other bank agrees, and follows it until the money comes back
-- [ ] Wallet: funds recovery and its event notifications
 
 ## Phase 5: Pix Offline (later)
 

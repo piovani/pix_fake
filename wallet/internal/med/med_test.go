@@ -36,10 +36,24 @@ type fakeDICT struct {
 	loseAnswer bool
 	// conflictRefund makes the next refund answer that one is already open
 	conflictRefund bool
+
+	recoveries    map[string]pix.FundsRecovery
+	contact       pix.NewFundsRecovery // of the last funds recovery created
+	events        []pix.Event
+	eventsPerPage int
+	// rejectCursor answers the next list of events from a cursor as a bad request
+	rejectCursor bool
+	// failRefund makes the next refund of a funds recovery fail
+	failRefund bool
+	// refuseRecovery is the answer to creating a funds recovery
+	refuseRecovery error
 }
 
 func newDICT() *fakeDICT {
-	return &fakeDICT{clock: time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), reports: map[string]pix.InfractionReport{}, refunds: map[string]pix.Refund{}}
+	return &fakeDICT{
+		clock: time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), reports: map[string]pix.InfractionReport{}, refunds: map[string]pix.Refund{},
+		recoveries: map[string]pix.FundsRecovery{}, eventsPerPage: 2,
+	}
 }
 
 func (d *fakeDICT) tick() time.Time { d.clock = d.clock.Add(time.Second); return d.clock }
@@ -257,8 +271,10 @@ func newEnv(t *testing.T) *env {
 	}}
 	d := newDICT()
 	store := med.NewPostgres(pool)
-	return &env{dict: d, accounts: accounts, payments: payments, store: store, pool: pool, svc: med.New(d, accounts, payments, store)}
+	return &env{dict: d, accounts: accounts, payments: payments, store: store, pool: pool, svc: med.New(d, accounts, payments, store, contact)}
 }
+
+var contact = med.Contact{Email: "med@wallet.example", Phone: "+5511900000000"}
 
 func (e *env) sync(t *testing.T) int {
 	t.Helper()

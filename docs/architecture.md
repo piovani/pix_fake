@@ -138,6 +138,27 @@ sequenceDiagram
     W-->>U: contest REFUNDED (worker)
 ```
 
+With `track_funds`, the contest is a funds recovery: the DICT follows the money beyond the first account, and tells the
+wallet through event notifications.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant W as Wallet
+    participant D as DICT
+    participant B as Other banks
+
+    U->>W: ContestPayment (track_funds)
+    W->>D: funds recovery: tracking graph, a report on each transfer
+    B->>D: acknowledge, close each report
+    D-->>W: event FUNDS_RECOVERY_ANALYSED (worker reads it)
+    W->>D: refund the funds recovery: a FRAUD refund per agreed report
+    B->>D: return in the SPI, close the refunds
+    D-->>W: event FUNDS_RECOVERY_COMPLETED
+    W-->>U: contest REFUNDED with what came back of the payment
+```
+
 **The wallet as the payee's participant** (the money went to one of its customers):
 
 ```mermaid

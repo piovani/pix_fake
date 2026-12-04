@@ -239,9 +239,32 @@ money, analyse, and close `AGREED` (with a `FraudType`) or `DISAGREED`. An open 
 `OPERATIONAL_FLAW`) and closed with its `RtrId` as `RefundTransactionId`: `TOTALLY_ACCEPTED`, `PARTIALLY_ACCEPTED`, or
 `REJECTED` with a reason (`NO_BALANCE`...).
 
+**Funds recovery** (the money went on beyond the first account): instead of a report, the payer's participant creates
+one funds recovery, and the DICT opens a report on each transaction the money went through, each against the participant
+that received it.
+
+```xml
+<CreateFundsRecoveryRequest>
+  <Participant>99000001</Participant>
+  <FundsRecovery>
+    <RootTransactionId>E99000001202611141530a1B2c3D4e5F</RootTransactionId>
+    <SituationType>SCAM</SituationType>
+    <ReportDetails>Golpe do falso parente</ReportDetails>
+    <ContactInformation><Email>med@wallet.example</Email><Phone>+5511900000000</Phone></ContactInformation>
+  </FundsRecovery>
+</CreateFundsRecoveryRequest>
+```
+
+One per root transaction, ever (`FundsRecoveryForTransactionAlreadyExists`, even after a cancellation). The DICT tells
+you how it goes through `GET /event-notifications?Participant=...` (7 days, 200 a page, a `Cursor` only when there is a
+next page): `FUNDS_RECOVERY_ANALYSED` means every report was analysed, so ask for the refunds with
+`POST /funds-recoveries/{id}/refund`; `FUNDS_RECOVERY_COMPLETED` means every refund was closed, and
+`GET /funds-recoveries/{id}/refunds` says how. As a counterparty you get `FUNDS_RECOVERY_INFORMATION_UPDATED` and
+`FUNDS_RECOVERY_CANCELLED`; the reports themselves carry the `FundsRecoveryId`. The mock's rules (graph parameters,
+what each report blocks) are in the [DICT README](../mock/dict/README.md#med).
+
 To play the other bank, call the DICT with `X-Participant-ISPB: 99000002`, and have it return in the SPI with
-`POST /mock/inbound/returns` and `"reason": "FR01"`. Funds recovery (one request that tracks the money through several
-accounts) is in the [DICT README](../mock/dict/README.md#med).
+`POST /mock/inbound/returns` and `"reason": "FR01"`.
 
 ## Reading what the SPI sends
 

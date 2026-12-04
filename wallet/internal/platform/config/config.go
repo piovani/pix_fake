@@ -11,6 +11,9 @@ type Config struct {
 	SPIBaseURL  string
 	ISPB        string // the wallet's ISPB as a Pix participant
 	OTLP        string // where traces, metrics and logs go; OTEL_SDK_DISABLED=true turns them off
+	// How the other participants of a funds recovery of the MED reach the wallet's fraud team.
+	MEDContactEmail string
+	MEDContactPhone string
 }
 
 // Load reads the environment, with the defaults of the local environment started by `make up`.
@@ -22,6 +25,9 @@ func Load() Config {
 		SPIBaseURL:  env("SPI_BASE_URL", "http://localhost:8081/api/v1"),
 		ISPB:        env("WALLET_ISPB", "99000001"),
 		OTLP:        env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
+
+		MEDContactEmail: env("WALLET_MED_CONTACT_EMAIL", "med@wallet.example"),
+		MEDContactPhone: env("WALLET_MED_CONTACT_PHONE", "+5511900000000"),
 	}
 }
 

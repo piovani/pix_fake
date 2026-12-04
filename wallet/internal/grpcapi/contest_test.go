@@ -81,9 +81,13 @@ func TestContestPayment(t *testing.T) {
 		t.Fatalf("no situation: %v, %+v", err, f.in)
 	}
 
-	f.contest.Status, f.contest.RefundedCents, f.contest.ReturnID = med.ContestRefunded, 500, "D1"
+	if _, err := client.ContestPayment(ctx5(t), &walletv1.ContestPaymentRequest{PaymentId: "p1", TrackFunds: true}); err != nil || !f.in.TrackFunds {
+		t.Fatalf("tracking the funds: %v, %+v", err, f.in)
+	}
+
+	f.contest.Status, f.contest.RefundedCents, f.contest.ReturnID, f.contest.TrackFunds = med.ContestRefunded, 500, "D1", true
 	got, err := client.GetContest(ctx5(t), &walletv1.GetContestRequest{ContestId: "c1"})
-	if err != nil || got.Contest.Status != walletv1.ContestStatus_CONTEST_STATUS_REFUNDED || got.Contest.ReturnEndToEndId != "D1" {
+	if err != nil || got.Contest.Status != walletv1.ContestStatus_CONTEST_STATUS_REFUNDED || got.Contest.ReturnEndToEndId != "D1" || !got.Contest.TrackFunds {
 		t.Fatalf("get = %v, %v", got, err)
 	}
 	list, err := client.ListContests(ctx5(t), &walletv1.ListContestsRequest{AccountId: "a1"})

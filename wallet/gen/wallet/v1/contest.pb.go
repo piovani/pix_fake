@@ -84,8 +84,8 @@ type ContestStatus int32
 
 const (
 	ContestStatus_CONTEST_STATUS_UNSPECIFIED      ContestStatus = 0
-	ContestStatus_CONTEST_STATUS_OPENING          ContestStatus = 1 // the report is not in the DICT yet
-	ContestStatus_CONTEST_STATUS_REPORTED         ContestStatus = 2 // the bank that received the payment is analysing it
+	ContestStatus_CONTEST_STATUS_OPENING          ContestStatus = 1 // the report (or funds recovery) is not in the DICT yet
+	ContestStatus_CONTEST_STATUS_REPORTED         ContestStatus = 2 // the bank that received the payment is analysing it (the banks, for a funds recovery)
 	ContestStatus_CONTEST_STATUS_REFUND_REQUESTED ContestStatus = 3 // it agreed; the refund is asked
 	ContestStatus_CONTEST_STATUS_REFUNDED         ContestStatus = 4 // money came back, all or part (refunded_cents)
 	ContestStatus_CONTEST_STATUS_REJECTED         ContestStatus = 5 // the bank disagreed, or had nothing to give back (rejection)
@@ -148,7 +148,10 @@ type ContestPaymentRequest struct {
 	// What happened, up to 2000 characters. Required for CONTEST_SITUATION_OTHER.
 	Details string `protobuf:"bytes,3,opt,name=details,proto3" json:"details,omitempty"`
 	// A UUID v4.
-	RequestId     string `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	RequestId string `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	// Follow the money beyond the account that received it (a funds recovery of the MED). A payment can have only one,
+	// even if it was cancelled.
+	TrackFunds    bool `protobuf:"varint,5,opt,name=track_funds,json=trackFunds,proto3" json:"track_funds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -209,6 +212,13 @@ func (x *ContestPaymentRequest) GetRequestId() string {
 		return x.RequestId
 	}
 	return ""
+}
+
+func (x *ContestPaymentRequest) GetTrackFunds() bool {
+	if x != nil {
+		return x.TrackFunds
+	}
+	return false
 }
 
 type ContestPaymentResponse struct {
@@ -534,9 +544,11 @@ type Contest struct {
 	// When refunded: the return that brought the money back, a payment of type RETURN.
 	ReturnEndToEndId string `protobuf:"bytes,9,opt,name=return_end_to_end_id,json=returnEndToEndId,proto3" json:"return_end_to_end_id,omitempty"`
 	// When rejected: why, for the user.
-	Rejection     string                 `protobuf:"bytes,10,opt,name=rejection,proto3" json:"rejection,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Rejection string                 `protobuf:"bytes,10,opt,name=rejection,proto3" json:"rejection,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// A funds recovery: the money is followed beyond the account that received it.
+	TrackFunds    bool `protobuf:"varint,13,opt,name=track_funds,json=trackFunds,proto3" json:"track_funds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -655,18 +667,27 @@ func (x *Contest) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Contest) GetTrackFunds() bool {
+	if x != nil {
+		return x.TrackFunds
+	}
+	return false
+}
+
 var File_wallet_v1_contest_proto protoreflect.FileDescriptor
 
 const file_wallet_v1_contest_proto_rawDesc = "" +
 	"\n" +
-	"\x17wallet/v1/contest.proto\x12\twallet.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xaa\x01\n" +
+	"\x17wallet/v1/contest.proto\x12\twallet.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcb\x01\n" +
 	"\x15ContestPaymentRequest\x12\x1d\n" +
 	"\n" +
 	"payment_id\x18\x01 \x01(\tR\tpaymentId\x129\n" +
 	"\tsituation\x18\x02 \x01(\x0e2\x1b.wallet.v1.ContestSituationR\tsituation\x12\x18\n" +
 	"\adetails\x18\x03 \x01(\tR\adetails\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x04 \x01(\tR\trequestId\"F\n" +
+	"request_id\x18\x04 \x01(\tR\trequestId\x12\x1f\n" +
+	"\vtrack_funds\x18\x05 \x01(\bR\n" +
+	"trackFunds\"F\n" +
 	"\x16ContestPaymentResponse\x12,\n" +
 	"\acontest\x18\x01 \x01(\v2\x12.wallet.v1.ContestR\acontest\"2\n" +
 	"\x11GetContestRequest\x12\x1d\n" +
@@ -683,7 +704,7 @@ const file_wallet_v1_contest_proto_rawDesc = "" +
 	"\n" +
 	"contest_id\x18\x01 \x01(\tR\tcontestId\"E\n" +
 	"\x15CancelContestResponse\x12,\n" +
-	"\acontest\x18\x01 \x01(\v2\x12.wallet.v1.ContestR\acontest\"\xec\x03\n" +
+	"\acontest\x18\x01 \x01(\v2\x12.wallet.v1.ContestR\acontest\"\x8d\x04\n" +
 	"\aContest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -701,7 +722,9 @@ const file_wallet_v1_contest_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt*\xdf\x01\n" +
+	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1f\n" +
+	"\vtrack_funds\x18\r \x01(\bR\n" +
+	"trackFunds*\xdf\x01\n" +
 	"\x10ContestSituation\x12!\n" +
 	"\x1dCONTEST_SITUATION_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16CONTEST_SITUATION_SCAM\x10\x01\x12&\n" +

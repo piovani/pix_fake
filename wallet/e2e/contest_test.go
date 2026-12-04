@@ -76,6 +76,53 @@ func (e env) bankAnalyses(t *testing.T, report, result string) {
 		`</InfractionReportId><Participant>`+bankAlfa+`</Participant>`+fraud+`<AnalysisResult>`+result+`</AnalysisResult></CloseInfractionReportRequest>`, http.StatusOK, nil)
 }
 
+// openRefundOn finds the open refund asked of Banco Alfa on the transaction, and its amount.
+func (e env) openRefundOn(t *testing.T, e2e string) (string, string) {
+	t.Helper()
+	var refunds struct {
+		Refunds []dictRefund `xml:"Refunds>Refund"`
+	}
+	e.asBank(t, http.MethodGet, "/refunds?Participant="+bankAlfa+"&ParticipantRole=CONTESTED&Status=OPEN&Limit=200", "", http.StatusOK, &refunds)
+	for _, f := range refunds.Refunds {
+		var full struct {
+			Refund struct {
+				TransactionID string `xml:"TransactionId"`
+				Amount        string `xml:"RefundAmount"`
+			} `xml:"Refund"`
+		}
+		e.asBank(t, http.MethodGet, "/refunds/"+f.ID, "", http.StatusOK, &full)
+		if full.Refund.TransactionID == e2e {
+			return f.ID, full.Refund.Amount
+		}
+	}
+	t.Fatalf("no refund was asked on %s", e2e)
+	return "", ""
+}
+
+// bankReturns has Banco Alfa send the money of the transaction back in the SPI as a return of the MED, and close the
+// refund with it. It returns the return's EndToEndId.
+func (e env) bankReturns(t *testing.T, e2e, refundID string) string {
+	t.Helper()
+	resp, err := http.Post(e.spi+"/mock/inbound/returns", "application/json",
+		bytes.NewReader([]byte(`{"end_to_end_id":"`+e2e+`","reason":"FR01"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ret struct {
+		ID string `json:"id"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&ret)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || err != nil || ret.ID == "" {
+		t.Fatalf("the simulated bank could not return: %v", err)
+	}
+	e.mockPayment(t, ret.ID, func(p map[string]any) bool { return p["status"] == "SETTLED" })
+	e.asBank(t, http.MethodPost, "/refunds/"+refundID+"/close", `<CloseRefundRequest><RefundId>`+refundID+`</RefundId><Participant>`+bankAlfa+
+		`</Participant><RefundAnalysisResult>TOTALLY_ACCEPTED</RefundAnalysisResult><RefundTransactionId>`+ret.ID+
+		`</RefundTransactionId></CloseRefundRequest>`, http.StatusOK, nil)
+	return ret.ID
+}
+
 func TestContestRefunded(t *testing.T) {
 	e := needMED(t)
 	contests := e.contests
@@ -99,52 +146,14 @@ func TestContestRefunded(t *testing.T) {
 	e.bankAnalyses(t, report, "AGREED")
 	e.waitContest(t, contests, c.Id, walletv1.ContestStatus_CONTEST_STATUS_REFUND_REQUESTED)
 
-	var refunds struct {
-		Refunds []dictRefund `xml:"Refunds>Refund"`
+	refundID, amount := e.openRefundOn(t, paid.EndToEndId)
+	if amount != "45.00" {
+		t.Fatalf("refund asked for %s", amount)
 	}
-	e.asBank(t, http.MethodGet, "/refunds?Participant="+bankAlfa+"&ParticipantRole=CONTESTED&Status=OPEN&Limit=200", "", http.StatusOK, &refunds)
-	refundID := ""
-	for _, f := range refunds.Refunds {
-		var full struct {
-			Refund struct {
-				ID            string `xml:"Id"`
-				TransactionID string `xml:"TransactionId"`
-				Amount        string `xml:"RefundAmount"`
-			} `xml:"Refund"`
-		}
-		e.asBank(t, http.MethodGet, "/refunds/"+f.ID, "", http.StatusOK, &full)
-		if full.Refund.TransactionID == paid.EndToEndId {
-			if full.Refund.Amount != "45.00" {
-				t.Fatalf("refund asked for %s", full.Refund.Amount)
-			}
-			refundID = f.ID
-		}
-	}
-	if refundID == "" {
-		t.Fatal("the wallet asked for no refund")
-	}
-
-	// Banco Alfa sends the money back in the SPI as a return of the MED, and closes the refund with it.
-	resp, err := http.Post(e.spi+"/mock/inbound/returns", "application/json",
-		bytes.NewReader([]byte(`{"end_to_end_id":"`+paid.EndToEndId+`","reason":"FR01"}`)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ret struct {
-		ID string `json:"id"`
-	}
-	err = json.NewDecoder(resp.Body).Decode(&ret)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated || err != nil || ret.ID == "" {
-		t.Fatalf("the simulated bank could not return: %v", err)
-	}
-	e.mockPayment(t, ret.ID, func(p map[string]any) bool { return p["status"] == "SETTLED" })
-	e.asBank(t, http.MethodPost, "/refunds/"+refundID+"/close", `<CloseRefundRequest><RefundId>`+refundID+`</RefundId><Participant>`+bankAlfa+
-		`</Participant><RefundAnalysisResult>TOTALLY_ACCEPTED</RefundAnalysisResult><RefundTransactionId>`+ret.ID+
-		`</RefundTransactionId></CloseRefundRequest>`, http.StatusOK, nil)
+	rtr := e.bankReturns(t, paid.EndToEndId, refundID)
 
 	done := e.waitContest(t, contests, c.Id, walletv1.ContestStatus_CONTEST_STATUS_REFUNDED)
-	if done.RefundedCents != 4500 || done.ReturnEndToEndId != ret.ID {
+	if done.RefundedCents != 4500 || done.ReturnEndToEndId != rtr {
 		t.Fatalf("contest: %v", done)
 	}
 	eventually(t, "the return credited", func() bool { return e.balance(t).AvailableCents == before.AvailableCents+4500 })
