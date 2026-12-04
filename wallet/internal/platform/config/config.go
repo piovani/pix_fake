@@ -14,6 +14,8 @@ type Config struct {
 	// How the other participants of a funds recovery of the MED reach the wallet's fraud team.
 	MEDContactEmail string
 	MEDContactPhone string
+	// The city written in the QR codes the wallet makes: up to 15 characters.
+	QRCity string
 }
 
 // Load reads the environment, with the defaults of the local environment started by `make up`.
@@ -28,6 +30,7 @@ func Load() Config {
 
 		MEDContactEmail: env("WALLET_MED_CONTACT_EMAIL", "med@wallet.example"),
 		MEDContactPhone: env("WALLET_MED_CONTACT_PHONE", "+5511900000000"),
+		QRCity:          env("WALLET_QR_CITY", "SAO PAULO"),
 	}
 }
 

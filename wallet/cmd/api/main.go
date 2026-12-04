@@ -54,7 +54,7 @@ func main() {
 	accounts := ledger.New(pool)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
-	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), payment.NewPostgres(pool), cfg.ISPB)
+	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), payment.NewPostgres(pool), cfg.ISPB).WithCity(cfg.QRCity)
 	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()))
 	grpcapi.RegisterContests(srv, med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone}))
 

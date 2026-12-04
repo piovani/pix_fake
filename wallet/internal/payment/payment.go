@@ -71,6 +71,9 @@ type Resolution struct {
 	ExpiresAt      time.Time
 	BookTransfer   bool
 	PayeeAccountID string
+	Initiation     string // DICT, or QRES for a static QR code
+	TxID           string // the receiver's reconciliation id, from the QR code
+	AmountCents    int64  // set by the QR code; 0 lets the payer choose
 }
 
 type Payment struct {
@@ -87,6 +90,8 @@ type Payment struct {
 	RequestID         string
 	ReturnReason      string // of a return: MD06, BE08 or FR01
 	ReturnedCents     int64
+	Initiation        string // MANU, DICT, QRES or QRDN; empty for a return
+	TxID              string
 	Counterparty      Payee
 	Message           string
 	RejectCode        string
@@ -180,19 +185,33 @@ type Service struct {
 	bank     Bank
 	store    Store
 	ispb     string
+	city     string // of the QR codes the wallet makes
 	now      func() time.Time
 }
 
 func New(accounts Accounts, keys Keys, dict Directory, bank Bank, store Store, ispb string) *Service {
-	return &Service{accounts: accounts, keys: keys, dict: dict, bank: bank, store: store, ispb: ispb, now: time.Now}
+	return &Service{accounts: accounts, keys: keys, dict: dict, bank: bank, store: store, ispb: ispb, city: DefaultCity, now: time.Now}
+}
+
+// WithCity sets the city written in the QR codes the wallet makes.
+func (s *Service) WithCity(city string) *Service {
+	if city != "" {
+		s.city = city
+	}
+	return s
 }
 
 // A key of another customer of the wallet never goes to the DICT.
 func (s *Service) ResolveKey(ctx context.Context, accountID, key string) (Resolution, error) {
-	if accountID == "" || key == "" {
+	return s.resolve(ctx, Resolution{AccountID: accountID, Key: key, Initiation: "DICT"})
+}
+
+// resolve completes res, which carries the account, the key and what a QR code fixes.
+func (s *Service) resolve(ctx context.Context, res Resolution) (Resolution, error) {
+	if res.AccountID == "" || res.Key == "" {
 		return Resolution{}, fmt.Errorf("%w: account and key required", ErrInvalid)
 	}
-	acct, err := s.accounts.Account(ctx, accountID)
+	acct, err := s.accounts.Account(ctx, res.AccountID)
 	if err != nil {
 		return Resolution{}, err
 	}
@@ -202,7 +221,8 @@ func (s *Service) ResolveKey(ctx context.Context, accountID, key string) (Resolu
 		return Resolution{}, err
 	}
 	tag(ctx, e2e, "")
-	res := Resolution{AccountID: acct.ID, Key: key, EndToEndID: e2e, ExpiresAt: now.Add(ResolutionTTL)}
+	key := res.Key
+	res.AccountID, res.EndToEndID, res.ExpiresAt = acct.ID, e2e, now.Add(ResolutionTTL)
 
 	owner, own, err := s.keys.AccountOf(ctx, key)
 	if err != nil {
@@ -273,6 +293,9 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 		return Payment{}, ErrResolutionNotFound
 	}
 	tag(ctx, res.EndToEndID, "")
+	if res.AmountCents > 0 && in.AmountCents != res.AmountCents {
+		return Payment{}, fmt.Errorf("%w: the QR code sets the amount to %d cents", ErrInvalid, res.AmountCents)
+	}
 	if existing, found, err := s.store.ByResolution(ctx, res.ID); err != nil {
 		return Payment{}, err
 	} else if found {
@@ -305,7 +328,7 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 	stored, created, err := s.store.Insert(ctx, Payment{
 		AccountID: acct.ID, Direction: Outbound, Type: TypePix, Status: Pending, AmountCents: in.AmountCents,
 		EndToEndID: res.EndToEndID, ResolutionID: res.ID, ReservationID: rsv.ID, Counterparty: res.Payee,
-		Message: in.Message, CreatedAt: at,
+		Message: in.Message, Initiation: res.Initiation, TxID: res.TxID, CreatedAt: at,
 	})
 	if err != nil {
 		// Nothing was recorded, so the money must not stay held. If this fails too, repeating the call finishes it.
@@ -387,6 +410,8 @@ func (s *Service) orderOf(ctx context.Context, p Payment) ([]byte, error) {
 			Account: p.Counterparty.AccountNumber, AccountType: p.Counterparty.AccountType,
 		},
 		Key:        p.Counterparty.Key,
+		Initiation: p.Initiation,
+		TxID:       p.TxID,
 		Message:    p.Message,
 		AcceptedAt: p.CreatedAt,
 	}, s.now())

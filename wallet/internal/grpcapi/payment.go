@@ -18,6 +18,8 @@ import (
 // Payments is what the API needs from the payment module.
 type Payments interface {
 	ResolveKey(ctx context.Context, accountID, key string) (payment.Resolution, error)
+	ResolveQRCode(ctx context.Context, accountID, payload string) (payment.QRResolution, error)
+	StaticQRCode(ctx context.Context, in payment.StaticQRInput) (string, error)
 	Pay(ctx context.Context, in payment.PayInput) (payment.Payment, error)
 	Get(ctx context.Context, id string) (payment.Payment, error)
 	List(ctx context.Context, in payment.ListInput) (payment.Page, error)
@@ -37,6 +39,27 @@ func (s *paymentService) ResolveKey(ctx context.Context, req *walletv1.ResolveKe
 		return nil, paymentError("resolve key", err)
 	}
 	return &walletv1.ResolveKeyResponse{ResolutionId: r.ID, Payee: toProtoPayee(r.Payee), BookTransfer: r.BookTransfer}, nil
+}
+
+func (s *paymentService) ResolveQRCode(ctx context.Context, req *walletv1.ResolveQRCodeRequest) (*walletv1.ResolveQRCodeResponse, error) {
+	r, err := s.payments.ResolveQRCode(ctx, req.GetAccountId(), req.GetPayload())
+	if err != nil {
+		return nil, paymentError("resolve qr code", err)
+	}
+	return &walletv1.ResolveQRCodeResponse{
+		ResolutionId: r.ID, Payee: toProtoPayee(r.Payee), BookTransfer: r.BookTransfer, AmountCents: r.AmountCents,
+		TxId: r.TxID, Info: r.Info,
+	}, nil
+}
+
+func (s *paymentService) CreateStaticQRCode(ctx context.Context, req *walletv1.CreateStaticQRCodeRequest) (*walletv1.CreateStaticQRCodeResponse, error) {
+	payload, err := s.payments.StaticQRCode(ctx, payment.StaticQRInput{
+		AccountID: req.GetAccountId(), Key: req.GetKey(), AmountCents: req.GetAmountCents(), TxID: req.GetTxId(), Info: req.GetInfo(),
+	})
+	if err != nil {
+		return nil, paymentError("create static qr code", err)
+	}
+	return &walletv1.CreateStaticQRCodeResponse{Payload: payload}, nil
 }
 
 func (s *paymentService) CreatePayment(ctx context.Context, req *walletv1.CreatePaymentRequest) (*walletv1.CreatePaymentResponse, error) {
@@ -87,8 +110,10 @@ func (s *paymentService) ReturnPayment(ctx context.Context, req *walletv1.Return
 
 func paymentError(op string, err error) error {
 	switch {
-	case errors.Is(err, payment.ErrInvalid):
+	case errors.Is(err, payment.ErrInvalid), errors.Is(err, payment.ErrQRCodeInvalid):
 		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, payment.ErrQRCodeUnsupported):
+		return status.Error(codes.Unimplemented, err.Error())
 	case errors.Is(err, ledger.ErrAccountNotFound):
 		return status.Error(codes.NotFound, "account not found")
 	case errors.Is(err, payment.ErrKeyNotFound):
@@ -154,7 +179,7 @@ func toProtoPayment(p payment.Payment) *walletv1.Payment {
 		Id: p.ID, AccountId: p.AccountID, Direction: directions[p.Direction], Type: types[p.Type], Status: statuses[p.Status],
 		AmountCents: p.AmountCents, EndToEndId: p.EndToEndID, Counterparty: toProtoPayee(p.Counterparty), Message: p.Message,
 		RejectCode: p.RejectCode, RejectReason: p.RejectReason, CreatedAt: timestamppb.New(p.CreatedAt),
-		OriginalPaymentId: p.OriginalPaymentID, ReturnedCents: p.ReturnedCents,
+		OriginalPaymentId: p.OriginalPaymentID, ReturnedCents: p.ReturnedCents, Initiation: p.Initiation, TxId: p.TxID,
 	}
 	if !p.FinishedAt.IsZero() {
 		out.FinishedAt = timestamppb.New(p.FinishedAt)

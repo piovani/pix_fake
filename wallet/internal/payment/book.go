@@ -24,7 +24,8 @@ const (
 func (s *Service) payInside(ctx context.Context, res Resolution, in PayInput) (Payment, error) {
 	stored, created, err := s.store.Insert(ctx, Payment{
 		AccountID: res.AccountID, Direction: Outbound, Type: TypeBookTransfer, Status: Pending, AmountCents: in.AmountCents,
-		EndToEndID: res.EndToEndID, ResolutionID: res.ID, Counterparty: res.Payee, Message: in.Message, CreatedAt: s.now(),
+		EndToEndID: res.EndToEndID, ResolutionID: res.ID, Counterparty: res.Payee, Message: in.Message,
+		Initiation: res.Initiation, TxID: res.TxID, CreatedAt: s.now(),
 	})
 	if err != nil {
 		return Payment{}, err
@@ -64,7 +65,8 @@ func (s *Service) completeBookTransfer(ctx context.Context, p Payment) (Payment,
 	at := s.now()
 	if _, _, err := s.store.Insert(ctx, Payment{
 		AccountID: res.PayeeAccountID, Direction: Inbound, Type: TypeBookTransfer, Status: Settled, AmountCents: p.AmountCents,
-		EndToEndID: p.EndToEndID, Counterparty: s.partyOf(payer, ""), Message: p.Message, CreatedAt: p.CreatedAt, FinishedAt: at,
+		EndToEndID: p.EndToEndID, Counterparty: s.partyOf(payer, ""), Message: p.Message, Initiation: p.Initiation, TxID: p.TxID,
+		CreatedAt: p.CreatedAt, FinishedAt: at,
 	}); err != nil {
 		return p, fmt.Errorf("insert inbound side: %w", err)
 	}
@@ -173,6 +175,7 @@ func (s *Service) reportOf(ctx context.Context, p Payment) ([]byte, error) {
 		Payer:       pix.Party{ISPB: s.ispb, TaxID: payer.TaxID, Branch: payer.Branch, Account: payer.Number, AccountType: pix.AccountType(payer.Type)},
 		Receiver:    pix.Party{ISPB: s.ispb, TaxID: payee.TaxID, Branch: payee.Branch, Account: payee.Number, AccountType: pix.AccountType(payee.Type)},
 		Key:         p.Counterparty.Key,
+		Initiation:  p.Initiation,
 	}}, s.now())
 	return body, err
 }
