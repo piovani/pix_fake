@@ -425,10 +425,14 @@ func TestOrderRejected(t *testing.T) {
 			tx.CreditorAcct.Prxy = &iso.Proxy{ID: "k"}
 		}}, "CH16"},
 		{"static QR code without key", order{mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRES", "" }}, "CH16"},
-		{"static QR code with a long TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRES", "aaaaaaaaaaaaaaaaaaaaaaaaaa" }}, "CH16"},
+		{"static QR code with a long TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) {
+			tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRES", "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+		}}, "CH16"},
 		{"static QR code with a symbol in the TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRES", "pedido-1" }}, "CH16"},
 		{"dynamic QR code without TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRDN", "" }}, "CH16"},
-		{"dynamic QR code with a short TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRDN", "aaaaaaaaaaaaaaaaaaaaaaaaa" }}, "CH16"},
+		{"dynamic QR code with a short TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) {
+			tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRDN", "aaaaaaaaaaaaaaaaaaaaaaaaa"
+		}}, "CH16"},
 		{"key with a TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.PmtID.TxID = "abc" }}, "CH16"},
 		{"initiation not supported", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "INIC", "abc" }}, "CH16"},
 		{"salary account receiver", order{mutateTx: func(tx *iso.CreditTransfer) { tx.CreditorAcct.Tp.Cd = "SLRY" }}, "AG03"},
