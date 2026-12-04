@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,14 +19,27 @@ type location struct {
 	payload string
 	status  int
 	raw     string // served instead of a signed payload, when set
+	hits    atomic.Int32
+	// where the location and the JWKS redirect to, when set
+	redirect, jwksRedirect string
 }
 
 func newLocation(t *testing.T) (*location, string) {
 	t.Helper()
 	l := &location{status: http.StatusOK}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(l.signer.JWKS()) })
-	mux.HandleFunc("/qr/v2/cob/tok", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/jwks", func(w http.ResponseWriter, r *http.Request) {
+		if l.jwksRedirect != "" {
+			http.Redirect(w, r, l.jwksRedirect, http.StatusFound)
+			return
+		}
+		_, _ = w.Write(l.signer.JWKS())
+	})
+	mux.HandleFunc("/qr/v2/cob/tok", func(w http.ResponseWriter, r *http.Request) {
+		if l.redirect != "" {
+			http.Redirect(w, r, l.redirect, http.StatusFound)
+			return
+		}
 		w.Header().Set("Content-Type", "application/jose")
 		w.WriteHeader(l.status)
 		if l.raw != "" {
@@ -35,7 +49,10 @@ func newLocation(t *testing.T) (*location, string) {
 		token, _ := l.signer.Sign([]byte(l.payload))
 		_, _ = w.Write([]byte(token))
 	})
-	l.srv = httptest.NewServer(mux)
+	l.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l.hits.Add(1)
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(l.srv.Close)
 	var err error
 	if l.signer, err = jws.NewSigner(l.srv.URL + "/jwks"); err != nil {
@@ -109,5 +126,67 @@ func TestReadChargeRefused(t *testing.T) {
 	l.srv.Close()
 	if _, err := NewLocationClient("http").ReadCharge(ctx, loc); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("site gone: %v", err)
+	}
+}
+
+func TestReadChargeDoesNotFollowRedirects(t *testing.T) {
+	ctx := context.Background()
+
+	l, loc := newLocation(t)
+	other, otherLoc := newLocation(t)
+	other.payload = cobJSON
+	l.redirect = "http://" + otherLoc
+	if _, err := NewLocationClient("http").ReadCharge(ctx, loc); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("location redirected: %v", err)
+	}
+	if n := other.hits.Load(); n != 0 {
+		t.Fatalf("the redirect was followed: %d requests", n)
+	}
+
+	l, loc = newLocation(t)
+	other, _ = newLocation(t)
+	l.payload = cobJSON
+	l.jwksRedirect = other.srv.URL + "/jwks"
+	other.signer = l.signer // the key served elsewhere is the right one: only the redirect is wrong
+	p, err := NewLocationClient("http").ReadCharge(ctx, loc)
+	if err == nil || p.TxID != "" {
+		t.Fatalf("jku redirected: payload %+v, err %v", p, err)
+	}
+	if n := other.hits.Load(); n != 0 {
+		t.Fatalf("the jku redirect was followed: %d requests", n)
+	}
+}
+
+func TestReadChargeRefusesBadLocation(t *testing.T) {
+	l, loc := newLocation(t)
+	l.payload = cobJSON
+	host, _, _ := strings.Cut(loc, "/")
+	for _, bad := range []string{
+		"user@" + host + "/x",
+		host + "/x?a=1",
+		host + "/x#f",
+		host + "/../x",
+		host + "/x/%2e%2e/y",
+		host + "/x\\y",
+		"ho st/x",
+		"127.0.0.1:abc/x",
+		host + ":/x",
+		host,
+		"/no-host",
+		"bad_host.example/x",
+		strings.Repeat("a", 64) + ".example/x",
+		"a..b/x",
+	} {
+		t.Run(bad, func(t *testing.T) {
+			if _, err := NewLocationClient("http").ReadCharge(context.Background(), bad); !errors.Is(err, ErrChargeInvalid) {
+				t.Fatalf("err = %v; want ErrChargeInvalid", err)
+			}
+		})
+	}
+	if n := l.hits.Load(); n != 0 {
+		t.Fatalf("%d requests made for invalid locations", n)
+	}
+	if _, err := NewLocationClient("http").ReadCharge(context.Background(), loc); err != nil {
+		t.Fatalf("valid location: %v", err)
 	}
 }

@@ -101,3 +101,15 @@ func TestVerifyRefuses(t *testing.T) {
 		t.Fatalf("site gone: %v", err)
 	}
 }
+
+func TestVerifierWithoutClientDoesNotFollowRedirects(t *testing.T) {
+	s := newSite(t)
+	keys := newSite(t)
+	keys.signer = s.signer
+	keys.jwks = s.signer.JWKS()
+	s.srv.Config.Handler = http.RedirectHandler(keys.srv.URL+"/jwks", http.StatusFound)
+	token, _ := s.signer.Sign([]byte(`{"txid":"abc"}`))
+	if _, err := (Verifier{Scheme: "http"}).Verify(context.Background(), token, s.host); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v; want ErrUnavailable", err)
+	}
+}

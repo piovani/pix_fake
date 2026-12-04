@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 var (
@@ -84,8 +85,8 @@ func (s *Signer) JWKS() []byte {
 }
 
 type Verifier struct {
-	Client *http.Client
-	Scheme string // of the jku the verifier accepts: https in the real world
+	Client *http.Client // must not follow redirects, or the jku could send the verifier to a key on another host
+	Scheme string       // of the jku the verifier accepts: https in the real world
 }
 
 // Verify checks token, read from a location of host, and returns its payload. The key is the one with the header's kid
@@ -158,11 +159,21 @@ func (v Verifier) key(ctx context.Context, jku, kid string) (*rsa.PublicKey, err
 	return nil, fmt.Errorf("%w: no RSA key %q at the jku", ErrInvalid, kid)
 }
 
+var defaultClient = NoRedirectClient(5 * time.Second)
+
+// NoRedirectClient returns a client that hands back a 3xx instead of following it.
+func NoRedirectClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 func (v Verifier) client() *http.Client {
 	if v.Client != nil {
 		return v.Client
 	}
-	return http.DefaultClient
+	return defaultClient
 }
 
 func decode(part string, v any) error {

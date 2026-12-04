@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -76,16 +79,20 @@ type LocationClient struct {
 	verifier jws.Verifier
 }
 
-// NewLocationClient reads locations over scheme: https in the real world, http against the mocks.
+// NewLocationClient reads locations over scheme: https in the real world, http against the mocks. Neither the location
+// nor the jku is followed through a redirect: a 3xx counts as unavailable.
 func NewLocationClient(scheme string) *LocationClient {
-	c := &http.Client{Timeout: 5 * time.Second}
+	c := jws.NoRedirectClient(5 * time.Second)
 	return &LocationClient{client: c, scheme: scheme, verifier: jws.Verifier{Client: c, Scheme: scheme}}
 }
 
 func (c *LocationClient) ReadCharge(ctx context.Context, location string) (CobPayload, error) {
-	host, _, _ := strings.Cut(location, "/")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.scheme+"://"+location, nil)
-	if err != nil || host == "" {
+	u, err := c.locationURL(location)
+	if err != nil {
+		return CobPayload{}, fmt.Errorf("%w: location %q: %v", ErrChargeInvalid, location, err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
 		return CobPayload{}, fmt.Errorf("%w: location %q", ErrChargeInvalid, location)
 	}
 	resp, err := c.client.Do(req)
@@ -103,7 +110,7 @@ func (c *LocationClient) ReadCharge(ctx context.Context, location string) (CobPa
 		return CobPayload{}, fmt.Errorf("%w: location answered %d", ErrUnavailable, resp.StatusCode)
 	}
 
-	raw, err := c.verifier.Verify(ctx, string(body), host)
+	raw, err := c.verifier.Verify(ctx, string(body), u.Host)
 	switch {
 	case errors.Is(err, jws.ErrUnavailable):
 		return CobPayload{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
@@ -118,4 +125,54 @@ func (c *LocationClient) ReadCharge(ctx context.Context, location string) (CobPa
 		return CobPayload{}, fmt.Errorf("%w: txid, chave, status, calendario.criacao and valor.original are required", ErrChargeInvalid)
 	}
 	return p, nil
+}
+
+var (
+	dnsName  = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+	pathChar = regexp.MustCompile(`^[A-Za-z0-9._~/-]*$`)
+	digits   = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// locationURL checks every part of the URL before any request, as the Manual de Padrões para Iniciação do Pix 2.10.0
+// asks (section 2.5.2, note 14).
+func (c *LocationClient) locationURL(location string) (*url.URL, error) {
+	if strings.ContainsAny(location, "\\ @?#") {
+		return nil, errors.New("backslash, space, userinfo, query or fragment")
+	}
+	u, err := url.Parse(c.scheme + "://" + location)
+	if err != nil {
+		return nil, err
+	}
+	hostname := u.Hostname()
+	if hostname == "" {
+		return nil, errors.New("no host")
+	}
+	if net.ParseIP(hostname) == nil && !validDNSName(hostname) {
+		return nil, errors.New("host is neither a DNS name nor an IP")
+	}
+	if port := u.Port(); (port == "" && strings.HasSuffix(u.Host, ":")) || (port != "" && !digits.MatchString(port)) {
+		return nil, errors.New("port is not numeric")
+	}
+	path := u.EscapedPath()
+	if !strings.HasPrefix(path, "/") || !pathChar.MatchString(path) {
+		return nil, errors.New("path must start with / and use only letters, digits and ._~/-")
+	}
+	for _, seg := range strings.Split(path, "/") {
+		if seg == ".." {
+			return nil, errors.New("path has a .. segment")
+		}
+	}
+	return u, nil
+}
+
+func validDNSName(name string) bool {
+	if !dnsName.MatchString(name) {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+	}
+	return true
 }
