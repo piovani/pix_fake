@@ -109,6 +109,37 @@ func TestCreateInvalid(t *testing.T) {
 	}
 }
 
+func TestCreateLongBase(t *testing.T) {
+	e := newEnv(t)
+	in := charge.Input{Participant: alfa, Account: carlos, Key: key, AmountCents: 100, TxID: "pedido42abcdefghijklmnopqrst"}
+	long := charge.New(e.store, e.store, pix.DefaultParticipants(), "https://"+strings.Repeat("h", 26))
+	if _, _, err := long.Create(context.Background(), in); !errors.Is(err, charge.ErrInvalid) {
+		t.Fatalf("err = %v; want ErrInvalid", err)
+	}
+	if _, _, err := long.Get(context.Background(), alfa, in.TxID); !errors.Is(err, charge.ErrNotFound) {
+		t.Fatalf("Get after a refused charge: %v", err)
+	}
+
+	longest := charge.New(e.store, e.store, pix.DefaultParticipants(), "https://"+strings.Repeat("h", 25)+"/")
+	if _, _, err := longest.Create(context.Background(), in); err != nil {
+		t.Fatalf("the longest host: %v", err)
+	}
+}
+
+func TestCheckBase(t *testing.T) {
+	for base, ok := range map[string]bool{
+		"http://localhost:8081":                    true,
+		"https://" + strings.Repeat("h", 25) + "/": true,
+		"https://" + strings.Repeat("h", 26):       false,
+		"localhost:8081":                           false,
+		"http://":                                  false,
+	} {
+		if err := charge.CheckBase(base); (err == nil) != ok {
+			t.Errorf("CheckBase(%q) = %v", base, err)
+		}
+	}
+}
+
 // verify checks a JWS against the JWKS its header points to, as a payer does, and returns its payload.
 func verify(t *testing.T, jws string) charge.Payload {
 	t.Helper()

@@ -230,6 +230,43 @@ func TestCreateInvalid(t *testing.T) {
 	}
 }
 
+func TestCreateLongHost(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.svc.host = strings.Repeat("h", brcode.MaxURL-len(locationPath)-tokenLen+1)
+	if _, err := f.svc.Create(ctx, anaID, txID, input()); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err = %v; want ErrInvalid", err)
+	}
+	if _, err := f.svc.Get(ctx, anaID, txID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get after a refused charge: %v", err)
+	}
+
+	f.svc.host = f.svc.host[1:]
+	c, err := f.svc.Create(ctx, anaID, txID, input())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.BRCode(ctx, c); err != nil {
+		t.Fatalf("BR Code at the longest host: %v", err)
+	}
+}
+
+func TestCheckHost(t *testing.T) {
+	longest := strings.Repeat("h", brcode.MaxURL-len(locationPath)-tokenLen)
+	for host, ok := range map[string]bool{
+		"pix.wallet.example":         true,
+		"localhost:9091":             true,
+		longest:                      true,
+		longest + "h":                false,
+		"https://pix.wallet.example": false,
+		"":                           false,
+	} {
+		if err := CheckHost(host); (err == nil) != ok {
+			t.Errorf("CheckHost(%q) = %v", host, err)
+		}
+	}
+}
+
 func TestLocations(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

@@ -30,6 +30,12 @@ const (
 	DefaultExpiration = 86400
 )
 
+const (
+	maxLocation = 77 // the URL of a BR Code (Manual de Padrões para Iniciação do Pix 2.10.0, section 2.5.2)
+	tokenLen    = 32
+	ispbLen     = 8
+)
+
 var txIDPattern = regexp.MustCompile(`^[a-zA-Z0-9]{26,35}$`)
 
 // Charge is an immediate charge of a customer of a simulated bank.
@@ -79,6 +85,19 @@ func New(store Store, accounts pix.AccountStore, participants pix.Participants, 
 	}
 }
 
+// CheckBase tells whether locations served at base ("http://localhost:8081") fit in a BR Code once the scheme is cut.
+func CheckBase(base string) error {
+	_, host, found := strings.Cut(strings.TrimSuffix(base, "/"), "://")
+	if !found || host == "" {
+		return fmt.Errorf("%w: public URL %q needs a scheme and a host", ErrInvalid, base)
+	}
+	if room := maxLocation - len("/qr/v2/") - ispbLen - len("/cob/") - tokenLen; len(host) > room {
+		return fmt.Errorf("%w: host of the public URL %q over %d characters: a location must fit in %d", ErrInvalid, base,
+			room, maxLocation)
+	}
+	return nil
+}
+
 type Input struct {
 	Participant  string
 	Account      string
@@ -114,7 +133,7 @@ func (s *Service) Create(ctx context.Context, in Input) (Charge, string, error) 
 		return Charge{}, "", err
 	}
 	c := Charge{
-		Participant: in.Participant, TxID: in.TxID, Token: randomText(32), Account: acct.Number, Name: acct.HolderName,
+		Participant: in.Participant, TxID: in.TxID, Token: randomText(tokenLen), Account: acct.Number, Name: acct.HolderName,
 		Key: in.Key, AmountCents: in.AmountCents, Editable: in.Editable, Expiration: in.Expiration,
 		PayerRequest: in.PayerRequest, Status: Active, CreatedAt: s.now().UTC().Truncate(time.Millisecond),
 	}
@@ -123,6 +142,10 @@ func (s *Service) Create(ctx context.Context, in Input) (Charge, string, error) 
 	}
 	if c.Expiration == 0 {
 		c.Expiration = DefaultExpiration
+	}
+	// Before storing: a charge whose BR Code cannot be made would only hold the txid.
+	if loc := s.Location(c); len(loc) > maxLocation {
+		return Charge{}, "", fmt.Errorf("%w: location over %d characters: %s", ErrInvalid, maxLocation, loc)
 	}
 	if err := s.store.CreateCharge(ctx, c); err != nil {
 		return Charge{}, "", err

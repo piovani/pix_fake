@@ -39,6 +39,11 @@ func main() {
 	slog.SetDefault(log)
 	defer flush(shutdown)
 
+	if err := cob.CheckHost(cfg.PublicHost); err != nil {
+		slog.Error("WALLET_PUBLIC_HOST does not fit in a dynamic QR code", "err", err)
+		os.Exit(1)
+	}
+
 	if err := db.Migrate(cfg.DatabaseURL); err != nil {
 		slog.Error("migrate", "err", err)
 		os.Exit(1)

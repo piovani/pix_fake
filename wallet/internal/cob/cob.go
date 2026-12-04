@@ -32,6 +32,9 @@ const (
 	maxInfoValue = 200
 	maxRequest   = 140
 	maxKey       = 77
+
+	locationPath = "/qr/v2/cob/"
+	tokenLen     = 32
 )
 
 var (
@@ -124,8 +127,21 @@ func (s *Service) BRCode(ctx context.Context, c Charge) (string, error) {
 	return brcode.Encode(brcode.Code{URL: s.URL(c.Location), Name: name, City: s.city, OneUse: true})
 }
 
+// CheckHost tells whether locations served at host fit in a BR Code: no scheme, and up to brcode.MaxURL characters
+// with the path and the token.
+func CheckHost(host string) error {
+	switch {
+	case host == "" || strings.Contains(host, "://"):
+		return fmt.Errorf("%w: public host %q must come without the scheme", ErrInvalid, host)
+	case len(host)+len(locationPath)+tokenLen > brcode.MaxURL:
+		return fmt.Errorf("%w: public host %q over %d characters: a location must fit in %d", ErrInvalid, host,
+			brcode.MaxURL-len(locationPath)-tokenLen, brcode.MaxURL)
+	}
+	return nil
+}
+
 // URL is the location as the BR Code and the API Pix write it: without the scheme.
-func (s *Service) URL(l Location) string { return s.host + "/qr/v2/cob/" + l.Token }
+func (s *Service) URL(l Location) string { return s.host + locationPath + l.Token }
 
 func (s *Service) NewLocation(ctx context.Context, accountID string) (Location, error) {
 	if _, err := s.activeAccount(ctx, accountID); err != nil {
@@ -174,6 +190,10 @@ func (s *Service) Create(ctx context.Context, accountID, txID string, in Input) 
 		CreatedAt: s.now().UTC().Truncate(time.Millisecond),
 	}
 	if err := s.check(ctx, c); err != nil {
+		return Charge{}, err
+	}
+	// Before anything is stored: a charge whose BR Code cannot be made is of no use, and would hold the txid.
+	if err := CheckHost(s.host); err != nil {
 		return Charge{}, err
 	}
 	if _, found, err := s.store.Charge(ctx, accountID, txID); err != nil {
@@ -368,7 +388,7 @@ func (s *Service) activeAccount(ctx context.Context, id string) (ledger.Account,
 func Amount(cents int64) string { return fmt.Sprintf("%d.%02d", cents/100, cents%100) }
 
 func newToken() string {
-	b := make([]byte, 16)
+	b := make([]byte, tokenLen/2)
 	_, _ = rand.Read(b)
 	return strings.ToLower(hex.EncodeToString(b))
 }

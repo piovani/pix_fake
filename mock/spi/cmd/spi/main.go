@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -43,6 +44,9 @@ func main() {
 }
 
 func run(cfg config.Config, log *slog.Logger) error {
+	if err := charge.CheckBase(cfg.PublicURL); err != nil {
+		return fmt.Errorf("SPI_PUBLIC_URL does not fit in a dynamic QR code: %w", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

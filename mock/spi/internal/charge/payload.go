@@ -122,8 +122,8 @@ func (s *Service) BRCode(c Charge) (string, error) {
 		name = "RECEBEDOR"
 	}
 	loc := s.Location(c)
-	if len(loc) > 77 {
-		return "", fmt.Errorf("%w: location over 77 characters: %s", ErrInvalid, loc)
+	if len(loc) > maxLocation {
+		return "", fmt.Errorf("%w: location over %d characters: %s", ErrInvalid, maxLocation, loc)
 	}
 	var b strings.Builder
 	field(&b, "00", "01")
