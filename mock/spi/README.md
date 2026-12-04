@@ -146,10 +146,12 @@ The inbound endpoints build the message a real bank would send and push it throu
 
 The SPI has no OpenAPI file: it's PDF manuals plus the message catalog (XSD), downloaded from bcb.gov.br on 2026-11-14
 and kept in [`docs/`](docs/): Interfaces 1.12, Fluxos 2.1, Tempos 7.0, and the catalog in
-[`docs/catalog/`](docs/catalog/README.md). SHA-256, to notice when Bacen replaces a file:
+[`docs/catalog/`](docs/catalog/README.md). The Manual de Padrões para Iniciação do Pix 2.10.0 (QR codes; Instrução
+Normativa BCB nº 769, of 2026-08-19) was downloaded on 2026-12-04. SHA-256, to notice when Bacen replaces a file:
 
 ```
 913d7f0a8274c1e86aa7b3990021a83fb5a20fb003c85414af71b42ecb779fa9  Manual-das-Interfaces-de-Comunicacao-1.12.pdf
 0c312291c48ab12d973f5ef62bdd83a6ade75b178daa7852650877740fe7ebca  Manual-de-Fluxos-Efetivacao-do-Pix.pdf
 edf73b0a457a18053496426a96673ad64ed6b97ef58e12c0366e097dd70f48b4  Manual-de-Tempos-do-Pix.pdf
+fd4422bac3bb3237d26decedc8725c08449aeb7729c243165fbe5832cb236b3d  Manual-de-Padroes-para-Iniciacao-do-Pix-2.10.0.pdf
 ```

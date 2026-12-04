@@ -8,7 +8,7 @@ flowchart LR
     P2 --> P3["3. Wallet<br/>Done"]
     P3 --> P4["4. MED<br/>Done"]
     P4 --> P5["5. Pix Offline<br/>Later"]
-    P5 --> P6["6. More Pix products<br/>Later"]
+    P5 --> P6["6. More Pix products<br/>In progress"]
 ```
 
 | Phase | What | Status |
@@ -18,7 +18,7 @@ flowchart LR
 | 3 | Wallet, its Pix integration and key reconciliation | Done |
 | 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
-| 6 | More Pix products: BR Code, charges, Pix Automático... | Later |
+| 6 | More Pix products: BR Code, charges, Pix Automático... | In progress (static QR codes done) |
 
 ## Principles
 
@@ -78,9 +78,11 @@ published yet (checked 2026-11-23), so this phase waits for one.
 - [ ] Decide whether it extends `mock/spi` or becomes its own mock
 - [ ] Wallet side
 
-## Phase 6: More Pix products (later)
+## Phase 6: More Pix products
 
-- [ ] QR codes (BR Code)
+- [x] Static QR codes (BR Code): the wallet makes and pays them; the SPI mock takes `QRES` and `QRDN` with the `TxId`
+- [ ] Dynamic QR codes: the wallet's API Pix (`/cob`, `/loc`, `/pix`) and its locations, signed (JWS); the SPI mock's
+  simulated banks make charges too
 - [ ] Pix charges
 - [ ] Pix Automático
 - [ ] Scheduled payments

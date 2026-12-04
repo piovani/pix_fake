@@ -3,7 +3,8 @@
 A digital wallet that is a Pix participant: accounts, a ledger, Pix keys, payments in and out, and the MED. The mocks in
 `../mock` stand in for Bacen; the wallet talks to them over HTTP/XML only and never imports their code, so pointing it
 at the real endpoints is a config change (`DICT_BASE_URL`, `SPI_BASE_URL`, `WALLET_ISPB`, and the contact the DICT asks of
-a funds recovery: `WALLET_MED_CONTACT_EMAIL`, `WALLET_MED_CONTACT_PHONE`).
+a funds recovery: `WALLET_MED_CONTACT_EMAIL`, `WALLET_MED_CONTACT_PHONE`). `WALLET_QR_CITY` is the city written in the
+QR codes it makes (default `SAO PAULO`).
 
 Go, gRPC, pgx, golang-migrate, OpenTelemetry. One module, two processes: the API (`cmd/api`) and the worker
 (`cmd/worker`), which reads the SPI stream and runs the periodic jobs. Its own PostgreSQL on `:5434`.
@@ -23,6 +24,7 @@ cmd/med                ops: analyse the MED reports against the wallet's custome
 internal/ledger        accounts, balance with reservations and blocks, movement log
 internal/pixkey        the wallet's keys, registered in the DICT
 internal/payment       payment flows and their status
+internal/brcode        the BR Code of Pix QR codes (EMV, CRC16)
 internal/med           the MED, as the payer's and as the payee's participant
 internal/pix           DICT and SPI clients, ISO 20022 messages
 internal/grpcapi       gRPC adapter, no business rules
@@ -50,11 +52,11 @@ turns it off.
 |---------|-------|
 | `AccountService` | `GetBalance`, `GetStatement` |
 | `KeyService` | `RegisterKey`, `ListKeys`, `RemoveKey` |
-| `PaymentService` | `ResolveKey`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
+| `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
 
-Paying is two calls: `ResolveKey` shows who owns the key, `CreatePayment` pays the `resolution_id`. Money is in
-centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).
+Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `CreatePayment` pays the
+`resolution_id`. Money is in centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).
 
 ## Flows
 
@@ -67,6 +69,13 @@ centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).
   (`trck.002`); a refused report shows up in `cmd/reports list` and can be resent.
 - **Receiving.** The worker answers each `pacs.008`: `AC03` unknown account, `BE01` wrong tax id, `AC14` wrong account
   type, `AC06`/`AC07` blocked/closed, `AM02` above the receive limit. It credits only on `ACCC`.
+- **QR codes** (static, [Manual de Padrões para Iniciação do Pix 2.10.0](../mock/spi/docs/Manual-de-Padroes-para-Iniciacao-do-Pix-2.10.0.pdf),
+  section 2.6). `CreateStaticQRCode` writes the BR Code for a key of the account, with an optional amount, `tx_id` and
+  free text; nothing is stored. `ResolveQRCode` reads one (the "Pix Copia e Cola" text) and resolves its key: the
+  payment must have the code's amount, if it sets one, and goes as `QRES` with the `tx_id` in the `pacs.008`. A code of
+  another customer of the wallet makes a book transfer, reported as `QRES`. Received payments keep their `initiation`
+  and `tx_id`, so the receiver can reconcile them. Dynamic and composite codes and Pix Saque are refused for now
+  (`UNIMPLEMENTED`).
 - **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left). A
   `pacs.004` from another bank credits the payer on `ACCC`.
 - **Statement.** `GetStatement` is the money that moved; `ListPayments` is every payment with its status.
