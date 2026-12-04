@@ -39,8 +39,10 @@ type Payment struct {
 
 	AmountCents int64
 	Purpose     string
-	Initiation  string // MANU or DICT
-	Info        string
+	Initiation  string // MANU, DICT, QRES or QRDN
+	// TxID is the receiver's reconciliation id (idConciliacaoRecebedor), read from a QR code.
+	TxID string
+	Info string
 	// ReturnReason is the reason code of a return (MD06...).
 	ReturnReason string
 

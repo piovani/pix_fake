@@ -127,7 +127,7 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 | `GET /mock/payments[?status=&kind=&participant=&limit=]`, `/mock/payments/{id}` | payments and returns |
 | `GET /mock/reports/{id}` | a reported transaction |
 | `GET /mock/messages[?participant=&direction=in\|out&limit=]` | messages with their XML |
-| `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually) |
+| `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code |
 | `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `BE08` or `FR01`) |
 | `POST /mock/reset` | clears messages, payments, reports and faults |
 | `POST /mock/faults`, `GET`, `DELETE /mock/faults[/{id}]` | `429`/`503` with `Retry-After`, or slow answers |

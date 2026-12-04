@@ -12,7 +12,7 @@ the sample messages in `spi.5.13.2/exemplos/`.
 
 | Supported | Not supported (rejected or ignored) |
 |-----------|-------------------------------------|
-| Purpose `IPAY` (purchase or transfer), initiation forms `MANU` and `DICT` | Pix Saque and Pix Troco (`GSCB`, `OTHR`), Split Payment (`Tax`), MED refunds (`REFU`, `IPRT`), Pix Automático (`AUTO`), QR code and NFC forms, initiator (`InitgPty`) |
+| Purpose `IPAY` (purchase or transfer), initiation forms `MANU`, `DICT`, `QRES` (static QR code) and `QRDN` (dynamic QR code) | Pix Saque and Pix Troco (`GSCB`, `OTHR`), Split Payment (`Tax`), MED refunds (`REFU`, `IPRT`), Pix Automático (`AUTO`), payment initiation (`INIC`) and NFC forms (`APES`, `APDN`), initiator (`InitgPty`) |
 | Priorities `PAGPRI` (primary channel) | Fraud analysis (`PAGFRD`) and scheduling (`PAGAGD`, secondary channel) in the first version |
 | Account types `CACC`, `SVGS`, `TRAN` | `OTHR` (PI account) and `SLRY` as creditor |
 
@@ -37,11 +37,11 @@ Multiplicity is the Brazilian one (`Mult. Brasil`). "Req" means `[1..1]`.
 | `tipoPrioridadePagamento` (`SvcLvl/Prtry`) | yes | `HIGH` goes with `PAGPRI`; `NORM` goes with `PAGFRD` or `PAGAGD` |
 | `CdtTrfTxInf` | yes | `[1..10]` for `PAGPRI` and `PAGFRD`; `[1..500]` for `PAGAGD` |
 | `idFimAFim` (`PmtId/EndToEndId`) | yes | 32 characters: `E` + ISPB of the agent that generated it (8) + `yyyyMMddHHmm` in UTC (12) + 11 alphanumeric. Time within 12 hours (past or future) of processing. Unique across all operations sent to the SPI. Malformed: `FF08` |
-| `idConciliacaoRecebedor` (`TxId`) | no | Up to 35 alphanumeric. Not used by the mock |
+| `idConciliacaoRecebedor` (`TxId`) | by form | The QR code's txid, kept and forwarded unchanged. `QRES`: optional, up to 25 `[a-zA-Z0-9]`. `QRDN`: required, 26 to 35 `[a-zA-Z0-9]`. `MANU` and `DICT`: must be absent |
 | `valor` (`IntrBkSttlmAmt`) | yes | Attribute `Ccy="BRL"`; up to 18 digits, 2 decimals, dot separator. Zero: `AM01` |
 | `dataHoraRecebimentoPeloParticipanteDoUsuarioPagador` (`AccptncDtTm`) | yes | UTC date and time |
 | `participanteTarifado` (`ChrgBr`) | yes | `SLEV` |
-| `formaDeIniciacao` (`MndtRltdInf/Tp/LclInstrm/Prtry`) | yes | `MANU` or `DICT` in the mock |
+| `formaDeIniciacao` (`MndtRltdInf/Tp/LclInstrm/Prtry`) | yes | `MANU`, `DICT`, `QRES` or `QRDN` in the mock |
 | `nomeUsuarioPagador` (`Dbtr/Nm`) | yes | Up to 140 characters |
 | `cpfCnpjUsuarioPagador` (`Dbtr/Id/PrvtId/Othr/Id`) | yes | 11 digits (CPF) or 14 alphanumeric (CNPJ) |
 | `contaUsuarioPagador` (`DbtrAcct/Id/Othr/Id`) | yes | Up to 20 alphanumeric |
@@ -53,7 +53,7 @@ Multiplicity is the Brazilian one (`Mult. Brasil`). "Req" means `[1..1]`.
 | `contaUsuarioRecebedor` (`CdtrAcct/Id/Othr/Id`) | yes | Up to 20 alphanumeric |
 | `agenciaUsuarioRecebedor` (`.../Issr`) | no | Up to 4 digits |
 | `tipoContaUsuarioRecebedor` (`CdtrAcct/Tp/Cd`) | yes | `CACC`, `SVGS` or `TRAN`; `SLRY` is not allowed (receives no payments): `AG03` |
-| `idContaTransacional` (`CdtrAcct/Prxy/Id`) | by form | Required when `formaDeIniciacao` is `DICT` (the Pix key); must be absent when `MANU` |
+| `idContaTransacional` (`CdtrAcct/Prxy/Id`) | by form | Required when `formaDeIniciacao` is `DICT`, `QRES` or `QRDN` (the Pix key); must be absent when `MANU` |
 | `finalidadeDaTransacao` (`Purp/Cd`) | yes | `IPAY` in the mock. Otherwise `CH16` |
 | `informacoesEntreUsuarios` (`RmtInf/Ustrd`) | no | Up to 140 characters |
 

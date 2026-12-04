@@ -189,6 +189,36 @@ func TestInboundPaymentToBank(t *testing.T) {
 	}
 }
 
+func TestInboundPaymentQRCode(t *testing.T) {
+	e := newEnv(t)
+	status, out, _ := e.call("POST", "/mock/inbound/payments", map[string]any{
+		"from": alfa, "to": wallet, "to_account": "00123456", "amount": "7.00", "key": "ana.souza@example.com",
+		"initiation": "QRES", "tx_id": "pedido42",
+	})
+	if status != http.StatusCreated || str(out, "initiation") != "QRES" || str(out, "tx_id") != "pedido42" {
+		t.Fatalf("status %d: %v", status, out)
+	}
+	in := e.read(wallet)
+	if len(in) != 1 {
+		t.Fatalf("wallet received %d messages, want the pacs.008", len(in))
+	}
+	msg, err := iso.ParsePacs008(in[0].Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tx := msg.Transactions()[0]; tx.Mandate.Tp.LclInstrm.Prtry != "QRES" || tx.PmtID.TxID != "pedido42" {
+		t.Fatalf("forwarded order: form %q, TxId %q", tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID)
+	}
+
+	// A TxId that does not fit the form is refused by the SPI itself.
+	status, out, _ = e.call("POST", "/mock/inbound/payments", map[string]any{
+		"from": alfa, "to": wallet, "to_account": "00123456", "amount": "7.00", "key": "ana.souza@example.com", "initiation": "QRDN",
+	})
+	if status != http.StatusUnprocessableEntity || !strings.Contains(str(out, "error"), "SPI rejected") {
+		t.Fatalf("dynamic QR code without txid: %d %v", status, out)
+	}
+}
+
 func TestInboundPaymentUnseeded(t *testing.T) {
 	e := newEnv(t)
 	body := map[string]any{"from": alfa, "to": wallet, "to_account": "00777777", "amount": "5.00"}
@@ -219,6 +249,9 @@ func TestInboundPaymentValidation(t *testing.T) {
 		"missing amount":                func(m map[string]any) { delete(m, "amount") },
 		"bad end to end":                func(m map[string]any) { m["end_to_end_id"] = "E1" },
 		"payer account of another bank": func(m map[string]any) { m["payer_account"] = "00567890" },
+		"unknown initiation":            func(m map[string]any) { m["initiation"], m["key"] = "DICT", "k" },
+		"QR code without key":           func(m map[string]any) { m["initiation"] = "QRES" },
+		"txid without QR code":          func(m map[string]any) { m["tx_id"] = "abc" },
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {

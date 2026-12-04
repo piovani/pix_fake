@@ -222,6 +222,26 @@ func TestPayBank(t *testing.T) {
 	}
 }
 
+func TestPayQRCode(t *testing.T) {
+	tests := []struct{ form, txID string }{
+		{"QRES", ""},
+		{"QRES", "pedido42"},
+		{"QRDN", "7978c0c97ea847e78e8849634473c1f1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.form+" "+tt.txID, func(t *testing.T) {
+			e := newEnv(t, nil)
+			e.sendOrder(order{key: "39053344705", mutateTx: func(tx *iso.CreditTransfer) {
+				tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = tt.form, tt.txID
+			}})
+			p := e.payment(e2eA)
+			if p.Status != pix.StatusSettled || p.Initiation != tt.form || p.TxID != tt.txID || p.PayeeKey != "39053344705" {
+				t.Fatalf("payment = %+v", p)
+			}
+		})
+	}
+}
+
 func TestPayWaitsForReceiver(t *testing.T) {
 	e := newEnv(t, nil)
 	// Banco Alfa pays a wallet customer.
@@ -404,7 +424,13 @@ func TestOrderRejected(t *testing.T) {
 		{"manual entry with key", order{mutateTx: func(tx *iso.CreditTransfer) {
 			tx.CreditorAcct.Prxy = &iso.Proxy{ID: "k"}
 		}}, "CH16"},
-		{"QR code initiation", order{mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry = "QRES" }}, "CH16"},
+		{"static QR code without key", order{mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRES", "" }}, "CH16"},
+		{"static QR code with a long TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRES", "aaaaaaaaaaaaaaaaaaaaaaaaaa" }}, "CH16"},
+		{"static QR code with a symbol in the TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRES", "pedido-1" }}, "CH16"},
+		{"dynamic QR code without TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRDN", "" }}, "CH16"},
+		{"dynamic QR code with a short TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRDN", "aaaaaaaaaaaaaaaaaaaaaaaaa" }}, "CH16"},
+		{"key with a TxId", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.PmtID.TxID = "abc" }}, "CH16"},
+		{"initiation not supported", order{key: "k", mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "INIC", "abc" }}, "CH16"},
 		{"salary account receiver", order{mutateTx: func(tx *iso.CreditTransfer) { tx.CreditorAcct.Tp.Cd = "SLRY" }}, "AG03"},
 		{"unknown account type", order{mutateTx: func(tx *iso.CreditTransfer) { tx.CreditorAcct.Tp.Cd = "XXXX" }}, "CH16"},
 		{"invalid CPF", order{mutateTx: func(tx *iso.CreditTransfer) { tx.Creditor.ID.PrvtID.Othr.ID = "123" }}, "CH16"},
