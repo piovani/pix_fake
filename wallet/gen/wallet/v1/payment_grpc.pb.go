@@ -38,7 +38,8 @@ type PaymentServiceClient interface {
 	// Errors: NOT_FOUND, UNAVAILABLE.
 	ResolveKey(ctx context.Context, in *ResolveKeyRequest, opts ...grpc.CallOption) (*ResolveKeyResponse, error)
 	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
-	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. Errors:
+	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. A charge with a
+	// due date (cobv) is read for payment today, and its amount is valor.final, which the payer cannot change. Errors:
 	// INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
 	// removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain "pixfake.wallet"
 	// tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
@@ -148,7 +149,8 @@ type PaymentServiceServer interface {
 	// Errors: NOT_FOUND, UNAVAILABLE.
 	ResolveKey(context.Context, *ResolveKeyRequest) (*ResolveKeyResponse, error)
 	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
-	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. Errors:
+	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. A charge with a
+	// due date (cobv) is read for payment today, and its amount is valor.final, which the payer cannot change. Errors:
 	// INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
 	// removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain "pixfake.wallet"
 	// tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or

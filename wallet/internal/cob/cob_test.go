@@ -258,7 +258,7 @@ func TestCreateInvalid(t *testing.T) {
 func TestCreateLongHost(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	f.svc.host = strings.Repeat("h", brcode.MaxURL-len(locationPath)-tokenLen+1)
+	f.svc.host = strings.Repeat("h", brcode.MaxURL-len(dueLocationPath)-tokenLen+1)
 	if _, err := f.svc.Create(ctx, anaID, txID, input()); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("err = %v; want ErrInvalid", err)
 	}
@@ -277,7 +277,7 @@ func TestCreateLongHost(t *testing.T) {
 }
 
 func TestCheckHost(t *testing.T) {
-	longest := strings.Repeat("h", brcode.MaxURL-len(locationPath)-tokenLen)
+	longest := strings.Repeat("h", brcode.MaxURL-len(dueLocationPath)-tokenLen)
 	for host, ok := range map[string]bool{
 		"pix.wallet.example":         true,
 		"localhost:9091":             true,

@@ -1,6 +1,8 @@
 package grpcapi
 
 import (
+	"time"
+
 	"context"
 	"errors"
 	"log/slog"
@@ -56,6 +58,13 @@ func (s *paymentService) ResolveQRCode(ctx context.Context, req *walletv1.Resolv
 	}
 	if !r.ExpiresAt.IsZero() {
 		out.ChargeExpiresAt = timestamppb.New(r.ExpiresAt)
+	}
+	if d := r.Due; d != nil {
+		out.DueDate = r.DueDate.Format(time.DateOnly)
+		out.DueAmount = &walletv1.DueAmount{
+			OriginalCents: d.Original, RebateCents: d.Rebate, DiscountCents: d.Discount, InterestCents: d.Interest,
+			FineCents: d.Fine, FinalCents: d.Final,
+		}
 	}
 	return out, nil
 }

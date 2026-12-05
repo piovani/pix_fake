@@ -13,7 +13,8 @@ service PaymentService {
   rpc ResolveKey(ResolveKeyRequest) returns (ResolveKeyResponse);
 
   // ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
-  // dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. Errors:
+  // dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. A charge with a
+  // due date (cobv) is read for payment today, and its amount is valor.final, which the payer cannot change. Errors:
   // INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
   // removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain "pixfake.wallet"
   // tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
@@ -84,8 +85,24 @@ message ResolveQRCodeResponse {
   bool amount_editable = 7;
   // What the receiver asks the payer to write: the answer goes as the payment's message.
   string payer_request = 8;
-  // When the charge of a dynamic QR code stops taking payments; unset for a static one.
+  // When the charge of a dynamic QR code stops taking payments; unset for a static one. For a charge with a due date,
+  // the end (in Brasília) of the last day it can be paid.
   google.protobuf.Timestamp charge_expires_at = 9;
+  // Of a charge with a due date (a cobv): its due date, YYYY-MM-DD; empty for any other code.
+  string due_date = 10;
+  // Of a charge with a due date: how the receiver reached amount_cents for payment today. Show the payer the components
+  // that are not zero.
+  DueAmount due_amount = 11;
+}
+
+// The amount of a charge with a due date on the day of payment: final = original - rebate - discount + interest + fine.
+message DueAmount {
+  int64 original_cents = 1;
+  int64 rebate_cents = 2; // abatimento
+  int64 discount_cents = 3; // desconto
+  int64 interest_cents = 4; // juros
+  int64 fine_cents = 5; // multa
+  int64 final_cents = 6;
 }
 
 message CreateStaticQRCodeRequest {

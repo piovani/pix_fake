@@ -103,21 +103,33 @@ mock's port, so a wallet can pay a dynamic QR code (Manual de Padrões para Inic
   letters and digits; made up when left out), `editable` (the payer may change the amount; then `amount` may be left
   out), `expiration` (seconds, default 86400) and `payer_request`. The answer has the `tx_id`, the `location` and the
   `payload`: the BR Code to draw or paste.
+- With `due_date` (`YYYY-MM-DD`) it makes a charge with a due date (`cobv`, Anexo III of the manual) instead:
+  `debtor_name` and `debtor_tax_id` (CPF or CNPJ) are required, `validity_after_due` (calendar days, default 30) and the
+  terms `multa`, `juros`, `abatimento` and `desconto`, written as the API Pix's `CobVValor`
+  (`"multa":{"modalidade":2,"valorPerc":"2.00"}`), are optional; `editable` and `expiration` do not apply. Any due date
+  is taken, past ones included, so a late payment can be tried. The answer adds `due_date`, `terms` and `final_today`
+  (`valor.final` if paid today). The calculation is the wallet's (see the wallet's README, Pix Cobrança): business days
+  Monday to Friday, no holidays.
 - With `SPI_DICT_URL` set, the key must be registered in the DICT mock for that participant and account (read from its
   `GET /mock/entries`), or the charge is refused with `422`: a payer resolves the key and would pay whoever holds it,
   leaving the charge active. The DICT not answering is `503`. Without `SPI_DICT_URL` any key is taken.
 - `GET /qr/v2/{ispb}/cob/{token}` is the location: the charge's payload as a JWS (`application/jose`), `RS256` with `kid`
   and `jku` in the header; `GET /qr/v2/{ispb}/jwks` has the bank's public key. Each bank gets a new key when the mock
   starts. Unknown token: `404` `CobPayloadNaoEncontrado`.
+- `GET /qr/v2/{ispb}/cobv/{token}?DPP=YYYY-MM-DD&codMun=NNNNNNN` is the location of a cobv: its `CobVPayload`, with
+  `valor.final` (and the non-zero `multa`, `juros`, `abatimento`, `desconto`) for the payment date `DPP` (without it, the
+  due date while it has not passed, today after). A `DPP` before today or after the last day it can be paid, or a
+  `codMun` that is not 7 digits, is `400` `CobPayloadOperacaoInvalida`.
 - A `pacs.008` with `QRDN` and the charge's `TxId` that settles concludes it (`CONCLUIDA`, with the EndToEndId).
   `GET /mock/charges/{ispb}/{txid}` reads it; `DELETE` removes an active one (`REMOVIDA_PELO_USUARIO_RECEBEDOR`):
   `404` when it is unknown or no longer active, `409` while a payment of it is in flight.
 - The simulated bank checks the charge of a `QRDN` payment before the account, and rejects it with:
-  - `BE17`: no charge with that `TxId`, removed, expired (`expiration` seconds after it was made), or the payment's key
-    or creditor account is not the charge's;
+  - `BE17`: no charge with that `TxId`, removed, expired (`expiration` seconds after it was made; a cobv, after its last
+    day in Brasília), or the payment's key or creditor account is not the charge's;
   - `DUPL`: the charge was already concluded, or another payment of it is in flight (the bank holds the charge once it
     passes these checks, until the payment settles, and releases it when the payment is rejected or times out);
-  - `INDT`: the amount differs from the charge's and the charge is not `editable`.
+  - `INDT`: the amount differs from the charge's and the charge is not `editable`; for a cobv, the amount is not
+    `valor.final` of the day.
 
   Otherwise it answers by account, as in [Seed data](#seed-data).
 

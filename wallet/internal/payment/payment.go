@@ -212,13 +212,17 @@ type Service struct {
 	store    Store
 	ispb     string
 	city     string // of the QR codes the wallet makes
+	codMun   string // of the wallet's payers, told to the receiver of a cobv
 	charges  Charges
 	own      OwnCharges
 	now      func() time.Time
 }
 
 func New(accounts Accounts, keys Keys, dict Directory, bank Bank, store Store, ispb string) *Service {
-	return &Service{accounts: accounts, keys: keys, dict: dict, bank: bank, store: store, ispb: ispb, city: DefaultCity, now: time.Now}
+	return &Service{
+		accounts: accounts, keys: keys, dict: dict, bank: bank, store: store, ispb: ispb, city: DefaultCity,
+		codMun: pix.DefaultMunicipality, now: time.Now,
+	}
 }
 
 // WithCity sets the city written in the QR codes the wallet makes.

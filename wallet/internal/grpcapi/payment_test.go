@@ -159,6 +159,20 @@ func TestQRCodes(t *testing.T) {
 	if err != nil || !r.GetChargeExpiresAt().AsTime().Equal(expires) {
 		t.Fatalf("dynamic: %v, %v", r, err)
 	}
+	if r.GetDueDate() != "" || r.GetDueAmount() != nil {
+		t.Fatalf("an immediate charge with a due date: %v", r)
+	}
+	f.qrResolution = payment.QRResolution{
+		Resolution: payment.Resolution{ID: "res-6", AmountCents: 10210}, ExpiresAt: expires,
+		DueDate: time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC),
+		Due:     &pix.DueAmount{Original: 10000, Rebate: 1, Discount: 2, Interest: 13, Fine: 200, Final: 10210},
+	}
+	r, err = client.ResolveQRCode(ctx5(t), &walletv1.ResolveQRCodeRequest{AccountId: "acc", Payload: "000201"})
+	if d := r.GetDueAmount(); err != nil || r.GetDueDate() != "2026-12-03" || r.GetAmountCents() != 10210 || r.GetAmountEditable() ||
+		d.GetOriginalCents() != 10000 || d.GetRebateCents() != 1 || d.GetDiscountCents() != 2 || d.GetInterestCents() != 13 ||
+		d.GetFineCents() != 200 || d.GetFinalCents() != 10210 {
+		t.Fatalf("due date: %v, %v", r, err)
+	}
 
 	q, err := client.CreateStaticQRCode(ctx5(t), &walletv1.CreateStaticQRCodeRequest{
 		AccountId: "acc", Key: "k", AmountCents: 100, TxId: "t1", Info: "i",

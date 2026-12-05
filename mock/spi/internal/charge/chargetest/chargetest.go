@@ -63,6 +63,24 @@ func Run(t *testing.T, newStore func(t *testing.T) Resetter) {
 		}
 	})
 
+	t.Run("a cobv", func(t *testing.T) {
+		s := newStore(t)
+		due := c
+		due.Expiration, due.Editable, due.DueDate, due.ValidityAfterDue = 0, false, "2026-12-10", 5
+		due.Terms, due.DebtorName, due.DebtorTaxID = `{"multa":{"modalidade":2,"valorPerc":"2.00"}}`, "Ana Souza", "12345678909"
+		if err := s.CreateCharge(ctx, due); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.ChargeByToken(ctx, due.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got.CreatedAt = at
+		if got != due {
+			t.Fatalf("read = %+v\nwant %+v", got, due)
+		}
+	})
+
 	t.Run("conclude once", func(t *testing.T) {
 		s := newStore(t)
 		if err := s.CreateCharge(ctx, c); err != nil {

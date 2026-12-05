@@ -28,7 +28,7 @@ internal/brcode        the BR Code of Pix QR codes (EMV, CRC16)
 internal/med           the MED, as the payer's and as the payee's participant
 internal/schedule      scheduled payments (Pix Agendado) and the occurrences other products schedule
 internal/pix           DICT and SPI clients, ISO 20022 messages, the location reader of dynamic QR codes
-internal/cob           immediate charges (cob) and their locations, as the receiver's PSP
+internal/cob           immediate charges (cob), charges with a due date (cobv) and their locations, as the receiver's PSP
 internal/pixapi        HTTP: the API Pix (/api/v2) and the locations (/qr/v2)
 internal/jws           the signed payload of a dynamic QR code (JWS, RS256)
 internal/grpcapi       gRPC adapter, no business rules
@@ -108,11 +108,14 @@ and the locations payers read the charges at. The spec is Bacen's OpenAPI of the
 | `GET /api/v2/cob/{txid}` | read it; `?revisao=N` reads it as revision N left it |
 | `GET /api/v2/cob` | list charges: `inicio`, `fim`, `cpf` or `cnpj` (of the `devedor`), `locationPresente`, `status`, `paginacao` |
 | `PATCH /api/v2/cob/{txid}` | revise an active charge not yet paid (`loc` included), or remove it (`status` `REMOVIDA_PELO_USUARIO_RECEBEDOR`) |
-| `POST /api/v2/loc`, `GET /api/v2/loc/{id}` | locations (`tipoCob` `cob` only) |
+| `PUT /api/v2/cobv/{txid}`, `PATCH`, `GET` | a charge with a due date, see [Pix Cobrança](#pix-cobrança-cobv) |
+| `GET /api/v2/cobv` | list charges with a due date, with the parameters of `GET /cob` |
+| `POST /api/v2/loc`, `GET /api/v2/loc/{id}` | locations (`tipoCob` `cob` or `cobv`) |
 | `GET /api/v2/loc` | list locations: `inicio`, `fim`, `txIdPresente`, `tipoCob`, `paginacao` |
 | `DELETE /api/v2/loc/{id}/txid` | unbind the location from its charge |
 | `GET /api/v2/pix`, `GET /api/v2/pix/{e2eid}` | Pix received; the list takes `inicio`, `fim`, `txid`, `txIdPresente`, `cpf` or `cnpj` (of the payer), `devolucaoPresente`, `paginacao` |
 | `GET /qr/v2/cob/{token}` | the location: the charge's payload, signed |
+| `GET /qr/v2/cobv/{token}` | the location of a cobv: its payload for the payment date `DPP`, signed |
 | `GET /qr/v2/jwks` | the key that verifies the payload |
 
 Every `/api/v2` route takes the account's ID in the `X-Account-Id` header, a stand-in for OAuth 2.0 over mTLS: without it the
@@ -156,7 +159,7 @@ by account number. `devolucaoPresente` counts every return asked for, whatever b
 
 Simplifications against the real API:
 
-- No `cobv`, `lotecobv`, `rec`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` and no
+- No `lotecobv`, `rec`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` and no
   `componentesValor` in the Pix object.
 - `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
   is listed appears under `status=ATIVA`, with its new status.
@@ -186,8 +189,64 @@ Errors:
   `REMOVIDA_PELO_PSP`), `CHARGE_EXPIRED` or `CHARGE_NOT_FOUND`.
 - `INVALID_ARGUMENT`: a bad signature or payload, a txid that is not 26 to 35 letters and digits, or a zero charge the
   payer cannot change.
-- `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`), and charges with a due date (a `/cobv/` location).
+- `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`).
 - `UNAVAILABLE`: the location cannot be reached.
+
+### Pix Cobrança (cobv)
+
+A charge with a due date (Manual de Padrões para Iniciação do Pix 2.10.0, Anexo III; `CobVSolicitada` of the API Pix) has
+`calendario.dataDeVencimento`, `calendario.validadeAposVencimento` (calendar days it can still be paid after it, default
+30), a `devedor` with `nome` and a `cpf` or `cnpj` (required; `email`, `logradouro`, `cidade`, `uf`, `cep` optional), and
+`valor.original` with optional `multa` (modalidade 1 fixed, 2 percent), `juros` (1 to 8: amount or percent a day, month
+or year, in calendar or business days), `abatimento` (1, 2) and `desconto` (1, 2 up to fixed dates, `descontoDataFixa`
+with up to 3; 3 to 6 per day paid early). It shares the txid with the immediate charges of the holder, is listed and read
+only under `/cobv`, and takes only `cobv` locations: `{WALLET_PUBLIC_HOST}/qr/v2/cobv/{token}`. `PATCH` replaces each
+term it brings (`multa`, `juros`...) and keeps the others.
+
+```sh
+curl -s -X PUT localhost:9091/api/v2/cobv/a1b2c3d4e5f6a7b8c9d0e1f2a4 \
+  -H 'X-Account-Id: 0a1b2c3d-0001-4000-8000-000000000001' \
+  -H 'Content-Type: application/json' \
+  -d '{"calendario": {"dataDeVencimento": "2026-12-20", "validadeAposVencimento": 10},
+       "devedor": {"cpf": "12345678909", "nome": "Carlos Mendes"},
+       "valor": {"original": "100.00", "multa": {"modalidade": 2, "valorPerc": "2.00"},
+                 "juros": {"modalidade": 2, "valorPerc": "0.03"}},
+       "chave": "52998224725"}'
+```
+
+The location answers `GET ...?DPP=YYYY-MM-DD&codMun=NNNNNNN` with the payload (`CobVPayload`) computed for that payment
+date: `valor.final = original - abatimento - desconto + juros + multa`, every component truncated to the cent and those
+that are zero left out, `recebedor` with the holder's name, CPF or CNPJ and the wallet's city. Without `DPP` it is the due
+date while it has not passed, and today after. A `DPP` that is not a date, is before today or after the last day the
+charge can be paid, or a `codMun` that is not 7 digits starting with a state, is `400` `CobPayloadOperacaoInvalida`.
+
+The calculation:
+
+- **Business days are Monday to Friday.** The wallet keeps no calendar of holidays, national, state or municipal, so
+  `codMun` only has its format checked. A due date, a validity end and a discount date on a weekend move to Monday.
+- **The last day** is the due date moved to a business day, plus `validadeAposVencimento`, moved again (the examples of
+  the API Pix).
+- **Late** means after the due date moved to a business day: `multa` once, `juros` per calendar day (modalidades 1 to
+  4) or business day (5 to 8) since. Interest is simple: the factor `rate x days / n` (n = 1, 30, 360 or 1, 21, 252) is
+  truncated to 6 decimals, then applied to `original - abatimento`. Percentages of `multa` and `desconto` apply to the
+  same base.
+- **Discounts** 1 and 2 take the first `descontoDataFixa` the payment date is on or before; 3 to 6 count the days paid
+  early, calendar days to the due date as written, business days to the one moved. A discount never takes `final` under
+  0.01.
+
+On receiving a pacs.008 `QRDN` of a cobv, the wallet refuses it with `BE17` after the last day (in Brasília), `DUPL` when
+paid already, and `INDT` when the amount is not `valor.final` of the day of receipt. A settled payment concludes it, as
+with `cob`.
+
+Paying one (`ResolveQRCode` of a `/cobv/` location) reads it for today in Brasília (`DPP`) and `codMun`
+`WALLET_PAYER_MUNICIPALITY`, checks the signature, and refuses a charge past its last day (`FAILED_PRECONDITION`,
+`CHARGE_EXPIRED`; also when the location answers `400`). The response carries `due_date` and `due_amount` (original,
+rebate, discount, interest, fine, final) to show; `amount_cents` is `valor.final`, which the payment must have.
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_PAYER_MUNICIPALITY` | `3550308` (São Paulo) | the IBGE code the wallet tells a receiver its payers are in (`codMun`); the wallet keeps no addresses |
+| `WALLET_COBV_ALLOW_PAST_DUE` | `false` | for tests only: a cobv may be made with a due date already gone, which the API Pix refuses, to see the fine and the interest (`make e2e` does so) |
 
 ## Pix Agendado
 

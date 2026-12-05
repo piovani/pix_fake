@@ -301,6 +301,10 @@ curl -s -X POST localhost:8081/mock/charges -d '{"participant":"99000002","accou
 # tx_id, location and payload (the BR Code) in the answer
 ```
 
+- **Charges with a due date** (`cobv`). With `due_date`, the mock makes one (see the [SPI mock README](../mock/spi/README.md));
+  its location is `/qr/v2/{ispb}/cobv/{token}` and takes `?DPP=YYYY-MM-DD&codMun=NNNNNNN`: the payload's `valor.final`,
+  with fine, interest, rebate and discount of that day, is the amount to pay, and the bank refuses any other (`INDT`).
+
 - **Paying the wallet's charge.** The wallet makes charges through its API Pix ([wallet README](../wallet/README.md#api-pix)),
   with a `txid` and a location that its BR Code carries. A simulated bank pays one by its key and `txid`; the charge reads
   `CONCLUIDA` on the wallet's API when the payment is received settled:
@@ -425,8 +429,8 @@ make reset                                                      # both mocks bac
 - No mTLS or certificates; `Sgntr` is left empty. The QR code locations are signed (JWS, RS256) with no `x5t`: the key
   comes from the `jku` alone, and locations are plain HTTP locally (`WALLET_QR_LOCATION_SCHEME`, `https` in the real
   world).
-- The wallet's API Pix is a subset of the API Pix 2.10.0: `cob`, `loc` and `pix`, with no `cobv`, `lotecobv`, `rec`,
-  webhooks or devolução. It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
+- The wallet's API Pix is a subset of the API Pix 2.10.0: `cob`, `cobv`, `loc` and `pix`, with no `lotecobv`, `rec`,
+  webhooks or devolução. Charges with a due date count business days Monday to Friday, with no holiday calendar. It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
 - One port for the primary and secondary channels. Scheduled payments, Pix Saque/Troco, Pix Automático, payment
   initiation (`INIC`) and NFC get `CH16`.
 - The SPI settles for every participant on its own (no Conta PI balance, so no `AM04`), processes an order inside the

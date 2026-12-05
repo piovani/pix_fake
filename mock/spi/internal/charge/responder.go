@@ -3,7 +3,6 @@ package charge
 import (
 	"context"
 	"errors"
-	"time"
 
 	"pixfake/mock/spi/internal/pix"
 )
@@ -12,9 +11,9 @@ import (
 // leaves the account to Next. A charge that passes is held for the payment until it settles (Service.OnSettled concludes
 // it) or is rejected (Service.OnRejected releases it), so two payments in flight cannot both pay it. In this order:
 //
-//	charge unknown, removed, expired, or of another key or account  -> BE17
-//	charge already concluded, or held by another payment in flight  -> DUPL
-//	fixed amount differs from the payment                            -> INDT
+//	charge unknown, removed, expired (a cobv: past its last day), or of another key or account  -> BE17
+//	charge already concluded, or held by another payment in flight                             -> DUPL
+//	fixed amount (a cobv: valor.final of the day) differs from the payment                      -> INDT
 //	anything else                                                    -> Next
 type Responder struct {
 	Charges *Service
@@ -36,13 +35,15 @@ func (r Responder) Decide(ctx context.Context, p pix.Payment) pix.Decision {
 		return reject("BE17", "charge removed by the receiver")
 	case c.Status == Concluded:
 		return reject("DUPL", "charge already paid")
-	case !s.now().Before(c.CreatedAt.Add(time.Duration(c.Expiration) * time.Second)):
+	case !s.payable(c):
 		return reject("BE17", "charge expired")
 	case c.Key != p.PayeeKey:
 		return reject("BE17", "key differs from the charge")
 	case c.Account != p.PayeeAccount:
 		return reject("BE17", "account differs from the charge")
-	case !c.Editable && p.AmountCents != c.AmountCents:
+	case c.Due() && p.AmountCents != c.DueAmount(Today(s.now())).Final:
+		return reject("INDT", "amount differs from the final amount of the charge today")
+	case !c.Due() && !c.Editable && p.AmountCents != c.AmountCents:
 		return reject("INDT", "amount differs from the charge")
 	}
 	held, err := s.store.ReserveCharge(ctx, p.PayeeISPB, p.TxID, p.EndToEndID)

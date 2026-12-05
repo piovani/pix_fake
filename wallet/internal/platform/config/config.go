@@ -35,6 +35,11 @@ type Config struct {
 	ScheduleEvery      time.Duration
 	ScheduleRunAt      string
 	ScheduleAllowToday bool
+	// Pix Cobrança (cobv): the IBGE code of the municipality the wallet tells a receiver its payers are in (codMun), and
+	// whether a cobv may be made with a due date already gone, only for tests (the API Pix refuses it) to see the fines
+	// and interest of a late payment.
+	PayerMunicipality string
+	CobVAllowPastDue  bool
 }
 
 // Load reads the environment, with the defaults of the local environment started by `make up`.
@@ -58,6 +63,9 @@ func Load() Config {
 		ScheduleEvery:      duration("WALLET_SCHEDULE_EVERY", time.Minute),
 		ScheduleRunAt:      env("WALLET_SCHEDULE_RUN_AT", "06:00"),
 		ScheduleAllowToday: os.Getenv("WALLET_SCHEDULE_ALLOW_TODAY") == "true",
+
+		PayerMunicipality: env("WALLET_PAYER_MUNICIPALITY", "3550308"),
+		CobVAllowPastDue:  os.Getenv("WALLET_COBV_ALLOW_PAST_DUE") == "true",
 	}
 }
 

@@ -1,5 +1,5 @@
 // Package pixapi serves a subset of the API Pix 2.10.0 of the Banco Central (HTTP and JSON): immediate charges (/cob),
-// their locations (/loc) and the Pix received (/pix), plus the public location payers read a dynamic QR code at.
+// charges with a due date (/cobv), their locations (/loc) and the Pix received (/pix), plus the public location payers read a dynamic QR code at.
 //
 // The real API takes OAuth 2.0 over mTLS; here the account is named by the X-Account-Id header, as a stand-in.
 package pixapi
@@ -36,6 +36,13 @@ type Charges interface {
 	Locations(ctx context.Context, q cob.LocationQuery) ([]cob.Location, int, error)
 	Unbind(ctx context.Context, accountID string, id int64) (cob.Location, error)
 	Payload(ctx context.Context, token string) (string, error)
+	CreateDue(ctx context.Context, accountID, txID string, in cob.DueInput) (cob.Charge, error)
+	ReviseDue(ctx context.Context, accountID, txID string, r cob.DueRevision) (cob.Charge, error)
+	GetDue(ctx context.Context, accountID, txID string) (cob.Charge, error)
+	GetDueRevision(ctx context.Context, accountID, txID string, revision int) (cob.Charge, error)
+	NewDueLocation(ctx context.Context, accountID string) (cob.Location, error)
+	DuePayload(ctx context.Context, token, dpp, codMun string) (string, error)
+	Receiver(ctx context.Context, c cob.Charge) (pix.Recebedor, error)
 	BRCode(ctx context.Context, c cob.Charge) (string, error)
 	URL(l cob.Location) string
 }
@@ -74,6 +81,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/v2/cob/{txid}", s.auth(s.patchCob))
 	mux.HandleFunc("GET /api/v2/cob/{txid}", s.auth(s.getCob))
 	mux.HandleFunc("GET /api/v2/cob", s.auth(s.listCob))
+	mux.HandleFunc("PUT /api/v2/cobv/{txid}", s.auth(s.putCobV))
+	mux.HandleFunc("PATCH /api/v2/cobv/{txid}", s.auth(s.patchCobV))
+	mux.HandleFunc("GET /api/v2/cobv/{txid}", s.auth(s.getCobV))
+	mux.HandleFunc("GET /api/v2/cobv", s.auth(s.listCobV))
 	mux.HandleFunc("POST /api/v2/loc", s.auth(s.postLoc))
 	mux.HandleFunc("GET /api/v2/loc/{id}", s.auth(s.getLoc))
 	mux.HandleFunc("GET /api/v2/loc", s.auth(s.listLoc))
@@ -81,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v2/pix", s.auth(s.listPix))
 	mux.HandleFunc("GET /api/v2/pix/{e2eid}", s.auth(s.getPix))
 	mux.HandleFunc("GET /qr/v2/cob/{token}", s.location)
+	mux.HandleFunc("GET /qr/v2/cobv/{token}", s.dueLocation)
 	mux.HandleFunc("GET /qr/v2/jwks", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(s.jwks)
@@ -297,7 +309,14 @@ func (s *Server) getCob(w http.ResponseWriter, r *http.Request, accountID string
 }
 
 func (s *Server) listCob(w http.ResponseWriter, r *http.Request, accountID string) {
-	const kind = "CobConsultaInvalida"
+	s.listCharges(w, r, accountID, cob.KindCob)
+}
+
+func (s *Server) listCharges(w http.ResponseWriter, r *http.Request, accountID, chargeKind string) {
+	kind := "CobConsultaInvalida"
+	if chargeKind == cob.KindCobV {
+		kind = "CobVConsultaInvalida"
+	}
 	q := r.URL.Query()
 	p, ok := parseRange(w, q, kind)
 	if !ok {
@@ -313,7 +332,7 @@ func (s *Server) listCob(w http.ResponseWriter, r *http.Request, accountID strin
 		return
 	}
 	list, total, err := s.charges.List(r.Context(), cob.ListQuery{
-		AccountID: accountID, From: p.Inicio, To: p.Fim, CPF: cpf, CNPJ: cnpj, LocationPresent: locPresent,
+		Kind: chargeKind, AccountID: accountID, From: p.Inicio, To: p.Fim, CPF: cpf, CNPJ: cnpj, LocationPresent: locPresent,
 		Status: q.Get("status"), Limit: p.Paginacao.ItensPorPagina, Offset: p.offset(),
 	})
 	if errors.Is(err, cob.ErrInvalid) {
@@ -333,13 +352,19 @@ func (s *Server) listCob(w http.ResponseWriter, r *http.Request, accountID strin
 			LocationPresente *bool  `json:"locationPresente,omitempty"`
 			Status           string `json:"status,omitempty"`
 		} `json:"parametros"`
-		Cobs []cobView `json:"cobs"`
-	}{Cobs: []cobView{}}
+		Cobs []any `json:"cobs"`
+	}{Cobs: []any{}}
 	out.Parametros.listParams = p
 	out.Parametros.CPF, out.Parametros.CNPJ, out.Parametros.LocationPresente = cpf, cnpj, locPresent
 	out.Parametros.Status = q.Get("status")
 	for _, c := range list {
-		v, err := s.cobView(r, c)
+		var v any
+		var err error
+		if chargeKind == cob.KindCobV {
+			v, err = s.cobvView(r, c)
+		} else {
+			v, err = s.cobView(r, c)
+		}
 		if err != nil {
 			internal(w, r, err)
 			return
@@ -405,11 +430,17 @@ func (s *Server) postLoc(w http.ResponseWriter, r *http.Request, accountID strin
 	if !decode(w, r, &b, "PayloadLocationOperacaoInvalida") {
 		return
 	}
-	if b.TipoCob != "cob" {
-		problem(w, http.StatusBadRequest, "PayloadLocationOperacaoInvalida", "Location inválida.", "only tipoCob cob is served")
+	var l cob.Location
+	var err error
+	switch b.TipoCob {
+	case cob.KindCob:
+		l, err = s.charges.NewLocation(r.Context(), accountID)
+	case cob.KindCobV:
+		l, err = s.charges.NewDueLocation(r.Context(), accountID)
+	default:
+		problem(w, http.StatusBadRequest, "PayloadLocationOperacaoInvalida", "Location inválida.", "tipoCob is cob or cobv")
 		return
 	}
-	l, err := s.charges.NewLocation(r.Context(), accountID)
 	if err != nil {
 		s.locError(w, r, err)
 		return
@@ -442,12 +473,13 @@ func (s *Server) listLoc(w http.ResponseWriter, r *http.Request, accountID strin
 	if !ok {
 		return
 	}
-	if t := q.Get("tipoCob"); t != "" && t != "cob" {
-		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", "only tipoCob cob is served")
+	t := q.Get("tipoCob")
+	if t != "" && t != cob.KindCob && t != cob.KindCobV {
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", "tipoCob is cob or cobv")
 		return
 	}
 	list, total, err := s.charges.Locations(r.Context(), cob.LocationQuery{
-		AccountID: accountID, From: p.Inicio, To: p.Fim, TxIDPresent: txIDPresent,
+		Kind: t, AccountID: accountID, From: p.Inicio, To: p.Fim, TxIDPresent: txIDPresent,
 		Limit: p.Paginacao.ItensPorPagina, Offset: p.offset(),
 	})
 	if errors.Is(err, cob.ErrInvalid) {
@@ -502,7 +534,11 @@ func (s *Server) locError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (s *Server) locView(l cob.Location) locView {
-	return locView{ID: l.ID, Location: s.charges.URL(l), TipoCob: "cob", Criacao: l.CreatedAt, TxID: l.TxID}
+	kind := l.Kind
+	if kind == "" {
+		kind = cob.KindCob
+	}
+	return locView{ID: l.ID, Location: s.charges.URL(l), TipoCob: kind, Criacao: l.CreatedAt, TxID: l.TxID}
 }
 
 // maxPage keeps paginaAtual * itensPorPagina far from overflowing the offset.

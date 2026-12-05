@@ -44,6 +44,10 @@ func main() {
 		slog.Error("WALLET_PUBLIC_HOST does not fit in a dynamic QR code", "err", err)
 		os.Exit(1)
 	}
+	if !pix.ValidMunicipality(cfg.PayerMunicipality) {
+		slog.Error("WALLET_PAYER_MUNICIPALITY is not a code of the IBGE table (7 digits)", "value", cfg.PayerMunicipality)
+		os.Exit(1)
+	}
 
 	if err := db.Migrate(cfg.DatabaseURL); err != nil {
 		slog.Error("migrate", "err", err)
@@ -71,13 +75,14 @@ func main() {
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
 	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), payment.NewPostgres(pool), cfg.ISPB).WithCity(cfg.QRCity).
-		WithCharges(pix.NewLocationClient(cfg.QRLocationScheme))
+		WithCharges(pix.NewLocationClient(cfg.QRLocationScheme)).WithMunicipality(cfg.PayerMunicipality)
 	signer, err := newSigner(cfg.QRSigningKeyFile, cfg.QRLocationScheme+"://"+cfg.PublicHost+"/qr/v2/jwks")
 	if err != nil {
 		slog.Error("signing key", "file", cfg.QRSigningKeyFile, "err", err)
 		os.Exit(1)
 	}
-	charges := cob.New(accounts, keys, payments, cob.NewPostgres(pool), signer, cfg.PublicHost, cfg.QRCity)
+	charges := cob.New(accounts, keys, payments, cob.NewPostgres(pool), signer, cfg.PublicHost, cfg.QRCity).
+		WithPastDue(cfg.CobVAllowPastDue)
 	payments.WithOwnCharges(charges)
 	web := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).Handler(), ReadHeaderTimeout: 5 * time.Second,

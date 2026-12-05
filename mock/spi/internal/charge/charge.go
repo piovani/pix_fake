@@ -1,11 +1,12 @@
 // Package charge plays the receiving side of a dynamic QR code for the simulated banks: immediate charges (cob of the
-// API Pix 2.10.0), their BR Code, and the location a payer reads the signed payload from (Manual de Padrões para
+// API Pix 2.10.0) and charges with a due date (cobv), their BR Code, and the location a payer reads the signed payload from (Manual de Padrões para
 // Iniciação do Pix 2.10.0, section 2.7). It is not part of the SPI: in the real world each bank serves its own charges.
 package charge
 
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -24,6 +25,8 @@ var (
 	ErrInProgress = errors.New("charge: has a payment in progress")
 	// ErrUnavailable is the DICT not answering whether the key is the account's.
 	ErrUnavailable = errors.New("charge: DICT unavailable")
+	// ErrPaymentDate is a location of a cobv asked for a payment date (DPP) or municipality (codMun) it refuses.
+	ErrPaymentDate = errors.New("charge: payment date refused")
 )
 
 const (
@@ -42,7 +45,7 @@ const (
 
 var txIDPattern = regexp.MustCompile(`^[a-zA-Z0-9]{26,35}$`)
 
-// Charge is an immediate charge of a customer of a simulated bank.
+// Charge is an immediate charge, or one with a due date (a cobv), of a customer of a simulated bank.
 type Charge struct {
 	Participant  string // ISPB of the simulated bank
 	TxID         string
@@ -52,13 +55,37 @@ type Charge struct {
 	Key          string
 	AmountCents  int64
 	Editable     bool // modalidadeAlteracao 1: the payer may change the amount
-	Expiration   int  // seconds from CreatedAt
+	Expiration   int  // seconds from CreatedAt; 0 for a cobv
 	PayerRequest string
 	Status       string
 	EndToEndID   string // of the payment that concluded it
 	ReservedBy   string // EndToEndId of the payment in flight that holds the charge; empty when none
 	CreatedAt    time.Time
 	ConcludedAt  time.Time
+
+	// Of a cobv only: DueDate is empty for an immediate charge.
+	DueDate          string // YYYY-MM-DD
+	ValidityAfterDue int    // calendar days it can still be paid after DueDate
+	Terms            string // the JSON of DueTerms: multa, juros, abatimento, desconto
+	DebtorName       string
+	DebtorTaxID      string
+}
+
+// Due tells a charge with a due date.
+func (c Charge) Due() bool { return c.DueDate != "" }
+
+// DueAmount is valor.final of a cobv, and how it is reached, if paid on day.
+func (c Charge) DueAmount(day time.Time) DueAmount {
+	var terms DueTerms
+	_ = json.Unmarshal([]byte(c.Terms), &terms) // checked when the charge was made
+	due, _ := ParseDate(c.DueDate)
+	return terms.Amount(c.AmountCents, due, day)
+}
+
+// LastPayableDay is the last day a cobv can be paid.
+func (c Charge) LastPayableDay() time.Time {
+	due, _ := ParseDate(c.DueDate)
+	return LastPayableDay(due, c.ValidityAfterDue)
 }
 
 type Store interface {
@@ -111,7 +138,7 @@ func CheckBase(base string) error {
 	if !found || host == "" {
 		return fmt.Errorf("%w: public URL %q needs a scheme and a host", ErrInvalid, base)
 	}
-	if room := maxLocation - len("/qr/v2/") - ispbLen - len("/cob/") - tokenLen; len(host) > room {
+	if room := maxLocation - len("/qr/v2/") - ispbLen - len("/cobv/") - tokenLen; len(host) > room {
 		return fmt.Errorf("%w: host of the public URL %q over %d characters: a location must fit in %d", ErrInvalid, base,
 			room, maxLocation)
 	}
@@ -127,6 +154,13 @@ type Input struct {
 	TxID         string // empty: the bank makes one
 	Expiration   int
 	PayerRequest string
+
+	// A charge with a due date (cobv) when DueDate is set; Editable and Expiration do not apply then.
+	DueDate          string // YYYY-MM-DD; any date, gone ones included, so a late payment can be tried
+	ValidityAfterDue *int   // nil means DefaultValidityAfterDue
+	Terms            DueTerms
+	DebtorName       string
+	DebtorTaxID      string // CPF or CNPJ
 }
 
 // Create makes a charge and returns it with its BR Code.
@@ -144,6 +178,10 @@ func (s *Service) Create(ctx context.Context, in Input) (Charge, string, error) 
 		return Charge{}, "", fmt.Errorf("%w: expiration in seconds", ErrInvalid)
 	case len([]rune(in.PayerRequest)) > 140:
 		return Charge{}, "", fmt.Errorf("%w: payer request up to 140 characters", ErrInvalid)
+	}
+	due, err := checkDue(in)
+	if err != nil {
+		return Charge{}, "", err
 	}
 	acct, err := s.accounts.GetAccount(ctx, in.Participant, in.Account)
 	if errors.Is(err, pix.ErrAccountNotFound) {
@@ -172,6 +210,13 @@ func (s *Service) Create(ctx context.Context, in Input) (Charge, string, error) 
 	if c.Expiration == 0 {
 		c.Expiration = DefaultExpiration
 	}
+	if in.DueDate != "" {
+		c.Expiration, c.DueDate, c.Terms, c.DebtorName, c.DebtorTaxID = 0, in.DueDate, due, in.DebtorName, in.DebtorTaxID
+		c.ValidityAfterDue = DefaultValidityAfterDue
+		if in.ValidityAfterDue != nil {
+			c.ValidityAfterDue = *in.ValidityAfterDue
+		}
+	}
 	// Before storing: a charge whose BR Code cannot be made would only hold the txid.
 	if loc := s.Location(c); len(loc) > maxLocation {
 		return Charge{}, "", fmt.Errorf("%w: location over %d characters: %s", ErrInvalid, maxLocation, loc)
@@ -198,7 +243,43 @@ func (s *Service) Remove(ctx context.Context, participant, txID string) (bool, e
 
 // Location is where the payload of c is read, without the scheme.
 func (s *Service) Location(c Charge) string {
-	return s.host() + "/qr/v2/" + c.Participant + "/cob/" + c.Token
+	kind := "/cob/"
+	if c.Due() {
+		kind = "/cobv/"
+	}
+	return s.host() + "/qr/v2/" + c.Participant + kind + c.Token
+}
+
+// checkDue applies the rules of a cobv to in, and gives its terms as stored; "" for an immediate charge.
+func checkDue(in Input) (string, error) {
+	if in.DueDate == "" {
+		return "", nil
+	}
+	due, err := ParseDate(in.DueDate)
+	taxID := len(in.DebtorTaxID) == 11 || len(in.DebtorTaxID) == 14
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("%w: due date: %v", ErrInvalid, err)
+	case in.ValidityAfterDue != nil && *in.ValidityAfterDue < 0:
+		return "", fmt.Errorf("%w: validity after the due date from 0", ErrInvalid)
+	case in.Editable || in.AmountCents <= 0:
+		return "", fmt.Errorf("%w: a cobv has a positive amount the payer cannot change", ErrInvalid)
+	case in.DebtorName == "" || !taxID:
+		return "", fmt.Errorf("%w: a cobv needs the debtor's name and CPF or CNPJ", ErrInvalid)
+	}
+	if err := in.Terms.Check(in.AmountCents, due); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	b, err := json.Marshal(in.Terms)
+	return string(b), err
+}
+
+// payable tells whether c can be paid now: before its expiration, or up to its last day in Brasília for a cobv.
+func (s *Service) payable(c Charge) bool {
+	if c.Due() {
+		return !Today(s.now()).After(c.LastPayableDay())
+	}
+	return s.now().Before(c.CreatedAt.Add(time.Duration(c.Expiration) * time.Second))
 }
 
 func (s *Service) jku(participant string) string { return s.base + "/qr/v2/" + participant + "/jwks" }

@@ -129,8 +129,8 @@ func TestCreateLongBase(t *testing.T) {
 func TestCheckBase(t *testing.T) {
 	for base, ok := range map[string]bool{
 		"http://localhost:8081":                    true,
-		"https://" + strings.Repeat("h", 25) + "/": true,
-		"https://" + strings.Repeat("h", 26):       false,
+		"https://" + strings.Repeat("h", 24) + "/": true, // a cobv's location, the longer, still fits
+		"https://" + strings.Repeat("h", 25):       false,
 		"localhost:8081":                           false,
 		"http://":                                  false,
 	} {

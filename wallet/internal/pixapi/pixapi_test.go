@@ -52,6 +52,11 @@ type fakeCharges struct {
 	locs      []cob.Location
 	total     int
 	unboundID int64
+
+	dueIn       cob.DueInput
+	dueRev      cob.DueRevision
+	dueLocation bool // NewDueLocation was called
+	dpp, codMun string
 }
 
 func (f *fakeCharges) Create(_ context.Context, accountID, txID string, in cob.Input) (cob.Charge, error) {
@@ -265,6 +270,10 @@ var authRoutes = []struct{ method, path, body string }{
 	{http.MethodDelete, "/api/v2/loc/7/txid", ""},
 	{http.MethodGet, "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", ""},
 	{http.MethodGet, "/api/v2/pix/E123", ""},
+	{http.MethodPut, "/api/v2/cobv/" + txID, cobvBodyJSON},
+	{http.MethodPatch, "/api/v2/cobv/" + txID, `{"solicitacaoPagador": "x"}`},
+	{http.MethodGet, "/api/v2/cobv/" + txID, ""},
+	{http.MethodGet, "/api/v2/cobv?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", ""},
 }
 
 func TestMissingAccountHeader(t *testing.T) {
@@ -740,7 +749,7 @@ func TestListLoc(t *testing.T) {
 
 func TestListLocInvalid(t *testing.T) {
 	const window = "inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z"
-	for _, query := range []string{"", window + "&txIdPresente=x", window + "&tipoCob=cobv"} {
+	for _, query := range []string{"", window + "&txIdPresente=x", window + "&tipoCob=cobr"} {
 		f := newFixture()
 		wantProblem(t, f.do(t, http.MethodGet, "/api/v2/loc?"+query, "", true), http.StatusBadRequest, "PayloadLocationConsultaInvalida")
 	}
@@ -849,7 +858,7 @@ func TestPostLoc(t *testing.T) {
 
 func TestPostLocInvalid(t *testing.T) {
 	tests := []struct{ name, body string }{
-		{"cobv", `{"tipoCob":"cobv"}`},
+		{"cobr", `{"tipoCob":"cobr"}`},
 		{"empty", `{}`},
 		{"unknown field", `{"tipoCob":"cob","x":1}`},
 	}
@@ -1148,7 +1157,7 @@ func TestJWKS(t *testing.T) {
 
 func TestUnknownRoute(t *testing.T) {
 	f := newFixture()
-	for _, path := range []string{"/api/v2/cobv/" + txID, "/"} {
+	for _, path := range []string{"/api/v2/cobr/" + txID, "/"} {
 		t.Run(path, func(t *testing.T) {
 			wantProblem(t, f.do(t, http.MethodGet, path, "", true), http.StatusNotFound, "NaoEncontrado")
 		})

@@ -48,3 +48,16 @@ func TestLoadSchedule(t *testing.T) {
 		t.Fatalf("unreadable every: got %v", got)
 	}
 }
+
+func TestLoadCobV(t *testing.T) {
+	t.Setenv("WALLET_PAYER_MUNICIPALITY", "")
+	t.Setenv("WALLET_COBV_ALLOW_PAST_DUE", "")
+	if c := Load(); c.PayerMunicipality != "3550308" || c.CobVAllowPastDue {
+		t.Fatalf("defaults: got %q %v", c.PayerMunicipality, c.CobVAllowPastDue)
+	}
+	t.Setenv("WALLET_PAYER_MUNICIPALITY", "2611606")
+	t.Setenv("WALLET_COBV_ALLOW_PAST_DUE", "true")
+	if c := Load(); c.PayerMunicipality != "2611606" || !c.CobVAllowPastDue {
+		t.Fatalf("overrides: got %q %v", c.PayerMunicipality, c.CobVAllowPastDue)
+	}
+}

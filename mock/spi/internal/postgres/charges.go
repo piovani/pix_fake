@@ -14,14 +14,16 @@ import (
 var _ charge.Store = (*Repository)(nil)
 
 const chargeColumns = `participant, tx_id, token, account, name, key, amount_cents, editable, expiration, payer_request, status,
-	end_to_end_id, created_at, concluded_at, reserved_by`
+	end_to_end_id, created_at, concluded_at, reserved_by, COALESCE(to_char(due_date, 'YYYY-MM-DD'), ''), validity_after_due, terms,
+	debtor_name, debtor_tax_id`
 
 func scanCharge(row pgx.Row) (charge.Charge, error) {
 	var c charge.Charge
 	var concluded *time.Time
 	var reserved *string
 	err := row.Scan(&c.Participant, &c.TxID, &c.Token, &c.Account, &c.Name, &c.Key, &c.AmountCents, &c.Editable, &c.Expiration,
-		&c.PayerRequest, &c.Status, &c.EndToEndID, &c.CreatedAt, &concluded, &reserved)
+		&c.PayerRequest, &c.Status, &c.EndToEndID, &c.CreatedAt, &concluded, &reserved, &c.DueDate, &c.ValidityAfterDue, &c.Terms,
+		&c.DebtorName, &c.DebtorTaxID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return charge.Charge{}, charge.ErrNotFound
 	}
@@ -35,9 +37,12 @@ func scanCharge(row pgx.Row) (charge.Charge, error) {
 }
 
 func (r *Repository) CreateCharge(ctx context.Context, c charge.Charge) error {
-	_, err := r.pool.Exec(ctx, `INSERT INTO charges (`+chargeColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULL,NULLIF($14,''))`,
+	_, err := r.pool.Exec(ctx, `INSERT INTO charges (participant, tx_id, token, account, name, key, amount_cents, editable,
+		expiration, payer_request, status, end_to_end_id, created_at, concluded_at, reserved_by, due_date, validity_after_due, terms,
+		debtor_name, debtor_tax_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULL,NULLIF($14,''),NULLIF($15,'')::date,$16,$17,$18,$19)`,
 		c.Participant, c.TxID, c.Token, c.Account, c.Name, c.Key, c.AmountCents, c.Editable, c.Expiration, c.PayerRequest,
-		c.Status, c.EndToEndID, c.CreatedAt, c.ReservedBy)
+		c.Status, c.EndToEndID, c.CreatedAt, c.ReservedBy, c.DueDate, c.ValidityAfterDue, c.Terms, c.DebtorName, c.DebtorTaxID)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return charge.ErrExists

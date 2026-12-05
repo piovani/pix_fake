@@ -51,7 +51,7 @@ func (s *Service) Signed(ctx context.Context, participant, token string) (string
 	if err != nil {
 		return "", err
 	}
-	if c.Participant != participant {
+	if c.Participant != participant || c.Due() {
 		return "", ErrNotFound
 	}
 	body, err := json.Marshal(s.payloadOf(c))
@@ -59,6 +59,103 @@ func (s *Service) Signed(ctx context.Context, participant, token string) (string
 		return "", err
 	}
 	return s.signerOf(participant).sign(body, s.jku(participant))
+}
+
+// DuePayload is the JSON of a charge with a due date read at its location (CobVPayload of the API Pix), computed for a
+// payment date.
+type DuePayload struct {
+	Revisao    int `json:"revisao"`
+	Calendario struct {
+		Criacao                string `json:"criacao"`
+		Apresentacao           string `json:"apresentacao"`
+		DataDeVencimento       string `json:"dataDeVencimento"`
+		ValidadeAposVencimento int    `json:"validadeAposVencimento"`
+	} `json:"calendario"`
+	Devedor   person `json:"devedor"`
+	Recebedor person `json:"recebedor"`
+	Valor     struct {
+		Original   string `json:"original"`
+		Multa      string `json:"multa,omitempty"`
+		Juros      string `json:"juros,omitempty"`
+		Abatimento string `json:"abatimento,omitempty"`
+		Desconto   string `json:"desconto,omitempty"`
+		Final      string `json:"final"`
+	} `json:"valor"`
+	Chave              string `json:"chave"`
+	TxID               string `json:"txid"`
+	SolicitacaoPagador string `json:"solicitacaoPagador,omitempty"`
+	Status             string `json:"status"`
+}
+
+type person struct {
+	CPF  string `json:"cpf,omitempty"`
+	CNPJ string `json:"cnpj,omitempty"`
+	Nome string `json:"nome"`
+}
+
+func personOf(name, taxID string) person {
+	if len(taxID) == 11 {
+		return person{CPF: taxID, Nome: name}
+	}
+	return person{CNPJ: taxID, Nome: name}
+}
+
+// SignedDue returns the JWS of the cobv whose location token is given, computed for the payment date dpp (YYYY-MM-DD),
+// as the API Pix's GET /cobv/{pixUrlAccessToken} does: without dpp, the due date while it has not passed and today after.
+// ErrPaymentDate when dpp is not a date, is before today or after the last day the charge can be paid, or codMun is not
+// a 7-digit IBGE code.
+func (s *Service) SignedDue(ctx context.Context, participant, token, dpp, codMun string) (string, error) {
+	c, err := s.store.ChargeByToken(ctx, token)
+	if err != nil {
+		return "", err
+	}
+	if c.Participant != participant || !c.Due() {
+		return "", ErrNotFound
+	}
+	if codMun != "" && !municipality.MatchString(codMun) {
+		return "", fmt.Errorf("%w: codMun %q", ErrPaymentDate, codMun)
+	}
+	today := Today(s.now())
+	due, _ := ParseDate(c.DueDate)
+	day := today
+	switch {
+	case dpp == "" && !today.After(due):
+		day = due
+	case dpp != "":
+		if day, err = ParseDate(dpp); err != nil || day.Before(today) {
+			return "", fmt.Errorf("%w: DPP %q", ErrPaymentDate, dpp)
+		}
+	}
+	if day.After(c.LastPayableDay()) {
+		return "", fmt.Errorf("%w: payable up to %s", ErrPaymentDate, FormatDate(c.LastPayableDay()))
+	}
+	acct, err := s.accounts.GetAccount(ctx, c.Participant, c.Account)
+	if err != nil {
+		return "", err
+	}
+	var p DuePayload
+	p.Calendario.Criacao = c.CreatedAt.UTC().Format(time.RFC3339Nano)
+	p.Calendario.Apresentacao = s.now().UTC().Format(time.RFC3339Nano)
+	p.Calendario.DataDeVencimento, p.Calendario.ValidadeAposVencimento = c.DueDate, c.ValidityAfterDue
+	p.Devedor, p.Recebedor = personOf(c.DebtorName, c.DebtorTaxID), personOf(acct.HolderName, acct.HolderTaxID)
+	a := c.DueAmount(day)
+	p.Valor.Original, p.Valor.Final = amount(a.Original), amount(a.Final)
+	p.Valor.Multa, p.Valor.Juros, p.Valor.Abatimento, p.Valor.Desconto = nonZero(a.Fine), nonZero(a.Interest), nonZero(a.Rebate), nonZero(a.Discount)
+	p.Chave, p.TxID, p.SolicitacaoPagador, p.Status = c.Key, c.TxID, c.PayerRequest, c.Status
+	body, err := json.Marshal(p)
+	if err != nil {
+		return "", err
+	}
+	return s.signerOf(participant).sign(body, s.jku(participant))
+}
+
+func amount(cents int64) string { return fmt.Sprintf("%d.%02d", cents/100, cents%100) }
+
+func nonZero(cents int64) string {
+	if cents == 0 {
+		return ""
+	}
+	return amount(cents)
 }
 
 // JWKS returns the public keys of the simulated bank, read by the payer through the header's jku.

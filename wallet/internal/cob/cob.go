@@ -1,5 +1,5 @@
-// Package cob is the wallet as the receiver's PSP of dynamic QR codes: immediate charges (cob) and their locations, as
-// the API Pix 2.10.0 defines them, and the signed payload a payer reads at a location. A charge is concluded by a
+// Package cob is the wallet as the receiver's PSP of dynamic QR codes: immediate charges (cob), charges with a due date
+// (cobv) and their locations, as the API Pix 2.10.0 defines them, and the signed payload a payer reads at a location. A charge is concluded by a
 // settled payment received with its txid; that is read from the payment module, never kept here.
 package cob
 
@@ -24,6 +24,14 @@ var (
 	ErrInvalid          = errors.New("cob: invalid")
 	ErrNotFound         = errors.New("cob: charge not found")
 	ErrLocationNotFound = errors.New("cob: location not found")
+	// ErrPaymentDate is a location of a cobv asked for a payment date (DPP) or municipality (codMun) it refuses.
+	ErrPaymentDate = errors.New("cob: payment date refused")
+)
+
+// The kinds of charge (tipoCob of the API Pix).
+const (
+	KindCob  = "cob"
+	KindCobV = "cobv"
 )
 
 const (
@@ -33,8 +41,9 @@ const (
 	maxRequest   = 140
 	maxKey       = 77
 
-	locationPath = "/qr/v2/cob/"
-	tokenLen     = 32
+	locationPath    = "/qr/v2/cob/"
+	dueLocationPath = "/qr/v2/cobv/"
+	tokenLen        = 32
 )
 
 var (
@@ -49,9 +58,11 @@ type Location struct {
 	AccountID string
 	TxID      string // of the charge it is bound to; empty while free
 	CreatedAt time.Time
+	Kind      string // KindCob or KindCobV; a location takes charges of its kind only
 }
 
 type Charge struct {
+	Kind         string // KindCob or KindCobV
 	AccountID    string
 	TxID         string
 	Revision     int
@@ -60,11 +71,16 @@ type Charge struct {
 	Key          string
 	AmountCents  int64
 	Editable     bool // modalidadeAlteracao 1
-	Expiration   int  // seconds from CreatedAt
+	Expiration   int  // seconds from CreatedAt; 0 for a cobv
 	PayerRequest string
 	Info         []pix.InfoAdicional
 	Debtor       *pix.Devedor
 	CreatedAt    time.Time
+
+	// Of a cobv only.
+	DueDate          time.Time // a civil date (midnight UTC)
+	ValidityAfterDue int       // calendar days it can still be paid after DueDate
+	Terms            pix.DueTerms
 
 	Paid []payment.Payment // settled payments received with the txid, filled on read
 }
@@ -119,6 +135,7 @@ type Service struct {
 	host     string // where locations are served, without the scheme
 	city     string // written in the BR Code
 	now      func() time.Time
+	pastDue  bool // a cobv may be due before the day it is made: only for tests
 }
 
 // New serves locations at host ("pix.wallet.example" or "localhost:9091"), signed by signer.
@@ -141,27 +158,49 @@ func (s *Service) BRCode(ctx context.Context, c Charge) (string, error) {
 	return brcode.Encode(brcode.Code{URL: s.URL(c.Location), Name: brcode.Name(a.HolderName), City: s.city, OneUse: true})
 }
 
+// WithPastDue lets a cobv be made with a due date already gone, which the API Pix refuses: only for tests, to see the
+// fines and interest of a late payment.
+func (s *Service) WithPastDue(allow bool) *Service {
+	s.pastDue = allow
+	return s
+}
+
 // CheckHost tells whether locations served at host fit in a BR Code: no scheme, and up to brcode.MaxURL characters
-// with the path and the token.
+// with the path (the longer one, of a cobv) and the token.
 func CheckHost(host string) error {
 	switch {
 	case host == "" || strings.Contains(host, "://"):
 		return fmt.Errorf("%w: public host %q must come without the scheme", ErrInvalid, host)
-	case len(host)+len(locationPath)+tokenLen > brcode.MaxURL:
+	case len(host)+len(dueLocationPath)+tokenLen > brcode.MaxURL:
 		return fmt.Errorf("%w: public host %q over %d characters: a location must fit in %d", ErrInvalid, host,
-			brcode.MaxURL-len(locationPath)-tokenLen, brcode.MaxURL)
+			brcode.MaxURL-len(dueLocationPath)-tokenLen, brcode.MaxURL)
 	}
 	return nil
 }
 
 // URL is the location as the BR Code and the API Pix write it: without the scheme.
-func (s *Service) URL(l Location) string { return s.host + locationPath + l.Token }
+func (s *Service) URL(l Location) string {
+	if l.Kind == KindCobV {
+		return s.host + dueLocationPath + l.Token
+	}
+	return s.host + locationPath + l.Token
+}
 
+// NewLocation makes a location for an immediate charge (POST /loc with tipoCob cob).
 func (s *Service) NewLocation(ctx context.Context, accountID string) (Location, error) {
+	return s.newLocation(ctx, accountID, KindCob)
+}
+
+// NewDueLocation makes a location for a charge with a due date (POST /loc with tipoCob cobv).
+func (s *Service) NewDueLocation(ctx context.Context, accountID string) (Location, error) {
+	return s.newLocation(ctx, accountID, KindCobV)
+}
+
+func (s *Service) newLocation(ctx context.Context, accountID, kind string) (Location, error) {
 	if _, err := s.activeAccount(ctx, accountID); err != nil {
 		return Location{}, err
 	}
-	return s.store.CreateLocation(ctx, Location{Token: newToken(), AccountID: accountID, CreatedAt: s.now()})
+	return s.store.CreateLocation(ctx, Location{Token: newToken(), AccountID: accountID, CreatedAt: s.now(), Kind: kind})
 }
 
 func (s *Service) GetLocation(ctx context.Context, accountID string, id int64) (Location, error) {
@@ -199,10 +238,16 @@ func (s *Service) Create(ctx context.Context, accountID, txID string, in Input) 
 		in.Expiration = pix.DefaultExpiration
 	}
 	c := Charge{
-		AccountID: accountID, TxID: txID, Status: pix.CobActive, Key: in.Key, AmountCents: in.AmountCents,
+		Kind: KindCob, AccountID: accountID, TxID: txID, Status: pix.CobActive, Key: in.Key, AmountCents: in.AmountCents,
 		Editable: in.Editable, Expiration: in.Expiration, PayerRequest: in.PayerRequest, Info: in.Info, Debtor: in.Debtor,
 		CreatedAt: s.now().UTC().Truncate(time.Millisecond),
 	}
+	return s.insert(ctx, c, in.LocationID)
+}
+
+// insert stores a new charge c, with a new location or bound to the free one of locationID, after checking it.
+func (s *Service) insert(ctx context.Context, c Charge, locationID int64) (Charge, error) {
+	accountID, txID := c.AccountID, c.TxID
 	if err := s.check(ctx, c); err != nil {
 		return Charge{}, err
 	}
@@ -219,14 +264,11 @@ func (s *Service) Create(ctx context.Context, accountID, txID string, in Input) 
 
 	var created bool
 	var err error
-	if in.LocationID == 0 {
-		c.Location = Location{Token: newToken(), AccountID: accountID, CreatedAt: c.CreatedAt}
+	if locationID == 0 {
+		c.Location = Location{Token: newToken(), AccountID: accountID, CreatedAt: c.CreatedAt, Kind: c.Kind}
 		c.Location, created, err = s.store.CreateChargeWithLocation(ctx, c)
 	} else {
-		c.Location, err = s.GetLocation(ctx, accountID, in.LocationID)
-		if err == nil && c.Location.TxID != "" {
-			err = fmt.Errorf("%w: location %d is bound to another charge", ErrInvalid, in.LocationID)
-		}
+		c.Location, err = s.freeLocation(ctx, c, locationID)
 		if err == nil {
 			created, err = s.store.CreateCharge(ctx, c)
 		}
@@ -270,18 +312,20 @@ func (s *Service) Revise(ctx context.Context, accountID, txID string, r Revision
 	set(&c.PayerRequest, r.PayerRequest)
 	set(&c.Info, r.Info)
 	set(&c.Debtor, r.Debtor)
-	if r.Remove {
+	return s.update(ctx, c, r.Remove, r.LocationID)
+}
+
+// update stores a revision of c, removed or bound to the location of locationID when asked, after checking it.
+func (s *Service) update(ctx context.Context, c Charge, remove bool, locationID *int64) (Charge, error) {
+	if remove {
 		c.Status = pix.CobRemovedByUser
 	}
-	if r.LocationID != nil && *r.LocationID != c.Location.ID {
-		l, err := s.GetLocation(ctx, accountID, *r.LocationID)
+	if locationID != nil && *locationID != c.Location.ID {
+		l, err := s.freeLocation(ctx, c, *locationID)
 		if err != nil {
 			return Charge{}, err
 		}
-		if l.TxID != "" {
-			return Charge{}, fmt.Errorf("%w: location %d is bound to another charge", ErrInvalid, l.ID)
-		}
-		l.TxID = txID
+		l.TxID = c.TxID
 		c.Location = l
 	}
 	if err := s.check(ctx, c); err != nil {
@@ -298,19 +342,38 @@ func (s *Service) Revise(ctx context.Context, accountID, txID string, r Revision
 	return c, nil
 }
 
+// freeLocation reads the location of id for c: of c's account and kind, and bound to no charge.
+func (s *Service) freeLocation(ctx context.Context, c Charge, id int64) (Location, error) {
+	l, err := s.GetLocation(ctx, c.AccountID, id)
+	switch {
+	case err != nil:
+		return Location{}, err
+	case l.TxID != "":
+		return Location{}, fmt.Errorf("%w: location %d is bound to another charge", ErrInvalid, id)
+	case l.Kind != c.Kind:
+		return Location{}, fmt.Errorf("%w: location %d is of tipoCob %s, not %s", ErrInvalid, id, l.Kind, c.Kind)
+	}
+	return l, nil
+}
+
 func set[T any](dst *T, v *T) {
 	if v != nil {
 		*dst = *v
 	}
 }
 
-// Get reads a charge with the payments received for it; one settled payment concludes it.
+// Get reads an immediate charge with the payments received for it; one settled payment concludes it.
 func (s *Service) Get(ctx context.Context, accountID, txID string) (Charge, error) {
+	return s.get(ctx, KindCob, accountID, txID)
+}
+
+// get reads a charge of kind: one of the other kind is ErrNotFound, as the API Pix keeps /cob and /cobv apart.
+func (s *Service) get(ctx context.Context, kind, accountID, txID string) (Charge, error) {
 	c, found, err := s.store.Charge(ctx, accountID, txID)
 	if err != nil {
 		return Charge{}, err
 	}
-	if !found {
+	if !found || c.Kind != kind {
 		return Charge{}, ErrNotFound
 	}
 	return s.complete(ctx, c)
@@ -336,7 +399,11 @@ func (s *Service) complete(ctx context.Context, c Charge) (Charge, error) {
 // GetRevision reads a charge as the given revision left it (GET /cob/{txid}?revisao=N); the current one is read as Get
 // does, an earlier one as it was stored, without payments.
 func (s *Service) GetRevision(ctx context.Context, accountID, txID string, revision int) (Charge, error) {
-	c, err := s.Get(ctx, accountID, txID)
+	return s.getRevision(ctx, KindCob, accountID, txID, revision)
+}
+
+func (s *Service) getRevision(ctx context.Context, kind, accountID, txID string, revision int) (Charge, error) {
+	c, err := s.get(ctx, kind, accountID, txID)
 	if err != nil || revision == c.Revision {
 		return c, err
 	}
@@ -355,8 +422,10 @@ func (s *Service) GetRevision(ctx context.Context, accountID, txID string, revis
 
 const maxListPage = 1000
 
-// ListQuery selects the charges of an account created in [From, To) (GET /cob). Status is as Get gives it.
+// ListQuery selects the charges of a kind (KindCob when empty) of an account created in [From, To) (GET /cob and GET
+// /cobv). Status is as Get gives it.
 type ListQuery struct {
+	Kind            string
 	AccountID       string
 	From, To        time.Time
 	CPF, CNPJ       string // of the devedor
@@ -381,6 +450,9 @@ func (s *Service) List(ctx context.Context, q ListQuery) ([]Charge, int, error) 
 	if q.CPF != "" && q.CNPJ != "" {
 		return nil, 0, fmt.Errorf("%w: cpf or cnpj, not both", ErrInvalid)
 	}
+	if q.Kind == "" {
+		q.Kind = KindCob
+	}
 	list, total, err := s.store.Charges(ctx, q)
 	if err != nil {
 		return nil, 0, err
@@ -393,8 +465,10 @@ func (s *Service) List(ctx context.Context, q ListQuery) ([]Charge, int, error) 
 	return list, total, nil
 }
 
-// LocationQuery selects the locations of an account created in [From, To) (GET /loc).
+// LocationQuery selects the locations of an account created in [From, To) (GET /loc), of one kind or, when Kind is
+// empty, of both.
 type LocationQuery struct {
+	Kind          string
 	AccountID     string
 	From, To      time.Time
 	TxIDPresent   *bool
@@ -455,7 +529,7 @@ func (s *Service) removeIfOrphan(ctx context.Context, c Charge) (Charge, error) 
 	}
 	if !updated {
 		// Changed meanwhile, by a PATCH or another read: what is stored wins.
-		return s.Get(ctx, c.AccountID, c.TxID)
+		return s.get(ctx, c.Kind, c.AccountID, c.TxID)
 	}
 	c.Status = pix.CobRemovedByPSP
 	return c, nil
@@ -469,7 +543,7 @@ func (s *Service) PaymentReason(ctx context.Context, accountID, txID string, amo
 	if err != nil {
 		return "", err
 	}
-	if !found || c.Status != pix.CobActive || !s.now().Before(c.CreatedAt.Add(time.Duration(c.Expiration)*time.Second)) {
+	if !found || c.Status != pix.CobActive || !s.payable(c) {
 		return "BE17", nil
 	}
 	_, n, err := s.payments.ReceivedPix(ctx, payment.ReceivedQuery{
@@ -481,10 +555,21 @@ func (s *Service) PaymentReason(ctx context.Context, accountID, txID string, amo
 	if n > 0 {
 		return "DUPL", nil
 	}
-	if !c.Editable && amountCents != c.AmountCents {
+	if c.Kind == KindCobV && amountCents != c.Terms.Amount(c.AmountCents, c.DueDate, pix.Today(s.now())).Final {
+		return "INDT", nil
+	}
+	if c.Kind == KindCob && !c.Editable && amountCents != c.AmountCents {
 		return "INDT", nil
 	}
 	return "", nil
+}
+
+// payable tells whether c can be paid now: before its expiration, or up to its last day in Brasília for a cobv.
+func (s *Service) payable(c Charge) bool {
+	if c.Kind == KindCobV {
+		return !pix.Today(s.now()).After(pix.LastPayableDay(c.DueDate, c.ValidityAfterDue))
+	}
+	return s.now().Before(c.CreatedAt.Add(time.Duration(c.Expiration) * time.Second))
 }
 
 // Payload is the signed payload of the charge at the location with token (GET /qr/v2/cob/{token}).
@@ -493,7 +578,7 @@ func (s *Service) Payload(ctx context.Context, token string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !found || l.TxID == "" {
+	if !found || l.TxID == "" || l.Kind != KindCob {
 		return "", ErrLocationNotFound
 	}
 	c, err := s.Get(ctx, l.AccountID, l.TxID)
@@ -525,12 +610,17 @@ func (s *Service) check(ctx context.Context, c Charge) error {
 	if _, err := s.activeAccount(ctx, c.AccountID); err != nil {
 		return err
 	}
+	if c.Kind == KindCobV {
+		if err := s.checkDue(c); err != nil {
+			return err
+		}
+	}
 	switch {
 	case c.Key == "" || len(c.Key) > maxKey:
 		return fmt.Errorf("%w: chave required, up to %d characters", ErrInvalid, maxKey)
 	case c.AmountCents < 0 || c.AmountCents > 999_999_999_999 || (c.AmountCents == 0 && !c.Editable):
 		return fmt.Errorf("%w: valor.original must be above zero unless modalidadeAlteracao is 1", ErrInvalid)
-	case c.Expiration <= 0:
+	case c.Kind == KindCob && c.Expiration <= 0:
 		return fmt.Errorf("%w: calendario.expiracao in seconds, above zero", ErrInvalid)
 	case utf8.RuneCountInString(c.PayerRequest) > maxRequest:
 		return fmt.Errorf("%w: solicitacaoPagador up to %d characters", ErrInvalid, maxRequest)
@@ -550,6 +640,9 @@ func (s *Service) check(ctx context.Context, c Charge) error {
 			return fmt.Errorf("%w: devedor.nome goes with a cpf or a cnpj", ErrInvalid)
 		case d.CPF != "" && !cpfPattern.MatchString(d.CPF), d.CNPJ != "" && !cnpjPattern.MatchString(d.CNPJ):
 			return fmt.Errorf("%w: devedor's cpf or cnpj", ErrInvalid)
+		case utf8.RuneCountInString(d.Nome) > 200 || utf8.RuneCountInString(d.Logradouro) > 200 ||
+			utf8.RuneCountInString(d.Cidade) > 200 || len(d.UF) > 2 || len(d.CEP) > 8:
+			return fmt.Errorf("%w: devedor's nome, logradouro, cidade, uf or cep too long", ErrInvalid)
 		}
 	}
 	owner, found, err := s.keys.AccountOf(ctx, c.Key)

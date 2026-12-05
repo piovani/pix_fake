@@ -128,6 +128,36 @@ sequenceDiagram
 
 No balance or a key gone ends the occurrence `FAILED`, with no new try the next day.
 
+## Charges with a due date (Pix Cobrança, cobv)
+
+The receiver's PSP computes the amount for the day of payment: fine, interest, rebate and discount come from the charge's
+terms, and the payer pays `valor.final` as it is. Both sides check it: the payer's PSP asks for today, the receiver's
+compares the pacs.008 with its own calculation for the day it arrives.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Ana (payer)
+    participant W as Wallet (Ana's PSP)
+    participant R as Receiver's PSP (API Pix, location)
+    participant S as SPI
+
+    Note over R: PUT /cobv/{txid}: due date, multa, juros...
+    A->>W: ResolveQRCode(BR Code with .../cobv/{token})
+    W->>R: GET /qr/v2/cobv/{token}?DPP=today&codMun=3550308
+    R-->>W: JWS: valor.original, multa, juros, final
+    W-->>A: due_date, due_amount, amount = final
+    A->>W: CreatePayment(final)
+    W->>S: pacs.008 QRDN, txid, final
+    S->>R: pacs.008
+    R->>R: final of today? (INDT if not, BE17 past the last day)
+    R->>S: pacs.002 ACSP
+    S-->>W: pacs.002 ACSC
+    Note over R: the cobv reads CONCLUIDA
+```
+
+Business days are Monday to Friday: no holiday calendar, so `codMun` only has its format checked.
+
 ## Keys
 
 - **Registering:** `POST /entries` with a `RequestId` (UUID v4) the wallet creates, so a retry after a timeout doesn't

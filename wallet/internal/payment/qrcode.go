@@ -26,9 +26,11 @@ var (
 	ErrChargeNotFound  = fmt.Errorf("%w: unknown at the location", ErrChargeUnavailable)
 )
 
-// Charges reads the charge of a dynamic QR code at its location, signature checked, with the signed token as served.
+// Charges reads the charge of a dynamic QR code at its location, signature checked, with the signed token as served: an
+// immediate charge, or one with a due date computed for payment on dpp by a payer of the municipality codMun.
 type Charges interface {
 	ReadCharge(ctx context.Context, location string) (pix.CobPayload, string, error)
+	ReadDueCharge(ctx context.Context, location string, dpp time.Time, codMun string) (pix.CobVPayload, string, error)
 }
 
 var (
@@ -39,6 +41,15 @@ var (
 // WithCharges lets the wallet pay dynamic QR codes; without it they are ErrQRCodeUnsupported.
 func (s *Service) WithCharges(c Charges) *Service {
 	s.charges = c
+	return s
+}
+
+// WithMunicipality sets the IBGE code of the municipality (codMun) the wallet tells the receiver of a charge with a due
+// date its payers are in; the default is pix.DefaultMunicipality. The wallet keeps no address of its customers.
+func (s *Service) WithMunicipality(codMun string) *Service {
+	if codMun != "" {
+		s.codMun = codMun
+	}
 	return s
 }
 
@@ -94,6 +105,10 @@ type QRResolution struct {
 	PayerRequest   string // solicitacaoPagador: what the payer is asked to write in the message
 	SuggestedCents int64
 	ExpiresAt      time.Time // of the charge of a dynamic QR code; zero for a static one
+
+	// Of a charge with a due date (cobv): its due date, a civil date, and how the amount was reached for today.
+	DueDate time.Time
+	Due     *pix.DueAmount
 }
 
 // ResolveQRCode reads a BR Code and resolves its key as ResolveKey does; the payment then carries the code's txid and
@@ -119,11 +134,11 @@ func (s *Service) ResolveQRCode(ctx context.Context, accountID, payload string) 
 
 // resolveCharge reads the charge at location. The BR Code's amount and txid are ignored: the payload's prevail.
 func (s *Service) resolveCharge(ctx context.Context, accountID, location string) (QRResolution, error) {
-	if dueDate(location) {
-		return QRResolution{}, fmt.Errorf("%w: charges with a due date (cobv) are not supported yet", ErrQRCodeUnsupported)
-	}
 	if s.charges == nil {
 		return QRResolution{}, fmt.Errorf("%w: dynamic QR codes", ErrQRCodeUnsupported)
+	}
+	if dueDate(location) {
+		return s.resolveDueCharge(ctx, accountID, location)
 	}
 	p, token, err := s.charges.ReadCharge(ctx, location)
 	switch {
@@ -177,8 +192,74 @@ func (s *Service) resolveCharge(ctx context.Context, accountID, location string)
 	return out, nil
 }
 
-// dueDate tells a location of a charge with a due date (/cobv/), whose amount is valor.final: the wallet does not pay those
-// yet. The host is not part of the path.
+// resolveDueCharge reads the charge with a due date at location, computed for payment today in Brasília (Manual de
+// Padrões para Iniciação do Pix 2.10.0, section 2.7.1.2). The payment must have valor.final, which the payer cannot change.
+func (s *Service) resolveDueCharge(ctx context.Context, accountID, location string) (QRResolution, error) {
+	today := pix.Today(s.now())
+	p, token, err := s.charges.ReadDueCharge(ctx, location, today, s.codMun)
+	switch {
+	case errors.Is(err, pix.ErrChargeNotFound):
+		return QRResolution{}, ErrChargeNotFound
+	case errors.Is(err, pix.ErrChargeDateRefused):
+		return QRResolution{}, fmt.Errorf("%w: the receiver refused payment today", ErrChargeExpired)
+	case errors.Is(err, pix.ErrChargeInvalid):
+		return QRResolution{}, fmt.Errorf("%w: %v", ErrQRCodeInvalid, err)
+	case err != nil:
+		return QRResolution{}, err
+	case p.Status == pix.CobConcluded:
+		return QRResolution{}, ErrChargeConcluded
+	case p.Status == pix.CobRemovedByUser, p.Status == pix.CobRemovedByPSP:
+		return QRResolution{}, fmt.Errorf("%w (%s)", ErrChargeRemoved, p.Status)
+	case p.Status != pix.CobActive:
+		return QRResolution{}, fmt.Errorf("%w: status %s", ErrChargeUnavailable, p.Status)
+	case !dynamicTxID.MatchString(p.TxID):
+		return QRResolution{}, fmt.Errorf("%w: txid of a charge has 26 to 35 letters and digits", ErrQRCodeInvalid)
+	}
+	due, err := pix.ParseDate(p.Calendario.DataDeVencimento)
+	if err != nil || p.Calendario.ValidadeAposVencimento < 0 {
+		return QRResolution{}, fmt.Errorf("%w: calendario of a charge with a due date", ErrQRCodeInvalid)
+	}
+	last := pix.LastPayableDay(due, p.Calendario.ValidadeAposVencimento)
+	if today.After(last) {
+		return QRResolution{}, fmt.Errorf("%w: payable up to %s", ErrChargeExpired, pix.FormatDate(last))
+	}
+	var amount pix.DueAmount
+	for _, f := range []struct {
+		v   string
+		dst *int64
+	}{{p.Valor.Original, &amount.Original}, {p.Valor.Multa, &amount.Fine}, {p.Valor.Juros, &amount.Interest},
+		{p.Valor.Abatimento, &amount.Rebate}, {p.Valor.Desconto, &amount.Discount}, {p.Valor.Final, &amount.Final}} {
+		if f.v == "" {
+			continue
+		}
+		n, ok := pix.Cents(f.v)
+		if !ok {
+			return QRResolution{}, fmt.Errorf("%w: valor %q", ErrQRCodeInvalid, f.v)
+		}
+		*f.dst = n
+	}
+	if amount.Final <= 0 {
+		return QRResolution{}, fmt.Errorf("%w: valor.final must be above zero", ErrQRCodeInvalid)
+	}
+	res, err := s.resolve(ctx, Resolution{
+		AccountID: accountID, Key: p.Chave, Initiation: InitiationDynamic, TxID: p.TxID, AmountCents: amount.Final,
+		ChargeJWS: token, ChargeRevision: p.Revisao,
+	})
+	if err != nil {
+		return QRResolution{}, err
+	}
+	info := make([]string, len(p.InfoAdicionais))
+	for i, a := range p.InfoAdicionais {
+		info[i] = a.Nome + ": " + a.Valor
+	}
+	return QRResolution{
+		Resolution: res, Info: strings.Join(info, "; "), PayerRequest: p.SolicitacaoPagador, ExpiresAt: pix.EndOfDay(last),
+		DueDate: due, Due: &amount,
+	}, nil
+}
+
+// dueDate tells a location of a charge with a due date (/cobv/), whose amount is valor.final. The host is not part of
+// the path.
 func dueDate(location string) bool {
 	_, path, _ := strings.Cut(location, "/")
 	for _, seg := range strings.Split(path, "/") {

@@ -214,9 +214,17 @@ func crc(s string) string {
 
 type fakeCharges struct {
 	payload pix.CobPayload
+	due     pix.CobVPayload
 	token   string
 	err     error
 	asked   []string
+	dpp     time.Time
+	codMun  string
+}
+
+func (c *fakeCharges) ReadDueCharge(_ context.Context, location string, dpp time.Time, codMun string) (pix.CobVPayload, string, error) {
+	c.asked, c.dpp, c.codMun = append(c.asked, location), dpp, codMun
+	return c.due, c.token, c.err
 }
 
 func (c *fakeCharges) ReadCharge(_ context.Context, location string) (pix.CobPayload, string, error) {
@@ -294,18 +302,93 @@ func TestPayDynamicQRCodeAmountEditable(t *testing.T) {
 	}
 }
 
+const dueLocation = "pix.alfa.example/qr/v2/cobv/tok"
+
+var dueCode = func() string {
+	s, err := brcode.Encode(brcode.Code{URL: dueLocation, Name: "Carla Dias", City: "Recife", OneUse: true})
+	if err != nil {
+		panic(err)
+	}
+	return s
+}()
+
+// dueCharge serves a cobv due the day before the fixture's clock, with a fine and interest.
+func (f *fixture) dueCharge() *fakeCharges {
+	var p pix.CobVPayload
+	p.Calendario.Criacao = f.clock.Add(-48 * time.Hour)
+	p.Calendario.DataDeVencimento = pix.FormatDate(pix.Today(f.clock).AddDate(0, 0, -1))
+	p.Calendario.ValidadeAposVencimento = 30
+	p.Valor.Original, p.Valor.Multa, p.Valor.Juros, p.Valor.Final = "100.00", "2.00", "0.10", "102.10"
+	p.Chave, p.TxID, p.Status, p.Revisao = "bruno@example.com", chargeTxID, pix.CobActive, 1
+	p.SolicitacaoPagador = "Nota?"
+	c := &fakeCharges{due: p, token: "eyJhbGciOiJQUzI1NiJ9.eyJ0eGlkIjoiYWJjIn0.c2ln"}
+	f.svc.WithCharges(c)
+	return c
+}
+
 func TestPayDynamicQRCodeDueDate(t *testing.T) {
 	f := newFixture(t)
-	c := f.charge("12.00", false)
-	code, err := brcode.Encode(brcode.Code{URL: "pix.example.com/qr/v2/cobv/tok", Name: "Carla Dias", City: "Recife"})
+	ctx := context.Background()
+	c := f.dueCharge()
+	f.svc.WithMunicipality("2611606").WithMunicipality("")
+
+	r, err := f.svc.ResolveQRCode(ctx, anaID, dueCode)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.ResolveQRCode(context.Background(), anaID, code); !errors.Is(err, ErrQRCodeUnsupported) {
-		t.Fatalf("err = %v; want ErrQRCodeUnsupported", err)
+	if len(c.asked) != 1 || c.asked[0] != dueLocation || !c.dpp.Equal(pix.Today(f.clock)) || c.codMun != "2611606" {
+		t.Fatalf("read %v for %v in %q", c.asked, c.dpp, c.codMun)
 	}
-	if len(c.asked) != 0 {
-		t.Fatalf("the location was read for a charge with a due date: %v", c.asked)
+	want := pix.DueAmount{Original: 10000, Fine: 200, Interest: 10, Final: 10210}
+	if r.AmountCents != 10210 || r.Due == nil || *r.Due != want || r.TxID != chargeTxID || r.Initiation != InitiationDynamic ||
+		!r.DueDate.Equal(pix.Today(f.clock).AddDate(0, 0, -1)) || r.PayerRequest != "Nota?" || r.ExpiresAt.IsZero() {
+		t.Fatalf("resolution = %+v (due %+v)", r, r.Due)
+	}
+	stored, found, err := f.store.Resolution(ctx, r.ID)
+	if err != nil || !found || stored.ChargeJWS != c.token || stored.ChargeRevision != 1 {
+		t.Fatalf("stored resolution = %+v, %v, %v", stored, found, err)
+	}
+	if _, err := f.svc.Pay(ctx, PayInput{ResolutionID: r.ID, AmountCents: 10000}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("paying the original amount: %v", err)
+	}
+	f.pay(t, r.Resolution, 10210)
+	orders, err := pix.ParsePacs008(f.bank.bodies[0])
+	if err != nil || orders[0].Initiation != InitiationDynamic || orders[0].TxID != chargeTxID || orders[0].AmountCents != 10210 {
+		t.Fatalf("order = %+v, %v", orders, err)
+	}
+}
+
+func TestPayDynamicQRCodeDueDateRefused(t *testing.T) {
+	tests := map[string]struct {
+		change func(*fixture, *fakeCharges)
+		want   error
+	}{
+		"date refused":  {func(_ *fixture, c *fakeCharges) { c.err = pix.ErrChargeDateRefused }, ErrChargeExpired},
+		"not found":     {func(_ *fixture, c *fakeCharges) { c.err = pix.ErrChargeNotFound }, ErrChargeNotFound},
+		"bad signature": {func(_ *fixture, c *fakeCharges) { c.err = pix.ErrChargeInvalid }, ErrQRCodeInvalid},
+		"location down": {func(_ *fixture, c *fakeCharges) { c.err = pix.ErrUnavailable }, pix.ErrUnavailable},
+		"paid already":  {func(_ *fixture, c *fakeCharges) { c.due.Status = pix.CobConcluded }, ErrChargeConcluded},
+		"removed":       {func(_ *fixture, c *fakeCharges) { c.due.Status = pix.CobRemovedByPSP }, ErrChargeRemoved},
+		"past its validity": {func(_ *fixture, c *fakeCharges) {
+			c.due.Calendario.ValidadeAposVencimento = 0
+			c.due.Calendario.DataDeVencimento = "2020-01-01"
+		}, ErrChargeExpired},
+		"bad due date":     {func(_ *fixture, c *fakeCharges) { c.due.Calendario.DataDeVencimento = "01/01/2020" }, ErrQRCodeInvalid},
+		"bad final":        {func(_ *fixture, c *fakeCharges) { c.due.Valor.Final = "102.1" }, ErrQRCodeInvalid},
+		"bad fine":         {func(_ *fixture, c *fakeCharges) { c.due.Valor.Multa = "x" }, ErrQRCodeInvalid},
+		"zero final":       {func(_ *fixture, c *fakeCharges) { c.due.Valor.Final = "0.00" }, ErrQRCodeInvalid},
+		"short txid":       {func(_ *fixture, c *fakeCharges) { c.due.TxID = "abc" }, ErrQRCodeInvalid},
+		"no location kept": {func(f *fixture, _ *fakeCharges) { f.svc.charges = nil }, ErrQRCodeUnsupported},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			c := f.dueCharge()
+			tt.change(f, c)
+			if _, err := f.svc.ResolveQRCode(context.Background(), anaID, dueCode); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v; want %v", err, tt.want)
+			}
+		})
 	}
 }
 

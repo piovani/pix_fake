@@ -52,10 +52,16 @@ type CobPayload struct {
 	Status             string          `json:"status"`
 }
 
+// Devedor is the debtor of a charge; the address and the email are of a cobv (DadosDevedor of the API Pix).
 type Devedor struct {
-	CPF  string `json:"cpf,omitempty"`
-	CNPJ string `json:"cnpj,omitempty"`
-	Nome string `json:"nome,omitempty"`
+	CPF        string `json:"cpf,omitempty"`
+	CNPJ       string `json:"cnpj,omitempty"`
+	Nome       string `json:"nome,omitempty"`
+	Email      string `json:"email,omitempty"`
+	Logradouro string `json:"logradouro,omitempty"`
+	Cidade     string `json:"cidade,omitempty"`
+	UF         string `json:"uf,omitempty"`
+	CEP        string `json:"cep,omitempty"`
 }
 
 type InfoAdicional struct {
@@ -89,38 +95,9 @@ func NewLocationClient(scheme string) *LocationClient {
 // ReadCharge also returns the signed token as served, which the payer's PSP keeps to settle disputes with the receiver's
 // (Manual de Padrões para Iniciação do Pix 2.10.0, section 2.7.1.1).
 func (c *LocationClient) ReadCharge(ctx context.Context, location string) (CobPayload, string, error) {
-	u, err := c.locationURL(location)
+	raw, token, err := c.read(ctx, location, "")
 	if err != nil {
-		return CobPayload{}, "", fmt.Errorf("%w: location %q: %v", ErrChargeInvalid, location, err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return CobPayload{}, "", fmt.Errorf("%w: location %q", ErrChargeInvalid, location)
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return CobPayload{}, "", fmt.Errorf("%w: location: %v", ErrUnavailable, err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	switch {
-	case err != nil:
-		return CobPayload{}, "", fmt.Errorf("%w: location: %v", ErrUnavailable, err)
-	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		return CobPayload{}, "", ErrChargeNotFound
-	case resp.StatusCode != http.StatusOK:
-		return CobPayload{}, "", fmt.Errorf("%w: location answered %d", ErrUnavailable, resp.StatusCode)
-	case !strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "application/jose"):
-		return CobPayload{}, "", fmt.Errorf("%w: location is not application/jose", ErrChargeInvalid)
-	}
-
-	token := string(body)
-	raw, err := c.verifier.Verify(ctx, token, u.Host)
-	switch {
-	case errors.Is(err, jws.ErrUnavailable):
-		return CobPayload{}, "", fmt.Errorf("%w: %v", ErrUnavailable, err)
-	case err != nil:
-		return CobPayload{}, "", fmt.Errorf("%w: %v", ErrChargeInvalid, err)
+		return CobPayload{}, "", err
 	}
 	var p CobPayload
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -130,6 +107,69 @@ func (c *LocationClient) ReadCharge(ctx context.Context, location string) (CobPa
 		return CobPayload{}, "", fmt.Errorf("%w: txid, chave, status, calendario.criacao and valor.original are required", ErrChargeInvalid)
 	}
 	return p, token, nil
+}
+
+// ReadDueCharge reads a charge with a due date (a /cobv/ location) as computed for payment on dpp by a payer of the
+// municipality codMun (section 2.7.1.2). A 400 of the location is ErrChargeDateRefused.
+func (c *LocationClient) ReadDueCharge(ctx context.Context, location string, dpp time.Time, codMun string) (CobVPayload, string, error) {
+	q := url.Values{"DPP": {FormatDate(dpp)}}
+	if codMun != "" {
+		q.Set("codMun", codMun)
+	}
+	raw, token, err := c.read(ctx, location, q.Encode())
+	if err != nil {
+		return CobVPayload{}, "", err
+	}
+	var p CobVPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return CobVPayload{}, "", fmt.Errorf("%w: %v", ErrChargeInvalid, err)
+	}
+	if p.TxID == "" || p.Chave == "" || p.Status == "" || p.Calendario.Criacao.IsZero() || p.Valor.Final == "" ||
+		p.Calendario.DataDeVencimento == "" {
+		return CobVPayload{}, "", fmt.Errorf("%w: txid, chave, status, calendario.criacao, calendario.dataDeVencimento and valor.final are required", ErrChargeInvalid)
+	}
+	return p, token, nil
+}
+
+// read fetches the location, with query added after the location is checked, and verifies its JWS.
+func (c *LocationClient) read(ctx context.Context, location, query string) ([]byte, string, error) {
+	u, err := c.locationURL(location)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: location %q: %v", ErrChargeInvalid, location, err)
+	}
+	u.RawQuery = query
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: location %q", ErrChargeInvalid, location)
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: location: %v", ErrUnavailable, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	switch {
+	case err != nil:
+		return nil, "", fmt.Errorf("%w: location: %v", ErrUnavailable, err)
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		return nil, "", ErrChargeNotFound
+	case resp.StatusCode == http.StatusBadRequest && query != "":
+		return nil, "", ErrChargeDateRefused
+	case resp.StatusCode != http.StatusOK:
+		return nil, "", fmt.Errorf("%w: location answered %d", ErrUnavailable, resp.StatusCode)
+	case !strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "application/jose"):
+		return nil, "", fmt.Errorf("%w: location is not application/jose", ErrChargeInvalid)
+	}
+
+	token := string(body)
+	raw, err := c.verifier.Verify(ctx, token, u.Host)
+	switch {
+	case errors.Is(err, jws.ErrUnavailable):
+		return nil, "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+	case err != nil:
+		return nil, "", fmt.Errorf("%w: %v", ErrChargeInvalid, err)
+	}
+	return raw, token, nil
 }
 
 var (
