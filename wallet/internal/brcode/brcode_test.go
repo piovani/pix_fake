@@ -137,3 +137,17 @@ func TestFold(t *testing.T) {
 		t.Fatalf("Fold = %q", got)
 	}
 }
+
+func TestName(t *testing.T) {
+	cases := map[string]string{
+		"Ana Souza de Albuquerque Cavalcanti": "Ana Souza de Albuquerque",
+		"João da Conceição":                   "Joao da Conceicao",
+		"Ana":                                 "Ana",
+		"":                                    "",
+	}
+	for in, want := range cases {
+		if got := Name(in); got != want {
+			t.Errorf("Name(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

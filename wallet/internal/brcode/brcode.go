@@ -53,6 +53,15 @@ type Code struct {
 
 func (c Code) Dynamic() bool { return c.URL != "" }
 
+// Name is the holder's name as the BR Code takes it. The cut can leave a space at its end, which TrimSpace drops.
+func Name(s string) string {
+	s = Fold(s)
+	if len(s) > MaxName {
+		s = s[:MaxName]
+	}
+	return strings.TrimSpace(s)
+}
+
 // Encode writes the payload. Name and city lose their accents, as the BR Code takes ASCII only.
 func Encode(c Code) (string, error) {
 	c.Name, c.City = Fold(c.Name), Fold(c.City)

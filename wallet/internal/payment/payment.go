@@ -71,7 +71,7 @@ type Resolution struct {
 	ExpiresAt      time.Time
 	BookTransfer   bool
 	PayeeAccountID string
-	Initiation     string // DICT, or QRES for a static QR code
+	Initiation     string // DICT, QRES (static QR code) or QRDN (dynamic QR code)
 	TxID           string // the receiver's reconciliation id, from the QR code
 	AmountCents    int64  // set by the QR code; 0 lets the payer choose
 	// The signed charge read at the location of a dynamic QR code, kept to settle disputes with the receiver's PSP

@@ -77,12 +77,8 @@ func (s *Service) StaticQRCode(ctx context.Context, in StaticQRInput) (string, e
 	if !found || owner != acct.ID {
 		return "", fmt.Errorf("%w: the key is not of the account", ErrInvalid)
 	}
-	name := brcode.Fold(acct.HolderName)
-	if len(name) > brcode.MaxName {
-		name = name[:brcode.MaxName]
-	}
 	payload, err := brcode.Encode(brcode.Code{
-		Key: in.Key, Info: in.Info, AmountCents: in.AmountCents, TxID: in.TxID, Name: name, City: s.city,
+		Key: in.Key, Info: in.Info, AmountCents: in.AmountCents, TxID: in.TxID, Name: brcode.Name(acct.HolderName), City: s.city,
 	})
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrInvalid, err)

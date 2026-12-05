@@ -133,7 +133,7 @@ func TestCreateAndRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	parsed, err := brcode.Parse(code)
-	if err != nil || parsed.URL != "pix.wallet.example/qr/v2/cob/"+c.Location.Token || parsed.Name != "Ana Souza de Albuquerque " ||
+	if err != nil || parsed.URL != "pix.wallet.example/qr/v2/cob/"+c.Location.Token || parsed.Name != "Ana Souza de Albuquerque" ||
 		parsed.City != "RECIFE" || !parsed.OneUse {
 		t.Fatalf("BR Code %s = %+v, %v", code, parsed, err)
 	}

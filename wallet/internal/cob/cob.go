@@ -127,11 +127,7 @@ func (s *Service) BRCode(ctx context.Context, c Charge) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := brcode.Fold(a.HolderName)
-	if len(name) > brcode.MaxName {
-		name = name[:brcode.MaxName]
-	}
-	return brcode.Encode(brcode.Code{URL: s.URL(c.Location), Name: name, City: s.city, OneUse: true})
+	return brcode.Encode(brcode.Code{URL: s.URL(c.Location), Name: brcode.Name(a.HolderName), City: s.city, OneUse: true})
 }
 
 // CheckHost tells whether locations served at host fit in a BR Code: no scheme, and up to brcode.MaxURL characters
