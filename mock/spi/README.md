@@ -22,6 +22,7 @@ make test-integration  # everything, on Postgres
 | `SPI_RETENTION` | `168h` | read messages are deleted after this; unread ones stay |
 | `SPI_CONTROL` | on | `off` removes `/mock` |
 | `SPI_DICT_URL` | | the DICT mock told of every settled payment (`http://localhost:8080`); empty tells no one |
+| `SPI_PUBLIC_URL` | `http://localhost:8081` | where payers reach the simulated banks' QR code locations |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | telemetry; empty sends nothing |
 
 Metrics of its own: `spi.payments.finalized`, `spi.orders.refused`, `spi.dict.notifications`.
@@ -92,6 +93,29 @@ With `SPI_DICT_URL` set, every `pacs.008` that settles is sent to the DICT mock'
   refuses as invalid is logged and dropped.
 - Payments settled more than 90 days ago, returns and `trck.002` reports are not sent.
 
+## Dynamic QR codes of the simulated banks
+
+Not part of the SPI: in the real world each bank serves its own charges. Here the simulated banks do it on the SPI
+mock's port, so a wallet can pay a dynamic QR code (Manual de Padrões para Iniciação do Pix 2.10.0, section 2.7).
+
+- `POST /mock/charges` makes an immediate charge (`cob` of the API Pix 2.10.0) for an account of the seed:
+  `{"participant":"99000002","account":"00456789","key":"+5521999990003","amount":"12.00"}`, optionally `tx_id` (26 to 35
+  letters and digits; made up when left out), `editable` (the payer may change the amount; then `amount` may be left
+  out), `expiration` (seconds, default 86400) and `payer_request`. The answer has the `tx_id`, the `location` and the
+  `payload`: the BR Code to draw or paste.
+- `GET /qr/v2/{ispb}/cob/{token}` is the location: the charge's payload as a JWS (`application/jose`), `RS256` with `kid`
+  and `jku` in the header; `GET /qr/v2/{ispb}/jwks` has the bank's public key. Each bank gets a new key when the mock
+  starts. Unknown token: `404` `CobPayloadNaoEncontrado`.
+- A `pacs.008` with `QRDN` and the charge's `TxId` that settles concludes it (`CONCLUIDA`, with the EndToEndId).
+  `GET /mock/charges/{ispb}/{txid}` reads it; `DELETE` removes an active one (`REMOVIDA_PELO_USUARIO_RECEBEDOR`).
+- The simulated bank checks the charge of a `QRDN` payment before the account, and rejects it with:
+  - `BE17`: no charge with that `TxId`, removed, expired (`expiration` seconds after it was made), or the payment's key
+    or creditor account is not the charge's;
+  - `DUPL`: the charge was already concluded;
+  - `INDT`: the amount differs from the charge's and the charge is not `editable`.
+
+  Otherwise it answers by account, as in [Seed data](#seed-data).
+
 ## Seed data
 
 Same accounts as the [DICT seed](../dict/README.md#seed-data) ([`internal/seed/data.go`](internal/seed/data.go)); a test
@@ -129,7 +153,8 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 | `GET /mock/messages[?participant=&direction=in\|out&limit=]` | messages with their XML |
 | `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code |
 | `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `BE08` or `FR01`) |
-| `POST /mock/reset` | clears messages, payments, reports and faults |
+| `POST /mock/charges`, `GET`, `DELETE /mock/charges/{ispb}/{txid}` | charges of a dynamic QR code of a simulated bank (see above) |
+| `POST /mock/reset` | clears messages, payments, reports, charges and faults |
 | `POST /mock/faults`, `GET`, `DELETE /mock/faults[/{id}]` | `429`/`503` with `Retry-After`, or slow answers |
 
 The inbound endpoints build the message a real bank would send and push it through the normal path.
@@ -137,6 +162,8 @@ The inbound endpoints build the message a real bank would send and push it throu
 ## Simplifications
 
 - No mTLS or signatures; the `{ispb}` in the path is the only identification.
+- The QR code locations are served over plain HTTP, with no certificate: their JWS has no `x5t`, and the key comes from
+  the `jku` alone.
 - One port and one queue per participant (no primary/secondary split); parallel streams may see the same messages, so
   dedupe by `ResourceId`.
 - Orders are processed inside the sender's `POST`. No Conta PI balances (no `AM04`), no 6-stream limit, no rate limit

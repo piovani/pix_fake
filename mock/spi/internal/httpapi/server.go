@@ -33,6 +33,7 @@ type Server struct {
 	now    func() time.Time
 	known  func(ispb string) bool // nil accepts any well formed ISPB
 	faults *fault.Set
+	sites  http.Handler
 	extra  http.Handler // the control API, mounted under /mock/
 }
 
@@ -60,6 +61,13 @@ func (s *Server) WithControl(h http.Handler) *Server {
 	return s
 }
 
+// WithSites mounts what the simulated banks serve on the internet (everything under /qr/): the locations of their
+// dynamic QR codes. It is not part of the SPI.
+func (s *Server) WithSites(h http.Handler) *Server {
+	s.sites = h
+	return s
+}
+
 // checkISPB validates the participant in the path: the format (400) and, when a list is set, that it is registered (403).
 func (s *Server) checkISPB(ispb string) error {
 	switch {
@@ -83,6 +91,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { s.writeError(w, errNotFound) })
 	if s.extra != nil {
 		mux.Handle("/mock/", s.extra)
+	}
+	if s.sites != nil {
+		mux.Handle("/qr/", s.sites)
 	}
 	var h http.Handler = mux
 	if s.faults != nil {

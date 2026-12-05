@@ -43,9 +43,12 @@ var reasons = map[string]Rejection{
 	"AG03": {Cause: CauseRecipient, Message: "The receiving account cannot receive this kind of payment."},
 	"AM02": {Cause: CauseRecipient, Message: "The amount is above the limit of the receiving account."},
 	"BE01": {Cause: CauseRecipient, Message: "The receiver's tax ID does not match the account holder."},
+	"BE17": {Cause: CauseRecipient, Message: "The receiver refused the QR code: the charge does not exist, was removed or expired."},
 	"CH11": {Cause: CauseRecipient, Message: "The receiver's tax ID does not match the account holder."},
 	"DS04": {Cause: CauseRecipient, Message: msgRefused},
+	"DUPL": {Cause: CauseRecipient, Message: "This charge was already paid."},
 	"FRAD": {Cause: CauseRecipient, Message: msgRefused}, // the customer is not told why
+	"INDT": {Cause: CauseRecipient, Message: "The payment does not match the charge (for example, a different amount)."},
 
 	// timeouts and processing errors on the way
 	"AB03": {Cause: CauseTransient, TryAgain: true, Message: "The payment took too long to settle. It was not made; try again."},

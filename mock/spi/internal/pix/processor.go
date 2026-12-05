@@ -24,6 +24,8 @@ import (
 type Processor struct {
 	// Timeout is how long a payment may wait for the receiving participant. The Pix limit is 40 seconds.
 	Timeout time.Duration
+	// OnSettled, when set, hears of every payment that settles (the simulated banks conclude their charges).
+	OnSettled func(context.Context, Payment) error
 
 	svc          *spi.Service
 	payments     PaymentStore
@@ -239,6 +241,11 @@ func (p *Processor) finalize(ctx context.Context, id string, d Decision) {
 	countFinalized(ctx, pay, status, d.ReasonCode)
 	if d.Accept {
 		p.sendSettled(ctx, pay)
+		if p.OnSettled != nil {
+			if err := p.OnSettled(ctx, pay); err != nil {
+				p.log.ErrorContext(ctx, "after settlement", "id", pay.ID, "error", err)
+			}
+		}
 	} else {
 		p.sendRejection(ctx, pay.PayerISPB, pay.ID, pay.EndToEndID, d.ReasonCode, d.Detail)
 	}

@@ -115,14 +115,17 @@ catalog states it.
 | `AM04` | Insufficient funds in the payer participant's PI account | SPI |
 | `AM18` | Invalid number of transactions | SPI |
 | `BE01` | Receiver CPF/CNPJ inconsistent with the account holder | Receiving participant |
+| `BE17` | QR code rejected by the receiving participant | Receiving participant |
 | `CH11` | Receiver CPF/CNPJ incorrect | Receiving participant |
 | `CH16` | Message content incorrect or incompatible with the business rules | SPI |
 | `DS04` | Order rejected by the receiving participant (generic) | Receiving participant |
 | `DS27` | Participant not registered or not yet operating in the SPI | SPI |
 | `DT02` | Invalid message date and time | SPI |
+| `DUPL` | Duplicate payment: same `idConciliacaoRecebedor` for the same receiver | Receiving participant |
 | `ED05` | Generic processing error | SPI or receiving participant |
 | `FF08` | `idFimAFim` malformed | SPI |
 | `FRAD` | Rejected on suspicion of fraud | Receiving participant |
+| `INDT` | Message incompatible with the parameters of the charge (QR code) | Receiving participant |
 | `RC09` | Payer participant ISPB invalid or nonexistent | SPI |
 | `RC10` | Receiver participant ISPB invalid or nonexistent | SPI |
 

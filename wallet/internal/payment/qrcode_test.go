@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"pixfake/wallet/internal/brcode"
 	"pixfake/wallet/internal/ledger"
@@ -209,4 +210,126 @@ func crc(s string) string {
 		}
 	}
 	return fmt.Sprintf("%04X", c)
+}
+
+type fakeCharges struct {
+	payload pix.CobPayload
+	err     error
+	asked   []string
+}
+
+func (c *fakeCharges) ReadCharge(_ context.Context, location string) (pix.CobPayload, error) {
+	c.asked = append(c.asked, location)
+	return c.payload, c.err
+}
+
+const chargeTxID = "abcdefghijklmnopqrstuvwxyz012"
+
+func (f *fixture) charge(original string, editable bool) *fakeCharges {
+	var p pix.CobPayload
+	p.Calendario.Criacao, p.Calendario.Expiracao = f.clock.Add(-time.Minute), 3600
+	p.Valor.Original = original
+	if editable {
+		p.Valor.ModalidadeAlteracao = 1
+	}
+	p.Chave, p.TxID, p.Status = "bruno@example.com", chargeTxID, pix.CobActive
+	p.SolicitacaoPagador = "Número do pedido?"
+	p.InfoAdicionais = []pix.InfoAdicional{{Nome: "Mesa", Valor: "7"}, {Nome: "Garçom", Valor: "Rui"}}
+	c := &fakeCharges{payload: p}
+	f.svc.WithCharges(c)
+	return c
+}
+
+var dynamicCode = func() string {
+	s, err := brcode.Encode(brcode.Code{URL: "pix.alfa.example/qr/v2/cob/tok", AmountCents: 1, TxID: "ignored", Name: "Carla Dias", City: "Recife", OneUse: true})
+	if err != nil {
+		panic(err)
+	}
+	return s
+}()
+
+func TestPayDynamicQRCode(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	charges := f.charge("12.00", false)
+
+	r, err := f.svc.ResolveQRCode(ctx, anaID, dynamicCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(charges.asked) != 1 || charges.asked[0] != "pix.alfa.example/qr/v2/cob/tok" {
+		t.Fatalf("read %v", charges.asked)
+	}
+	if r.Initiation != InitiationDynamic || r.TxID != chargeTxID || r.AmountCents != 1200 || r.SuggestedCents != 0 ||
+		r.PayerRequest != "Número do pedido?" || r.Info != "Mesa: 7; Garçom: Rui" || r.Payee.Name != "Carla Dias" {
+		t.Fatalf("resolution = %+v", r)
+	}
+	if _, err := f.svc.Pay(ctx, PayInput{ResolutionID: r.ID, AmountCents: 1}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the BR Code's amount must be ignored: %v", err)
+	}
+	p := f.pay(t, r.Resolution, 1200)
+	orders, err := pix.ParsePacs008(f.bank.bodies[0])
+	if err != nil || orders[0].Initiation != InitiationDynamic || orders[0].TxID != chargeTxID || orders[0].Message != "lunch" ||
+		p.Initiation != InitiationDynamic {
+		t.Fatalf("order = %+v, %v; payment = %+v", orders, err, p)
+	}
+}
+
+func TestPayDynamicQRCodeAmountEditable(t *testing.T) {
+	f := newFixture(t)
+	f.charge("5.00", true)
+	r, err := f.svc.ResolveQRCode(context.Background(), anaID, dynamicCode)
+	if err != nil || r.AmountCents != 0 || r.SuggestedCents != 500 {
+		t.Fatalf("resolution = %+v, %v", r, err)
+	}
+	if p := f.pay(t, r.Resolution, 730); p.AmountCents != 730 {
+		t.Fatalf("payment = %+v", p)
+	}
+}
+
+func TestPayDynamicQRCodeDueDate(t *testing.T) {
+	f := newFixture(t)
+	c := f.charge("12.00", false)
+	code, err := brcode.Encode(brcode.Code{URL: "pix.example.com/qr/v2/cobv/tok", Name: "Carla Dias", City: "Recife"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ResolveQRCode(context.Background(), anaID, code); !errors.Is(err, ErrQRCodeUnsupported) {
+		t.Fatalf("err = %v; want ErrQRCodeUnsupported", err)
+	}
+	if len(c.asked) != 0 {
+		t.Fatalf("the location was read for a charge with a due date: %v", c.asked)
+	}
+}
+
+func TestPayDynamicQRCodeRefused(t *testing.T) {
+	tests := map[string]struct {
+		change func(*fixture, *fakeCharges)
+		want   error
+	}{
+		"not at the location": {func(_ *fixture, c *fakeCharges) { c.err = pix.ErrChargeNotFound }, ErrChargeUnavailable},
+		"bad signature":       {func(_ *fixture, c *fakeCharges) { c.err = fmt.Errorf("%w: x", pix.ErrChargeInvalid) }, ErrQRCodeInvalid},
+		"location down":       {func(_ *fixture, c *fakeCharges) { c.err = pix.ErrUnavailable }, pix.ErrUnavailable},
+		"paid already":        {func(_ *fixture, c *fakeCharges) { c.payload.Status = pix.CobConcluded }, ErrChargeUnavailable},
+		"removed":             {func(_ *fixture, c *fakeCharges) { c.payload.Status = pix.CobRemovedByUser }, ErrChargeUnavailable},
+		"expired": {func(f *fixture, c *fakeCharges) {
+			c.payload.Calendario.Criacao = f.clock.Add(-2 * time.Hour)
+		}, ErrChargeUnavailable},
+		"short txid":       {func(_ *fixture, c *fakeCharges) { c.payload.TxID = "abc" }, ErrQRCodeInvalid},
+		"withdrawal":       {func(_ *fixture, c *fakeCharges) { c.payload.Valor.Retirada = []byte(`{"saque":{}}`) }, ErrQRCodeUnsupported},
+		"amount format":    {func(_ *fixture, c *fakeCharges) { c.payload.Valor.Original = "12" }, ErrQRCodeInvalid},
+		"zero, fixed":      {func(_ *fixture, c *fakeCharges) { c.payload.Valor.Original = "0.00" }, ErrQRCodeInvalid},
+		"key not in DICT":  {func(f *fixture, _ *fakeCharges) { f.dict.err = pix.ErrNotFound }, ErrKeyNotFound},
+		"no location kept": {func(f *fixture, _ *fakeCharges) { f.svc.charges = nil }, ErrQRCodeUnsupported},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			c := f.charge("12.00", false)
+			tt.change(f, c)
+			if _, err := f.svc.ResolveQRCode(context.Background(), anaID, dynamicCode); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v; want %v", err, tt.want)
+			}
+		})
+	}
 }

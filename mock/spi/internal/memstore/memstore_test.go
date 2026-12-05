@@ -3,6 +3,7 @@ package memstore_test
 import (
 	"testing"
 
+	"pixfake/mock/spi/internal/charge/chargetest"
 	"pixfake/mock/spi/internal/memstore"
 	"pixfake/mock/spi/internal/pix"
 	"pixfake/mock/spi/internal/pix/pixtest"
@@ -32,4 +33,8 @@ func TestInspector(t *testing.T) {
 
 func TestNotificationStore(t *testing.T) {
 	pixtest.RunNotifications(t, func(*testing.T) pixtest.NotificationBackend { return memstore.New() })
+}
+
+func TestChargeStore(t *testing.T) {
+	chargetest.Run(t, func(*testing.T) chargetest.Resetter { return memstore.New() })
 }

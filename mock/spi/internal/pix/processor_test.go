@@ -2,6 +2,7 @@ package pix_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -231,12 +232,20 @@ func TestPayQRCode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.form+" "+tt.txID, func(t *testing.T) {
 			e := newEnv(t, nil)
+			var heard []pix.Payment
+			e.proc.OnSettled = func(_ context.Context, p pix.Payment) error {
+				heard = append(heard, p)
+				return errors.New("logged, never fatal")
+			}
 			e.sendOrder(order{key: "39053344705", mutateTx: func(tx *iso.CreditTransfer) {
 				tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = tt.form, tt.txID
 			}})
 			p := e.payment(e2eA)
 			if p.Status != pix.StatusSettled || p.Initiation != tt.form || p.TxID != tt.txID || p.PayeeKey != "39053344705" {
 				t.Fatalf("payment = %+v", p)
+			}
+			if len(heard) != 1 || heard[0].TxID != tt.txID || heard[0].Status != pix.StatusSettled {
+				t.Fatalf("OnSettled heard %+v", heard)
 			}
 		})
 	}

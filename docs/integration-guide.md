@@ -287,6 +287,31 @@ curl -s -X POST localhost:8081/mock/inbound/payments -d '{"from":"99000002","to"
 
 A code paid between two customers of yours is a book transfer, reported with `QRES`.
 
+**Dynamic codes** (`QRDN`) carry the URL of a charge instead of a key: the charge has an amount, a `txid` and a status,
+and is paid once. The location serves it as a JWS (`GET /qr/v2/{ispb}/cob/{token}` on the SPI mock, `RS256`, `kid` and
+`jku` in the header; the key is at `/qr/v2/{ispb}/jwks`). Verify the signature before paying, and take the `Chave`, the
+amount and the `TxId` from the payload, whatever the code says.
+
+- **Paying a simulated bank's charge.** Make one on the SPI mock, then pay its key with a `pacs.008` `QRDN`, the charge's
+  amount and its `TxId`, as above. The bank concludes the charge when the payment settles (`GET /mock/charges/{ispb}/{txid}`
+  shows it `CONCLUIDA`):
+
+```sh
+curl -s -X POST localhost:8081/mock/charges -d '{"participant":"99000002","account":"00456789","key":"+5521999990003","amount":"12.00"}'
+# tx_id, location and payload (the BR Code) in the answer
+```
+
+- **Paying the wallet's charge.** The wallet makes charges through its API Pix ([wallet README](../wallet/README.md#api-pix)),
+  with a `txid` and a location that its BR Code carries. A simulated bank pays one by its key and `txid`; the charge reads
+  `CONCLUIDA` on the wallet's API when the payment is received settled:
+
+```sh
+curl -s -X POST localhost:8081/mock/inbound/payments -d '{"from":"99000002","to":"99000001","to_account":"00123456",
+  "amount":"12.00","key":"52998224725","initiation":"QRDN","tx_id":"a1b2c3d4e5f6a7b8c9d0e1f2a3"}'
+```
+
+A charge of another customer of the wallet is a book transfer, reported with `QRDN`.
+
 ## Reading what the SPI sends
 
 Everything comes from one stream:
@@ -397,10 +422,13 @@ make reset                                                      # both mocks bac
 
 ## Differences from the real thing
 
-- No mTLS, certificates or signatures; `Sgntr` is left empty.
+- No mTLS or certificates; `Sgntr` is left empty. The QR code locations are signed (JWS, RS256) with no `x5t`: the key
+  comes from the `jku` alone, and locations are plain HTTP locally (`WALLET_QR_LOCATION_SCHEME`, `https` in the real
+  world).
+- The wallet's API Pix is a subset of the API Pix 2.10.0: `cob`, `loc` and `pix`, with no `cobv`, `lotecobv`, `rec`,
+  webhooks or devolução. It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
 - One port for the primary and secondary channels. Scheduled payments, Pix Saque/Troco, Pix Automático, payment
-  initiation (`INIC`) and NFC get `CH16`. No dynamic QR code locations yet: the SPI mock takes `QRDN` orders, but no
-  simulated bank serves a charge.
+  initiation (`INIC`) and NFC get `CH16`.
 - The SPI settles for every participant on its own (no Conta PI balance, so no `AM04`), processes an order inside the
   request that sent it, and has no rate limit of its own.
 - The DICT has no claims. Its MED knows only the payments the SPI mock settled (or that `POST /mock/transactions` adds),

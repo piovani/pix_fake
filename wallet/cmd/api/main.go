@@ -1,10 +1,12 @@
-// Command api runs the wallet's gRPC API. The worker (cmd/worker) is a separate process.
+// Command api runs the wallet's gRPC API, and on HTTP its API Pix and the locations of its dynamic QR codes. The worker (cmd/worker) is a separate process.
 package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,11 +15,14 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 
+	"pixfake/wallet/internal/cob"
 	"pixfake/wallet/internal/grpcapi"
+	"pixfake/wallet/internal/jws"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/med"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/pixapi"
 	"pixfake/wallet/internal/pixkey"
 	"pixfake/wallet/internal/platform/config"
 	"pixfake/wallet/internal/platform/db"
@@ -33,6 +38,11 @@ func main() {
 	}
 	slog.SetDefault(log)
 	defer flush(shutdown)
+
+	if err := cob.CheckHost(cfg.PublicHost); err != nil {
+		slog.Error("WALLET_PUBLIC_HOST does not fit in a dynamic QR code", "err", err)
+		os.Exit(1)
+	}
 
 	if err := db.Migrate(cfg.DatabaseURL); err != nil {
 		slog.Error("migrate", "err", err)
@@ -51,10 +61,33 @@ func main() {
 		slog.Error("listen", "addr", cfg.GRPCAddr, "err", err)
 		os.Exit(1)
 	}
+	httpLis, err := net.Listen("tcp", cfg.HTTPAddr)
+	if err != nil {
+		slog.Error("listen", "addr", cfg.HTTPAddr, "api", "pix", "err", err)
+		os.Exit(1)
+	}
 	accounts := ledger.New(pool)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
-	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), payment.NewPostgres(pool), cfg.ISPB).WithCity(cfg.QRCity)
+	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), payment.NewPostgres(pool), cfg.ISPB).WithCity(cfg.QRCity).
+		WithCharges(pix.NewLocationClient(cfg.QRLocationScheme))
+	signer, err := jws.NewSigner(cfg.QRLocationScheme + "://" + cfg.PublicHost + "/qr/v2/jwks")
+	if err != nil {
+		slog.Error("signing key", "err", err)
+		os.Exit(1)
+	}
+	charges := cob.New(accounts, keys, payments, cob.NewPostgres(pool), signer, cfg.PublicHost, cfg.QRCity)
+	payments.WithOwnCharges(charges)
+	web := &http.Server{
+		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).Handler(), ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		slog.Info("listening", "addr", cfg.HTTPAddr, "api", "pix")
+		if err := web.Serve(httpLis); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("serve http", "err", err)
+		}
+	}()
+
 	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()))
 	grpcapi.RegisterContests(srv, med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone}))
 
@@ -63,6 +96,9 @@ func main() {
 	go func() {
 		<-ctx.Done()
 		slog.Info("shutting down")
+		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = web.Shutdown(shut)
 		srv.GracefulStop()
 	}()
 

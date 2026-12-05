@@ -158,12 +158,29 @@ type Store interface {
 	Close(ctx context.Context, id string, status Status, rejectCode, rejectReason string, at time.Time) (bool, error)
 	Unsent(ctx context.Context, before time.Time, limit int) ([]Payment, error)
 	List(ctx context.Context, q Query) ([]Payment, error)
+	Received(ctx context.Context, q ReceivedQuery) ([]Payment, int, error)
 
 	PendingBookTransfers(ctx context.Context, before time.Time, limit int) ([]Payment, error)
 	UnreportedBookTransfers(ctx context.Context, before time.Time, limit int) ([]Payment, error)
 	SetReport(ctx context.Context, id, status, reason string, at time.Time) error
 	RejectedReports(ctx context.Context, limit int) ([]Payment, error)
 	ResetReport(ctx context.Context, id string) (bool, error)
+}
+
+// ReceivedQuery selects the payments an account received (Pix and book transfers), oldest first.
+type ReceivedQuery struct {
+	AccountID string
+	From, To  time.Time // To excluded; zero means no bound
+	TxID      string
+	Statuses  []Status // empty means SETTLED
+	Limit     int
+	Offset    int
+}
+
+// OwnCharges are the charges of the wallet's customers (API Pix), checked when a payment of one arrives.
+type OwnCharges interface {
+	// PaymentReason is the code a payment of the charge must be refused with; "" accepts it.
+	PaymentReason(ctx context.Context, accountID, txID string, amountCents int64) (string, error)
 }
 
 type Query struct {
@@ -186,6 +203,8 @@ type Service struct {
 	store    Store
 	ispb     string
 	city     string // of the QR codes the wallet makes
+	charges  Charges
+	own      OwnCharges
 	now      func() time.Time
 }
 
@@ -198,6 +217,12 @@ func (s *Service) WithCity(city string) *Service {
 	if city != "" {
 		s.city = city
 	}
+	return s
+}
+
+// WithOwnCharges has the wallet refuse payments of its customers' charges that cannot be paid (QRDN only).
+func (s *Service) WithOwnCharges(c OwnCharges) *Service {
+	s.own = c
 	return s
 }
 
@@ -310,6 +335,9 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 		return Payment{}, err
 	}
 	if res.BookTransfer {
+		if err := s.checkOwnCharge(ctx, res, in.AmountCents); err != nil {
+			return Payment{}, err
+		}
 		return s.payInside(ctx, res, in)
 	}
 	// The reference is the EndToEndId, so reserving again for the same payment moves nothing.
@@ -341,6 +369,23 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 		return s.repeat(ctx, stored, in) // another call for the same resolution won
 	}
 	return s.submit(ctx, stored)
+}
+
+// checkOwnCharge refuses a book transfer that pays a charge of the payee which cannot be paid, as the SPI path does.
+func (s *Service) checkOwnCharge(ctx context.Context, res Resolution, cents int64) error {
+	if s.own == nil || res.Initiation != InitiationDynamic {
+		return nil
+	}
+	reason, err := s.own.PaymentReason(ctx, res.PayeeAccountID, res.TxID, cents)
+	switch {
+	case err != nil:
+		return err
+	case reason == "":
+		return nil
+	case reason == "INDT":
+		return fmt.Errorf("%w: the payment does not match the charge", ErrInvalid)
+	}
+	return fmt.Errorf("%w: refused by the receiver (%s)", ErrChargeUnavailable, reason)
 }
 
 func (s *Service) repeat(ctx context.Context, p Payment, in PayInput) (Payment, error) {

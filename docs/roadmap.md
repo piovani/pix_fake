@@ -18,7 +18,7 @@ flowchart LR
 | 3 | Wallet, its Pix integration and key reconciliation | Done |
 | 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
-| 6 | More Pix products: BR Code, charges, Pix Automático... | In progress (static QR codes done) |
+| 6 | More Pix products: BR Code, charges, Pix Automático... | In progress (static and dynamic QR codes done) |
 
 ## Principles
 
@@ -81,7 +81,7 @@ published yet (checked 2026-11-23), so this phase waits for one.
 ## Phase 6: More Pix products
 
 - [x] Static QR codes (BR Code): the wallet makes and pays them; the SPI mock takes `QRES` and `QRDN` with the `TxId`
-- [ ] Dynamic QR codes: the wallet's API Pix (`/cob`, `/loc`, `/pix`) and its locations, signed (JWS); the SPI mock's
+- [x] Dynamic QR codes: the wallet's API Pix (`/cob`, `/loc`, `/pix`) and its locations, signed (JWS); the SPI mock's
   simulated banks make charges too
 - [ ] Pix charges
 - [ ] Pix Automático

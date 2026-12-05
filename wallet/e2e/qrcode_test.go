@@ -124,7 +124,7 @@ func TestQRCodeErrors(t *testing.T) {
 	_, err := e.payments.ResolveQRCode(ctx(t), &walletv1.ResolveQRCodeRequest{AccountId: seed.AnaID, Payload: "not a QR code"})
 	wantCode(t, "not a BR Code", err, codes.InvalidArgument)
 	_, err = e.payments.ResolveQRCode(ctx(t), &walletv1.ResolveQRCodeRequest{AccountId: seed.AnaID, Payload: dynamic})
-	wantCode(t, "dynamic QR code", err, codes.Unimplemented)
+	wantCode(t, "a location that cannot be reached", err, codes.Unavailable)
 	_, err = e.payments.CreateStaticQRCode(ctx(t), &walletv1.CreateStaticQRCodeRequest{AccountId: seed.AnaID, Key: brunoPhone})
 	wantCode(t, "a key of another account", err, codes.InvalidArgument)
 	_, err = e.payments.CreateStaticQRCode(ctx(t), &walletv1.CreateStaticQRCodeRequest{AccountId: seed.AnaID, Key: anaEmail, TxId: "has-dash"})

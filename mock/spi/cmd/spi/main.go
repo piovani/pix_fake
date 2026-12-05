@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"pixfake/mock/spi/internal/charge"
 	"pixfake/mock/spi/internal/config"
 	"pixfake/mock/spi/internal/control"
 	"pixfake/mock/spi/internal/dictfeed"
@@ -42,6 +44,9 @@ func main() {
 }
 
 func run(cfg config.Config, log *slog.Logger) error {
+	if err := charge.CheckBase(cfg.PublicURL); err != nil {
+		return fmt.Errorf("SPI_PUBLIC_URL does not fit in a dynamic QR code: %w", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -60,8 +65,10 @@ func run(cfg config.Config, log *slog.Logger) error {
 	repo := postgres.NewRepository(pool)
 	svc := spi.NewService(repo, cfg.PollWait)
 	participants := pix.DefaultParticipants()
-	proc := pix.NewProcessor(svc, repo, participants, pix.AccountResponder{Accounts: repo}, log)
+	charges := charge.New(repo, repo, participants, cfg.PublicURL)
+	proc := pix.NewProcessor(svc, repo, participants, charge.Responder{Charges: charges, Next: pix.AccountResponder{Accounts: repo}}, log)
 	proc.Timeout = cfg.Timeout
+	proc.OnSettled = charges.OnSettled
 	svc.SetHandler(proc)
 	go proc.RunExpiry(ctx, min(time.Second, cfg.Timeout/2))
 	if cfg.DICTURL != "" {
@@ -76,9 +83,11 @@ func run(cfg config.Config, log *slog.Logger) error {
 		}
 	})
 	faults := &fault.Set{}
-	api := httpapi.New(svc, log, pool.Ping).WithParticipants(participants.Known).WithFaults(faults)
+	api := httpapi.New(svc, log, pool.Ping).WithParticipants(participants.Known).WithFaults(faults).WithSites(charges.Public())
 	if cfg.Control {
-		api.WithControl(control.New(svc, repo, participants, faults).Handler())
+		ctl := control.New(svc, repo, participants, faults)
+		ctl.Charges = charges.Control()
+		api.WithControl(ctl.Handler())
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,

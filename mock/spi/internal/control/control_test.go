@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"pixfake/mock/spi/internal/charge"
 	"pixfake/mock/spi/internal/control"
 	"pixfake/mock/spi/internal/fault"
 	"pixfake/mock/spi/internal/httpapi"
@@ -46,12 +47,19 @@ func newEnv(t *testing.T) *env {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	participants := pix.DefaultParticipants()
 	svc := spi.NewService(store, 20*time.Millisecond)
-	svc.SetHandler(pix.NewProcessor(svc, store, participants, pix.AccountResponder{Accounts: store}, log))
-	faults := &fault.Set{}
-	api := httpapi.New(svc, log, nil).WithParticipants(participants.Known).WithFaults(faults).
-		WithControl(control.New(svc, store, participants, faults).Handler())
-	srv := httptest.NewServer(api.Handler())
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
+	charges := charge.New(store, store, participants, srv.URL)
+	proc := pix.NewProcessor(svc, store, participants, charge.Responder{Charges: charges, Next: pix.AccountResponder{Accounts: store}}, log)
+	svc.SetHandler(proc)
+	faults := &fault.Set{}
+	proc.OnSettled = charges.OnSettled
+	ctl := control.New(svc, store, participants, faults)
+	ctl.Charges = charges.Control()
+	api := httpapi.New(svc, log, nil).WithParticipants(participants.Known).WithFaults(faults).WithControl(ctl.Handler()).
+		WithSites(charges.Public())
+	mux.Handle("/", api.Handler())
 	return &env{t: t, url: srv.URL, svc: svc, store: store}
 }
 
@@ -217,6 +225,68 @@ func TestInboundPaymentQRCode(t *testing.T) {
 	if status != http.StatusUnprocessableEntity || !strings.Contains(str(out, "error"), "SPI rejected") {
 		t.Fatalf("dynamic QR code without txid: %d %v", status, out)
 	}
+}
+
+// The wallet pays a dynamic QR code of a customer of Banco Alfa: the simulated bank concludes the charge.
+func TestDynamicQRCodePaid(t *testing.T) {
+	e := newEnv(t)
+	status, c, _ := e.call("POST", "/mock/charges", map[string]any{
+		"participant": alfa, "account": "00456789", "key": "+5521999990003", "amount": "12.00",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create charge: %d %v", status, c)
+	}
+	resp, err := http.Get("http://" + str(c, "location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/jose" {
+		t.Fatalf("location: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+
+	e2e := e.payQRDN(str(c, "tx_id"), "qrdn0000001")
+	if _, got, _ := e.call("GET", "/mock/charges/"+alfa+"/"+str(c, "tx_id"), nil); str(got, "status") != "CONCLUIDA" || str(got, "end_to_end_id") != e2e {
+		t.Fatalf("charge after the payment: %v", got)
+	}
+}
+
+// A removed charge is refused by the simulated bank and stays removed.
+func TestDynamicQRCodeRemoved(t *testing.T) {
+	e := newEnv(t)
+	status, c, _ := e.call("POST", "/mock/charges", map[string]any{
+		"participant": alfa, "account": "00456789", "key": "+5521999990003", "amount": "12.00",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create charge: %d %v", status, c)
+	}
+	path := "/mock/charges/" + alfa + "/" + str(c, "tx_id")
+	if status, out, _ := e.call("DELETE", path, nil); status >= 300 {
+		t.Fatalf("remove charge: %d %v", status, out)
+	}
+	e2e := e.payQRDN(str(c, "tx_id"), "qrdn0000002")
+	if p, err := e.store.GetPayment(context.Background(), e2e); err != nil || p.Status != pix.StatusRejected || p.ReasonCode != "BE17" {
+		t.Fatalf("payment = %+v, %v; want REJECTED with BE17", p, err)
+	}
+	if _, got, _ := e.call("GET", path, nil); str(got, "status") != "REMOVIDA_PELO_USUARIO_RECEBEDOR" {
+		t.Fatalf("charge after the payment: %v", got)
+	}
+}
+
+// payQRDN sends the SPI a payment of 12.00 from the wallet to Carlos at Banco Alfa through a dynamic QR code.
+func (e *env) payQRDN(txID, suffix string) string {
+	e.t.Helper()
+	e2e := "E" + wallet + time.Now().UTC().Format("200601021504") + suffix
+	tx := iso.NewCreditTransfer(e2e, "12.00", iso.FormatTime(time.Now()))
+	tx.SetDebtor("Ana Souza", "52998224725", wallet, "0001", "00123456", "CACC")
+	tx.SetCreditor("39053344705", alfa, "0001", "00456789", "CACC", "+5521999990003")
+	tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = "QRDN", txID
+	msgID := "M" + wallet + strings.Repeat(suffix, 3)[:23]
+	body, _ := iso.NewPacs008(wallet, pix.SPIISPB, msgID, iso.FormatTime(time.Now()), "HIGH", "PAGPRI", tx).Marshal()
+	if _, err := e.svc.Receive(context.Background(), wallet, [][]byte{body}); err != nil {
+		e.t.Fatal(err)
+	}
+	return e2e
 }
 
 func TestInboundPaymentUnseeded(t *testing.T) {
