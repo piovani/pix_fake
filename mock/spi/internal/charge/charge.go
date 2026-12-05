@@ -20,6 +20,8 @@ var (
 	ErrNotFound = errors.New("charge: not found")
 	ErrExists   = errors.New("charge: txid already used")
 	ErrInvalid  = errors.New("charge: invalid")
+	// ErrUnavailable is the DICT not answering whether the key is the account's.
+	ErrUnavailable = errors.New("charge: DICT unavailable")
 )
 
 const (
@@ -69,7 +71,8 @@ type Service struct {
 	store        Store
 	accounts     pix.AccountStore
 	participants pix.Participants
-	base         string // scheme and host the locations are served at, e.g. http://localhost:8081
+	base         string   // scheme and host the locations are served at, e.g. http://localhost:8081
+	owners       KeyOwner // nil: any key is taken
 	now          func() time.Time
 
 	mu   sync.Mutex
@@ -83,6 +86,13 @@ func New(store Store, accounts pix.AccountStore, participants pix.Participants, 
 		store: store, accounts: accounts, participants: participants, base: strings.TrimSuffix(base, "/"), now: time.Now,
 		keys: map[string]*signer{},
 	}
+}
+
+// WithKeys has Create refuse a key that owners does not place at the charge's account: a payer resolves the key in the
+// DICT and would pay that account instead, leaving the charge active.
+func (s *Service) WithKeys(owners KeyOwner) *Service {
+	s.owners = owners
+	return s
 }
 
 // CheckBase tells whether locations served at base ("http://localhost:8081") fit in a BR Code once the scheme is cut.
@@ -131,6 +141,15 @@ func (s *Service) Create(ctx context.Context, in Input) (Charge, string, error) 
 	}
 	if err != nil {
 		return Charge{}, "", err
+	}
+	if s.owners != nil {
+		owns, err := s.owners.Owns(ctx, in.Participant, acct.Number, in.Key)
+		if err != nil {
+			return Charge{}, "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		if !owns {
+			return Charge{}, "", fmt.Errorf("%w: key %s is not registered in the DICT for the account", ErrInvalid, in.Key)
+		}
 	}
 	c := Charge{
 		Participant: in.Participant, TxID: in.TxID, Token: randomText(tokenLen), Account: acct.Number, Name: acct.HolderName,

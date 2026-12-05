@@ -73,7 +73,8 @@ func run(cfg config.Config, log *slog.Logger) error {
 	go proc.RunExpiry(ctx, min(time.Second, cfg.Timeout/2))
 	if cfg.DICTURL != "" {
 		go dictfeed.New(cfg.DICTURL, repo, log).Run(ctx, time.Second)
-		log.Info("telling the DICT of settled payments", "url", cfg.DICTURL)
+		charges.WithKeys(charge.NewDICT(cfg.DICTURL))
+		log.Info("telling the DICT of settled payments and checking charge keys there", "url", cfg.DICTURL)
 	}
 	go svc.RunRetention(ctx, time.Hour, cfg.Retention, func(deleted int64, err error) {
 		if err != nil {

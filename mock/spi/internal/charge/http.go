@@ -113,6 +113,8 @@ func (s *Service) Control() http.Handler {
 			fail(w, http.StatusUnprocessableEntity, err.Error())
 		case errors.Is(err, ErrExists):
 			fail(w, http.StatusConflict, err.Error())
+		case errors.Is(err, ErrUnavailable):
+			fail(w, http.StatusServiceUnavailable, err.Error())
 		case err != nil:
 			fail(w, http.StatusInternalServerError, err.Error())
 		default:

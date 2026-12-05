@@ -21,7 +21,7 @@ make test-integration  # everything, on Postgres
 | `SPI_TIMEOUT` | `40s` | how long a payment waits for the receiver; shorten it to test `AB03` |
 | `SPI_RETENTION` | `168h` | read messages are deleted after this; unread ones stay |
 | `SPI_CONTROL` | on | `off` removes `/mock` |
-| `SPI_DICT_URL` | | the DICT mock told of every settled payment (`http://localhost:8080`); empty tells no one |
+| `SPI_DICT_URL` | | the DICT mock told of every settled payment and asked for the key of every charge (`http://localhost:8080`); empty does neither |
 | `SPI_PUBLIC_URL` | `http://localhost:8081` | where payers reach the simulated banks' QR code locations |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | telemetry; empty sends nothing |
 
@@ -103,6 +103,9 @@ mock's port, so a wallet can pay a dynamic QR code (Manual de Padrões para Inic
   letters and digits; made up when left out), `editable` (the payer may change the amount; then `amount` may be left
   out), `expiration` (seconds, default 86400) and `payer_request`. The answer has the `tx_id`, the `location` and the
   `payload`: the BR Code to draw or paste.
+- With `SPI_DICT_URL` set, the key must be registered in the DICT mock for that participant and account (read from its
+  `GET /mock/entries`), or the charge is refused with `422`: a payer resolves the key and would pay whoever holds it,
+  leaving the charge active. The DICT not answering is `503`. Without `SPI_DICT_URL` any key is taken.
 - `GET /qr/v2/{ispb}/cob/{token}` is the location: the charge's payload as a JWS (`application/jose`), `RS256` with `kid`
   and `jku` in the header; `GET /qr/v2/{ispb}/jwks` has the bank's public key. Each bank gets a new key when the mock
   starts. Unknown token: `404` `CobPayloadNaoEncontrado`.

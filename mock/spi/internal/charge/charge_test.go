@@ -324,6 +324,43 @@ func TestControl(t *testing.T) {
 	}
 }
 
+// fakeDICT answers GET /mock/entries like the DICT mock, with Carlos's phone at his account and Ana's elsewhere.
+func fakeDICT(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/mock/entries" || r.URL.Query().Get("participant") != alfa {
+			http.Error(w, "unexpected "+r.URL.String(), http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, `{"entries":[
+			{"key":"+5521999990003","account":{"participant":"99000002","number":"00456789"}},
+			{"key":"39053344705","account":{"participant":"99000002","number":"00999999"}}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestCreateChecksKeyInDICT(t *testing.T) {
+	e := newEnv(t)
+	dict := fakeDICT(t)
+	e.svc.WithKeys(charge.NewDICT(dict.URL + "/"))
+
+	e.create(t, charge.Input{Participant: alfa, Account: carlos, Key: key, AmountCents: 100})
+	for name, k := range map[string]string{"another account": "39053344705", "not registered": "+5511999990001"} {
+		status, out := call(t, "POST", e.srv.URL+"/mock/charges",
+			`{"participant":"99000002","account":"00456789","key":"`+k+`","amount":"1.00"}`)
+		if status != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %v", name, status, out)
+		}
+	}
+
+	dict.Close()
+	if status, out := call(t, "POST", e.srv.URL+"/mock/charges",
+		`{"participant":"99000002","account":"00456789","key":"+5521999990003","amount":"1.00"}`); status != http.StatusServiceUnavailable {
+		t.Errorf("DICT down: %d %v", status, out)
+	}
+}
+
 type recorder struct{ calls int }
 
 func (r *recorder) Decide(context.Context, pix.Payment) pix.Decision {
