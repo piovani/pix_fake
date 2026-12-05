@@ -9,6 +9,16 @@ flowchart LR
     P3 --> P4["4. MED<br/>Done"]
     P4 --> P5["5. Pix Offline<br/>Later"]
     P5 --> P6["6. More Pix products<br/>In progress"]
+    P6 --> P7["7. Security testing<br/>Planned"]
+    P7 --> P8["8. Real security<br/>Planned"]
+    P8 --> P9["9. Key claims<br/>Planned"]
+    P9 --> P10["10. API Pix completion<br/>Planned"]
+    P10 --> P11["11. Simulator refresh<br/>Planned"]
+    P11 --> P12["12. Wallet MCP server<br/>Planned"]
+    P12 --> P13["13. SPI settlement<br/>Later"]
+    P13 --> P14["14. Participants<br/>Later"]
+    P14 --> P15["15. Production<br/>Later"]
+    P15 --> P16["16. Open Finance / Internacional<br/>Later"]
 ```
 
 | Phase | What | Status |
@@ -19,6 +29,16 @@ flowchart LR
 | 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
 | 6 | More Pix products: BR Code, charges, Pix Automático... | In progress (static and dynamic QR codes done) |
+| 7 | Security testing: attack plan against the wallet and mocks | Planned |
+| 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Planned |
+| 9 | Key claims and portability in the DICT | Planned |
+| 10 | API Pix completion: webhooks and devolutions | Planned |
+| 11 | Simulator / control dashboard refresh | Planned |
+| 12 | Wallet MCP server | Planned |
+| 13 | SPI settlement and liquidity realism | Later |
+| 14 | Multiple and indirect participants | Later |
+| 15 | Production readiness and platform | Later |
+| 16 | Open Finance (PISP) and Pix Internacional | Later |
 
 ## Principles
 
@@ -87,6 +107,116 @@ published yet (checked 2026-11-23), so this phase waits for one.
 - [ ] Pix Automático
 - [ ] Scheduled payments
 - [ ] Pix Saque and Pix Troco
+
+## Phase 7: Security testing (planned)
+
+An authorized penetration test of the wallet and the mocks, run locally and in isolation, using
+[The-Art-of-Hacking/h4cker](https://github.com/The-Art-of-Hacking/h4cker) as the methodology reference
+(its `web-application-testing` API-security domains plus the application-logic and SSRF/SQLi material).
+The full plan is in [`security/2026-12-05-plano-de-ataque.md`](security/2026-12-05-plano-de-ataque.md):
+12 chapters (A–L) mapped to the nine API-security domains plus business logic, each anchored to a
+file and line, with hypothesis, steps, tools, success criteria and expected mitigation. Nothing is
+executed yet. Given the simplified security (no mTLS, no XML signatures), the point is not to rediscover
+that, but to check that object-level authorization, the JWS/`jku` verification, the SSRF hardening, the
+withdrawal limits and the charge-settlement races hold up.
+
+- [ ] Wave 1 (high): BOLA/IDOR (gRPC and API Pix), QR forgery via JWS (`jku`), SSRF, participant spoofing (SPI/DICT)
+- [ ] Wave 2 (high/medium): settlement races, withdrawal/change limits, double-spend, Pix Automático and Scheduled
+- [ ] Wave 3 (medium): input validation and fuzzing, DoS/rate limiting, information disclosure, MED abuse
+- [ ] Wave 4 (low/verify): SQLi (queries are parameterized — confirm), CORS and security headers
+- [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix)
+
+## Phase 8: Real security (planned)
+
+Undo the simplifications that are "on purpose" today, so the security layer matches Bacen too and the
+Phase 7 findings are closed. This flips the **"Security is simplified on purpose"** principle, so it keeps
+a local-dev switch that still runs without certificates.
+
+- [ ] mTLS between the wallet and the DICT/SPI (and between participants), replacing the header/path identity
+- [ ] ICP-Brasil certificate chain validation (the real trust anchor)
+- [ ] XML digital signatures (XMLDSig) on the DICT messages, checked against the signer's certificate
+- [ ] OAuth 2.0 over mTLS on the API Pix, replacing the `X-Account-Id` stand-in
+- [ ] Real authentication and object-level authorization in the wallet (closes the BOLA findings of phase 7)
+- [ ] A local-dev switch to keep `make up`/`make sim` working without certificates
+
+## Phase 9: Key claims and portability (planned)
+
+Bring back the DICT claim flow left out to keep the mock lean. The first-version design is already written
+down (see [Left out on purpose](#left-out-on-purpose)): its own service and repository, one open claim per
+key (a partial unique index), `confirm` and `complete` each in one transaction, 7-day deadlines, no automatic
+transitions, visible only to donor and claimer.
+
+- [ ] Ownership claim (same person proving a key held elsewhere)
+- [ ] Portability claim (moving a key between participants)
+- [ ] Claim service and repository, isolated from the other DICT tables
+- [ ] Wallet side: open, confirm, cancel and complete a claim; follow the DICT's notifications
+- [ ] Closing e2e test, as the other phases have
+
+## Phase 10: API Pix completion (planned)
+
+Fill the gaps of the wallet's API Pix: today it has `/cob`, `/cobv`, `/loc` and `/pix` (read only). The two
+missing pieces of the real contract are webhooks and devolutions.
+
+- [ ] Webhooks: `PUT`/`GET`/`DELETE /api/v2/webhook/{chave}`, with delivery and retries
+- [ ] Push to the receiver when a `cob`/`cobv` is paid (the notification the webhook carries)
+- [ ] Devolutions through the API Pix: `PUT /api/v2/pix/{e2eid}/devolucao/{id}` and its `GET`
+- [ ] Closing e2e test for both
+
+## Phase 11: Simulator / control dashboard refresh (planned)
+
+The simulator ([`simulator/`](../simulator)) is the control dashboard built to drive and watch every
+situation in the dev environment. It has fallen behind the products added in phase 6 (and will fall behind
+phases 8-10), so this phase brings it back in sync.
+
+- [ ] Audit what is outdated against the current features (dynamic QR, charges, Pix Automático, scheduled payments, Pix Saque/Troco)
+- [ ] Add the missing flows so every product can be driven and observed from the simulator
+- [ ] Cover the new phase 8-10 flows (auth, claims, webhooks, devolutions) as they land
+- [ ] Make "keep the simulator in sync with new products" part of each future phase's definition of done
+
+## Phase 12: Wallet MCP server (planned)
+
+Expose the wallet to AI agents through an MCP (Model Context Protocol) server, so an agent can read balances
+and statements and drive Pix operations through well-defined tools.
+
+- [ ] **Study how to build it** (design spike): which MCP SDK/transport, which wallet operations become tools, the auth model (tie into phase 8), read-only vs read-write boundaries, and the safety rules for money-moving tools
+- [ ] Define the tool surface (e.g. balance, statement, keys, resolve key, create payment, charges)
+- [ ] Implement the MCP server against the wallet's gRPC API / modules
+- [ ] Guardrails: confirmation and limits for any tool that moves money
+- [ ] Tests and an example agent session
+
+## Phase 13: SPI settlement and liquidity realism (later)
+
+Model the settlement the mock skips today ("No real settlement or liquidity"). Big, so it waits until the
+core is solid.
+
+- [ ] PI accounts (Conta PI): a balance per participant
+- [ ] Settlement with liquidity limits (LDL) and settlement windows
+- [ ] End-of-day and reconciliation of the PI accounts
+- [ ] Queue or reject payments that exceed available liquidity
+
+## Phase 14: Multiple and indirect participants (later)
+
+Today there is a single fictional ISPB. Bring back the indirect participants left out on purpose and a real
+directory of institutions.
+
+- [ ] A directory of several direct participants
+- [ ] Indirect participants settling through a direct one
+- [ ] Flows that cross real institution boundaries, not one ISPB
+
+## Phase 15: Production readiness and platform (later)
+
+Today it is docker-compose only. This phase is the operational side, not a Pix product.
+
+- [ ] Kubernetes/Helm, high availability and secrets management
+- [ ] Disaster recovery
+- [ ] Load testing at Pix-scale throughput, plus chaos and resilience testing
+
+## Phase 16: Open Finance (PISP) and Pix Internacional (later)
+
+On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
+
+- [ ] Open Finance payment initiation (PISP), the wallet as initiator
+- [ ] Pix Internacional (cross-border), once a spec is published
 
 ## Left out on purpose
 
