@@ -1,10 +1,11 @@
 // Command worker is the wallet's second process. It applies what the SPI stream says about the payments the wallet sent,
-// and runs the periodic jobs: resend what the SPI did not take, finish interrupted book transfers, report them, and
-// reconcile the wallet's keys with the DICT every 6 hours. It also answers the payments and returns other banks send to
-// the wallet and credits them when the SPI settles. For the MED, it follows the infraction reports and refunds the
-// DICT has against the wallet: blocks the money reported, and returns it when a refund asks; and the contests of its
-// customers: reports them (or opens a funds recovery), asks for the refund when the other bank agrees, and records what
-// came back. The DICT's event notifications tell it when a funds recovery moves on.
+// and runs the periodic jobs: resend what the SPI did not take, finish interrupted book transfers, report them,
+// reconcile the wallet's keys with the DICT every 6 hours, and execute the scheduled payments that are due (Pix
+// Agendado). It also answers the payments and returns other banks send to the wallet and credits them when the SPI
+// settles. For the MED, it follows the infraction reports and refunds the DICT has against the wallet: blocks the money
+// reported, and returns it when a refund asks; and the contests of its customers: reports them (or opens a funds
+// recovery), asks for the refund when the other bank agrees, and records what came back. The DICT's event
+// notifications tell it when a funds recovery moves on.
 package main
 
 import (
@@ -25,6 +26,7 @@ import (
 	"pixfake/wallet/internal/platform/config"
 	"pixfake/wallet/internal/platform/db"
 	"pixfake/wallet/internal/platform/telemetry"
+	"pixfake/wallet/internal/schedule"
 )
 
 const (
@@ -69,13 +71,19 @@ func main() {
 	// checks the charges of the pacs.008 QRDN the wallet receives; the worker serves no location, so there is no signer
 	payments.WithOwnCharges(cob.New(accounts, keys, payments, cob.NewPostgres(pool), nil, cfg.PublicHost, cfg.QRCity))
 	fraud := med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone})
+	scheduled, err := schedule.New(accounts, schedule.NewPostgres(pool)).WithRunAt(cfg.ScheduleRunAt)
+	if err != nil {
+		slog.Error("WALLET_SCHEDULE_RUN_AT", "err", err)
+		os.Exit(1)
+	}
+	scheduled.Handle(schedule.KindKey, schedule.PayKey(payments))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	slog.Info("worker started", "spi", cfg.SPIBaseURL, "ispb", cfg.ISPB)
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
 	go func() {
 		defer wg.Done()
 		if err := payments.Consume(ctx, spi); err != nil {
@@ -101,6 +109,19 @@ func main() {
 				sweep(ctx, "med-returns", fraud.ProcessRefunds)
 				sweep(ctx, "med-contests", fraud.SyncContests)
 				sweep(ctx, "med-events", fraud.SyncEvents)
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(cfg.ScheduleEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				sweep(ctx, "scheduled", scheduled.RunDue)
 			}
 		}
 	}()

@@ -26,6 +26,7 @@ internal/pixkey        the wallet's keys, registered in the DICT
 internal/payment       payment flows and their status
 internal/brcode        the BR Code of Pix QR codes (EMV, CRC16)
 internal/med           the MED, as the payer's and as the payee's participant
+internal/schedule      scheduled payments (Pix Agendado) and the occurrences other products schedule
 internal/pix           DICT and SPI clients, ISO 20022 messages, the location reader of dynamic QR codes
 internal/cob           immediate charges (cob) and their locations, as the receiver's PSP
 internal/pixapi        HTTP: the API Pix (/api/v2) and the locations (/qr/v2)
@@ -57,6 +58,7 @@ turns it off.
 | `KeyService` | `RegisterKey`, `ListKeys`, `RemoveKey` |
 | `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
+| `ScheduleService` | `SchedulePayment`, `ListScheduledPayments`, `GetScheduledPayment`, `CancelScheduledPayment` |
 
 Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `CreatePayment` pays the
 `resolution_id`. Money is in centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).

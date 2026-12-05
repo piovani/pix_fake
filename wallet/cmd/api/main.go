@@ -27,6 +27,7 @@ import (
 	"pixfake/wallet/internal/platform/config"
 	"pixfake/wallet/internal/platform/db"
 	"pixfake/wallet/internal/platform/telemetry"
+	"pixfake/wallet/internal/schedule"
 )
 
 func main() {
@@ -90,6 +91,7 @@ func main() {
 
 	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()))
 	grpcapi.RegisterContests(srv, med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone}))
+	grpcapi.RegisterSchedules(srv, schedule.New(accounts, schedule.NewPostgres(pool)).WithAllowToday(cfg.ScheduleAllowToday))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

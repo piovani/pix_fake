@@ -2,7 +2,10 @@
 // switching to the real Bacen endpoints means changing these values.
 package config
 
-import "os"
+import (
+	"os"
+	"time"
+)
 
 type Config struct {
 	GRPCAddr    string // where the gRPC API listens
@@ -26,6 +29,12 @@ type Config struct {
 	// them at: the BR Codes carry it.
 	HTTPAddr   string
 	PublicHost string
+	// Pix Agendado: how often the worker looks for due payments, and from what time of day (HH:MM in Brasília) it
+	// executes those of the day. AllowToday lets a payment be scheduled for today, only for tests: with RunAt 00:00
+	// the worker executes it at its next look.
+	ScheduleEvery      time.Duration
+	ScheduleRunAt      string
+	ScheduleAllowToday bool
 }
 
 // Load reads the environment, with the defaults of the local environment started by `make up`.
@@ -45,6 +54,10 @@ func Load() Config {
 		QRSigningKeyFile: os.Getenv("WALLET_QR_SIGNING_KEY_FILE"),
 		HTTPAddr:         env("WALLET_HTTP_ADDR", ":9091"),
 		PublicHost:       env("WALLET_PUBLIC_HOST", "localhost:9091"),
+
+		ScheduleEvery:      duration("WALLET_SCHEDULE_EVERY", time.Minute),
+		ScheduleRunAt:      env("WALLET_SCHEDULE_RUN_AT", "06:00"),
+		ScheduleAllowToday: os.Getenv("WALLET_SCHEDULE_ALLOW_TODAY") == "true",
 	}
 }
 
@@ -53,4 +66,13 @@ func env(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// duration falls back on an unset, unreadable or non-positive value.
+func duration(key string, fallback time.Duration) time.Duration {
+	d, err := time.ParseDuration(os.Getenv(key))
+	if err != nil || d <= 0 {
+		return fallback
+	}
+	return d
 }

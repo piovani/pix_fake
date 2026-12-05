@@ -102,6 +102,32 @@ sequenceDiagram
     S-->>W: camt.025 ACPT or RJCT
 ```
 
+## Scheduled payments (Pix Agendado)
+
+Scheduling stores the dates; the key is resolved on the day of each payment, so it reaches whoever holds the key then.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant W as Wallet
+    participant K as Worker
+    participant D as DICT
+    participant S as SPI
+
+    U->>W: SchedulePayment(key, R$ 50,00, monthly, 3 times)
+    W->>W: store 3 occurrences (SCHEDULED)
+    Note over K: on the date, from 06:00 (Brasília)
+    K->>K: claim the occurrence
+    K->>D: GET /entries/{Key}
+    K->>K: record the resolution
+    K->>S: pacs.008 (as CreatePayment)
+    K->>K: EXECUTED, with the payment
+    S-->>K: pacs.002 ACSC
+```
+
+No balance or a key gone ends the occurrence `FAILED`, with no new try the next day.
+
 ## Keys
 
 - **Registering:** `POST /entries` with a `RequestId` (UUID v4) the wallet creates, so a retry after a timeout doesn't
