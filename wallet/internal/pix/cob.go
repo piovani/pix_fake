@@ -110,6 +110,8 @@ func (c *LocationClient) ReadCharge(ctx context.Context, location string) (CobPa
 		return CobPayload{}, "", ErrChargeNotFound
 	case resp.StatusCode != http.StatusOK:
 		return CobPayload{}, "", fmt.Errorf("%w: location answered %d", ErrUnavailable, resp.StatusCode)
+	case !strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "application/jose"):
+		return CobPayload{}, "", fmt.Errorf("%w: location is not application/jose", ErrChargeInvalid)
 	}
 
 	token := string(body)

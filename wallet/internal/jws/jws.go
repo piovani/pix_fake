@@ -36,6 +36,8 @@ type header struct {
 	Typ string `json:"typ,omitempty"`
 	Kid string `json:"kid"`
 	Jku string `json:"jku"`
+	// Crit lists extensions the verifier must understand (RFC 7515 §4.1.11). None are, so any crit invalidates the token.
+	Crit json.RawMessage `json:"crit,omitempty"`
 }
 
 type jwk struct {
@@ -198,6 +200,9 @@ func (v Verifier) Verify(ctx context.Context, token, host string) ([]byte, error
 	if h.Alg != Alg || h.Kid == "" {
 		return nil, fmt.Errorf("%w: header must have alg %s and kid", ErrInvalid, Alg)
 	}
+	if h.Crit != nil {
+		return nil, fmt.Errorf("%w: header has crit, and no critical extension is known", ErrInvalid)
+	}
 	jku, err := url.Parse(h.Jku)
 	if err != nil || jku.Scheme != v.Scheme || !strings.EqualFold(jku.Host, host) {
 		return nil, fmt.Errorf("%w: jku %q is not %s on %s", ErrInvalid, h.Jku, v.Scheme, host)
@@ -254,7 +259,7 @@ func (v Verifier) fetch(ctx context.Context, jku, kid string) (*rsa.PublicKey, e
 		return nil, fmt.Errorf("%w: JWKS: %v", ErrInvalid, err)
 	}
 	for _, k := range set.Keys {
-		if k.Kid != kid || k.Kty != "RSA" {
+		if k.Kid != kid || k.Kty != "RSA" || (k.Use != "" && k.Use != "sig") || (k.Alg != "" && k.Alg != Alg) {
 			continue
 		}
 		n, err1 := base64.RawURLEncoding.DecodeString(k.N)

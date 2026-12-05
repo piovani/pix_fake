@@ -2,12 +2,15 @@ package jws
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"math/big"
@@ -108,6 +111,68 @@ func TestVerifyRefuses(t *testing.T) {
 	s.srv.Close()
 	if _, err := verifier.Verify(ctx, token, s.host); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("site gone: %v", err)
+	}
+}
+
+// signHeader signs a raw header, so tests can put members the Signer never writes in it.
+func signHeader(t *testing.T, s *site, header string, payload []byte) string {
+	t.Helper()
+	input := b64([]byte(header)) + "." + b64(payload)
+	sum := sha256.Sum256([]byte(input))
+	sig, err := rsa.SignPKCS1v15(nil, s.signer.key, crypto.SHA256, sum[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return input + "." + b64(sig)
+}
+
+func TestVerifyRefusesCrit(t *testing.T) {
+	s := newSite(t)
+	payload := []byte(`{"txid":"abc"}`)
+	header := `{"alg":"RS256","kid":"` + s.signer.kid + `","jku":"` + s.srv.URL + `/jwks"`
+
+	plain := signHeader(t, s, header+`}`, payload)
+	if _, err := verifier.Verify(context.Background(), plain, s.host); err != nil {
+		t.Fatalf("same header without crit: %v", err)
+	}
+	for _, crit := range []string{`["exp"]`, `[]`, `null`} {
+		token := signHeader(t, s, header+`,"crit":`+crit+`}`, payload)
+		if _, err := verifier.Verify(context.Background(), token, s.host); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("crit %s: err = %v; want ErrInvalid", crit, err)
+		}
+	}
+}
+
+func TestVerifyIgnoresJWKForOtherUse(t *testing.T) {
+	s := newSite(t)
+	token, _ := s.signer.Sign([]byte(`{"txid":"abc"}`))
+	pub := s.signer.key.PublicKey
+	jwksWith := func(use, alg string) []byte {
+		b, _ := json.Marshal(map[string][]jwk{"keys": {{
+			Kty: "RSA", Use: use, Alg: alg, Kid: s.signer.kid, N: b64(pub.N.Bytes()), E: b64(big.NewInt(int64(pub.E)).Bytes()),
+		}}})
+		return b
+	}
+	for _, tt := range []struct {
+		name, use, alg string
+		ok             bool
+	}{
+		{"sig and RS256", "sig", "RS256", true},
+		{"no use or alg", "", "", true},
+		{"use enc", "enc", "", false},
+		{"alg RS384", "", "RS384", false},
+		{"alg RSA-OAEP", "sig", "RSA-OAEP", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s.jwks = jwksWith(tt.use, tt.alg)
+			_, err := verifier.Verify(context.Background(), token, s.host)
+			if tt.ok && err != nil {
+				t.Fatalf("err = %v; want the key used", err)
+			}
+			if !tt.ok && !errors.Is(err, ErrInvalid) {
+				t.Fatalf("err = %v; want ErrInvalid, the key is not for signatures", err)
+			}
+		})
 	}
 }
 

@@ -20,6 +20,7 @@ type location struct {
 	payload string
 	status  int
 	raw     string // served instead of a signed payload, when set
+	ctype   string // Content-Type of the location; empty serves none
 	hits    atomic.Int32
 	// where the location and the JWKS redirect to, when set
 	redirect, jwksRedirect string
@@ -27,7 +28,7 @@ type location struct {
 
 func newLocation(t *testing.T) (*location, string) {
 	t.Helper()
-	l := &location{status: http.StatusOK}
+	l := &location{status: http.StatusOK, ctype: "application/jose"}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, r *http.Request) {
 		if l.jwksRedirect != "" {
@@ -41,7 +42,11 @@ func newLocation(t *testing.T) (*location, string) {
 			http.Redirect(w, r, l.redirect, http.StatusFound)
 			return
 		}
-		w.Header().Set("Content-Type", "application/jose")
+		if l.ctype != "" {
+			w.Header().Set("Content-Type", l.ctype)
+		} else {
+			w.Header()["Content-Type"] = nil // no header at all, so the server does not sniff one
+		}
 		w.WriteHeader(l.status)
 		if l.raw != "" {
 			_, _ = w.Write([]byte(l.raw))
@@ -102,6 +107,8 @@ func TestReadChargeRefused(t *testing.T) {
 		"gone":        {func(l *location) { l.status = http.StatusGone }, ErrChargeNotFound},
 		"down":        {func(l *location) { l.status = http.StatusServiceUnavailable }, ErrUnavailable},
 		"not signed":  {func(l *location) { l.raw = cobJSON }, ErrChargeInvalid},
+		"JSON type":   {func(l *location) { l.ctype = "application/json" }, ErrChargeInvalid},
+		"no type":     {func(l *location) { l.ctype = "" }, ErrChargeInvalid},
 		"not JSON":    {func(l *location) { l.payload = "nope" }, ErrChargeInvalid},
 		"no txid":     {func(l *location) { l.payload = strings.Replace(cobJSON, `"txid"`, `"x"`, 1) }, ErrChargeInvalid},
 		"no creation": {func(l *location) { l.payload = strings.Replace(cobJSON, `"criacao"`, `"x"`, 1) }, ErrChargeInvalid},
