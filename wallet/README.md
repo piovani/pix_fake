@@ -152,11 +152,15 @@ Simplifications against the real API:
 `ResolveQRCode` reads a dynamic BR Code's URL and fetches the location (5 s timeout), then checks the signature: RS256, the
 key of the header's `kid` in the JWKS at its `jku`, which must be on the location's host. The payload's `chave`,
 `valor.original` and `txid` prevail over the code's. With `modalidadeAlteracao` 1 the payer may change the amount, and the
-payload's amount is then a suggestion. The payment goes as `QRDN` with the charge's txid.
+payload's amount is then a suggestion. The payment goes as `QRDN` with the charge's txid. The response's
+`charge_expires_at` says when the charge stops taking payments, for the confirmation screen; it is unset for a static code.
 
 Errors:
 
-- `FAILED_PRECONDITION`: the charge is paid (`CONCLUIDA`) or removed, or expired, or the location does not know it.
+- `FAILED_PRECONDITION`: the charge is paid (`CONCLUIDA`) or removed, or expired, or the location does not know it. A
+  `google.rpc.ErrorInfo` detail of domain `pixfake.wallet` tells which, so the app can say, for one, that the charge was
+  removed (manual, §6.5.2): reason `CHARGE_CONCLUDED`, `CHARGE_REMOVED` (`REMOVIDA_PELO_USUARIO_RECEBEDOR` or
+  `REMOVIDA_PELO_PSP`), `CHARGE_EXPIRED` or `CHARGE_NOT_FOUND`.
 - `INVALID_ARGUMENT`: a bad signature or payload, a txid that is not 26 to 35 letters and digits, or a zero charge the
   payer cannot change.
 - `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`), and charges with a due date (a `/cobv/` location).

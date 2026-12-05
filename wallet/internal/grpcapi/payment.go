@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -52,6 +53,9 @@ func (s *paymentService) ResolveQRCode(ctx context.Context, req *walletv1.Resolv
 	}
 	if out.AmountEditable {
 		out.AmountCents = r.SuggestedCents
+	}
+	if !r.ExpiresAt.IsZero() {
+		out.ChargeExpiresAt = timestamppb.New(r.ExpiresAt)
 	}
 	return out, nil
 }
@@ -119,7 +123,7 @@ func paymentError(op string, err error) error {
 	case errors.Is(err, payment.ErrQRCodeUnsupported):
 		return status.Error(codes.Unimplemented, err.Error())
 	case errors.Is(err, payment.ErrChargeUnavailable):
-		return status.Error(codes.FailedPrecondition, err.Error())
+		return chargeUnavailable(err)
 	case errors.Is(err, ledger.ErrAccountNotFound):
 		return status.Error(codes.NotFound, "account not found")
 	case errors.Is(err, payment.ErrKeyNotFound):
@@ -145,6 +149,33 @@ func paymentError(op string, err error) error {
 	}
 	slog.Error(op, "err", err)
 	return status.Error(codes.Internal, "internal error")
+}
+
+// ErrorDomain is the domain of the google.rpc.ErrorInfo details the API attaches.
+const ErrorDomain = "pixfake.wallet"
+
+var chargeReasons = []struct {
+	err    error
+	reason string
+}{
+	{payment.ErrChargeConcluded, "CHARGE_CONCLUDED"},
+	{payment.ErrChargeRemoved, "CHARGE_REMOVED"},
+	{payment.ErrChargeExpired, "CHARGE_EXPIRED"},
+	{payment.ErrChargeNotFound, "CHARGE_NOT_FOUND"},
+}
+
+// chargeUnavailable tells the payer why the charge cannot be paid, so a client can say it was removed (manual, §6.5.2).
+func chargeUnavailable(err error) error {
+	st := status.New(codes.FailedPrecondition, err.Error())
+	for _, r := range chargeReasons {
+		if errors.Is(err, r.err) {
+			if d, derr := st.WithDetails(&errdetails.ErrorInfo{Reason: r.reason, Domain: ErrorDomain}); derr == nil {
+				st = d
+			}
+			break
+		}
+	}
+	return st.Err()
 }
 
 func toProtoPayee(p payment.Payee) *walletv1.Payee {

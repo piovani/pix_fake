@@ -3,10 +3,12 @@ package grpcapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -147,8 +149,15 @@ func TestQRCodes(t *testing.T) {
 	}
 	f.qrResolution = payment.QRResolution{Resolution: payment.Resolution{ID: "res-4"}, SuggestedCents: 500, PayerRequest: "Pedido?"}
 	r, err = client.ResolveQRCode(ctx5(t), &walletv1.ResolveQRCodeRequest{AccountId: "acc", Payload: "000201"})
-	if err != nil || !r.GetAmountEditable() || r.GetAmountCents() != 500 || r.GetPayerRequest() != "Pedido?" {
+	if err != nil || !r.GetAmountEditable() || r.GetAmountCents() != 500 || r.GetPayerRequest() != "Pedido?" ||
+		r.GetChargeExpiresAt() != nil {
 		t.Fatalf("editable: %v, %v", r, err)
+	}
+	expires := time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)
+	f.qrResolution = payment.QRResolution{Resolution: payment.Resolution{ID: "res-5"}, ExpiresAt: expires}
+	r, err = client.ResolveQRCode(ctx5(t), &walletv1.ResolveQRCodeRequest{AccountId: "acc", Payload: "000201"})
+	if err != nil || !r.GetChargeExpiresAt().AsTime().Equal(expires) {
+		t.Fatalf("dynamic: %v, %v", r, err)
 	}
 
 	q, err := client.CreateStaticQRCode(ctx5(t), &walletv1.CreateStaticQRCodeRequest{
@@ -241,6 +250,37 @@ func TestPaymentErrors(t *testing.T) {
 			if status.Code(err) != tt.want || strings.Contains(err.Error(), "10.0.0.5") {
 				t.Errorf("%v: want %v, got %v", tt.err, tt.want, err)
 			}
+		}
+	}
+}
+
+func TestChargeUnavailableReasons(t *testing.T) {
+	tests := []struct {
+		err    error
+		reason string
+	}{
+		{payment.ErrChargeConcluded, "CHARGE_CONCLUDED"},
+		{fmt.Errorf("%w (REMOVIDA_PELO_PSP)", payment.ErrChargeRemoved), "CHARGE_REMOVED"},
+		{fmt.Errorf("%w at 2026-12-04T15:00:00Z", payment.ErrChargeExpired), "CHARGE_EXPIRED"},
+		{payment.ErrChargeNotFound, "CHARGE_NOT_FOUND"},
+		{payment.ErrChargeUnavailable, ""},
+	}
+	for _, tt := range tests {
+		client := walletv1.NewPaymentServiceClient(dialAll(t, fakeLedger{}, nil, &fakePayments{err: tt.err}))
+		_, err := client.ResolveQRCode(ctx5(t), &walletv1.ResolveQRCodeRequest{})
+		st := status.Convert(err)
+		if st.Code() != codes.FailedPrecondition {
+			t.Errorf("%v: code %v", tt.err, st.Code())
+			continue
+		}
+		var got []string
+		for _, d := range st.Details() {
+			if info, ok := d.(*errdetails.ErrorInfo); ok && info.GetDomain() == "pixfake.wallet" {
+				got = append(got, info.GetReason())
+			}
+		}
+		if tt.reason == "" && len(got) != 0 || tt.reason != "" && (len(got) != 1 || got[0] != tt.reason) {
+			t.Errorf("%v: reasons %v; want %q", tt.err, got, tt.reason)
 		}
 	}
 }

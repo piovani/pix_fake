@@ -449,9 +449,11 @@ type ResolveQRCodeResponse struct {
 	Info           string `protobuf:"bytes,6,opt,name=info,proto3" json:"info,omitempty"`
 	AmountEditable bool   `protobuf:"varint,7,opt,name=amount_editable,json=amountEditable,proto3" json:"amount_editable,omitempty"`
 	// What the receiver asks the payer to write: the answer goes as the payment's message.
-	PayerRequest  string `protobuf:"bytes,8,opt,name=payer_request,json=payerRequest,proto3" json:"payer_request,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PayerRequest string `protobuf:"bytes,8,opt,name=payer_request,json=payerRequest,proto3" json:"payer_request,omitempty"`
+	// When the charge of a dynamic QR code stops taking payments; unset for a static one.
+	ChargeExpiresAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=charge_expires_at,json=chargeExpiresAt,proto3" json:"charge_expires_at,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ResolveQRCodeResponse) Reset() {
@@ -538,6 +540,13 @@ func (x *ResolveQRCodeResponse) GetPayerRequest() string {
 		return x.PayerRequest
 	}
 	return ""
+}
+
+func (x *ResolveQRCodeResponse) GetChargeExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ChargeExpiresAt
+	}
+	return nil
 }
 
 type CreateStaticQRCodeRequest struct {
@@ -1287,7 +1296,7 @@ const file_wallet_v1_payment_proto_rawDesc = "" +
 	"\x14ResolveQRCodeRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x18\n" +
-	"\apayload\x18\x02 \x01(\tR\apayload\"\xa3\x02\n" +
+	"\apayload\x18\x02 \x01(\tR\apayload\"\xeb\x02\n" +
 	"\x15ResolveQRCodeResponse\x12#\n" +
 	"\rresolution_id\x18\x01 \x01(\tR\fresolutionId\x12&\n" +
 	"\x05payee\x18\x02 \x01(\v2\x10.wallet.v1.PayeeR\x05payee\x12#\n" +
@@ -1296,7 +1305,8 @@ const file_wallet_v1_payment_proto_rawDesc = "" +
 	"\x05tx_id\x18\x05 \x01(\tR\x04txId\x12\x12\n" +
 	"\x04info\x18\x06 \x01(\tR\x04info\x12'\n" +
 	"\x0famount_editable\x18\a \x01(\bR\x0eamountEditable\x12#\n" +
-	"\rpayer_request\x18\b \x01(\tR\fpayerRequest\"\x98\x01\n" +
+	"\rpayer_request\x18\b \x01(\tR\fpayerRequest\x12F\n" +
+	"\x11charge_expires_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x0fchargeExpiresAt\"\x98\x01\n" +
 	"\x19CreateStaticQRCodeRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x10\n" +
@@ -1425,36 +1435,37 @@ var file_wallet_v1_payment_proto_goTypes = []any{
 var file_wallet_v1_payment_proto_depIdxs = []int32{
 	3,  // 0: wallet.v1.ResolveKeyResponse.payee:type_name -> wallet.v1.Payee
 	3,  // 1: wallet.v1.ResolveQRCodeResponse.payee:type_name -> wallet.v1.Payee
-	18, // 2: wallet.v1.CreatePaymentResponse.payment:type_name -> wallet.v1.Payment
-	18, // 3: wallet.v1.GetPaymentResponse.payment:type_name -> wallet.v1.Payment
-	2,  // 4: wallet.v1.ListPaymentsRequest.statuses:type_name -> wallet.v1.PaymentStatus
-	18, // 5: wallet.v1.ListPaymentsResponse.payments:type_name -> wallet.v1.Payment
-	18, // 6: wallet.v1.ReturnPaymentResponse.payment:type_name -> wallet.v1.Payment
-	0,  // 7: wallet.v1.Payment.direction:type_name -> wallet.v1.PaymentDirection
-	1,  // 8: wallet.v1.Payment.type:type_name -> wallet.v1.PaymentType
-	2,  // 9: wallet.v1.Payment.status:type_name -> wallet.v1.PaymentStatus
-	3,  // 10: wallet.v1.Payment.counterparty:type_name -> wallet.v1.Payee
-	19, // 11: wallet.v1.Payment.created_at:type_name -> google.protobuf.Timestamp
-	19, // 12: wallet.v1.Payment.finished_at:type_name -> google.protobuf.Timestamp
-	4,  // 13: wallet.v1.PaymentService.ResolveKey:input_type -> wallet.v1.ResolveKeyRequest
-	6,  // 14: wallet.v1.PaymentService.ResolveQRCode:input_type -> wallet.v1.ResolveQRCodeRequest
-	8,  // 15: wallet.v1.PaymentService.CreateStaticQRCode:input_type -> wallet.v1.CreateStaticQRCodeRequest
-	10, // 16: wallet.v1.PaymentService.CreatePayment:input_type -> wallet.v1.CreatePaymentRequest
-	12, // 17: wallet.v1.PaymentService.GetPayment:input_type -> wallet.v1.GetPaymentRequest
-	14, // 18: wallet.v1.PaymentService.ListPayments:input_type -> wallet.v1.ListPaymentsRequest
-	16, // 19: wallet.v1.PaymentService.ReturnPayment:input_type -> wallet.v1.ReturnPaymentRequest
-	5,  // 20: wallet.v1.PaymentService.ResolveKey:output_type -> wallet.v1.ResolveKeyResponse
-	7,  // 21: wallet.v1.PaymentService.ResolveQRCode:output_type -> wallet.v1.ResolveQRCodeResponse
-	9,  // 22: wallet.v1.PaymentService.CreateStaticQRCode:output_type -> wallet.v1.CreateStaticQRCodeResponse
-	11, // 23: wallet.v1.PaymentService.CreatePayment:output_type -> wallet.v1.CreatePaymentResponse
-	13, // 24: wallet.v1.PaymentService.GetPayment:output_type -> wallet.v1.GetPaymentResponse
-	15, // 25: wallet.v1.PaymentService.ListPayments:output_type -> wallet.v1.ListPaymentsResponse
-	17, // 26: wallet.v1.PaymentService.ReturnPayment:output_type -> wallet.v1.ReturnPaymentResponse
-	20, // [20:27] is the sub-list for method output_type
-	13, // [13:20] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	19, // 2: wallet.v1.ResolveQRCodeResponse.charge_expires_at:type_name -> google.protobuf.Timestamp
+	18, // 3: wallet.v1.CreatePaymentResponse.payment:type_name -> wallet.v1.Payment
+	18, // 4: wallet.v1.GetPaymentResponse.payment:type_name -> wallet.v1.Payment
+	2,  // 5: wallet.v1.ListPaymentsRequest.statuses:type_name -> wallet.v1.PaymentStatus
+	18, // 6: wallet.v1.ListPaymentsResponse.payments:type_name -> wallet.v1.Payment
+	18, // 7: wallet.v1.ReturnPaymentResponse.payment:type_name -> wallet.v1.Payment
+	0,  // 8: wallet.v1.Payment.direction:type_name -> wallet.v1.PaymentDirection
+	1,  // 9: wallet.v1.Payment.type:type_name -> wallet.v1.PaymentType
+	2,  // 10: wallet.v1.Payment.status:type_name -> wallet.v1.PaymentStatus
+	3,  // 11: wallet.v1.Payment.counterparty:type_name -> wallet.v1.Payee
+	19, // 12: wallet.v1.Payment.created_at:type_name -> google.protobuf.Timestamp
+	19, // 13: wallet.v1.Payment.finished_at:type_name -> google.protobuf.Timestamp
+	4,  // 14: wallet.v1.PaymentService.ResolveKey:input_type -> wallet.v1.ResolveKeyRequest
+	6,  // 15: wallet.v1.PaymentService.ResolveQRCode:input_type -> wallet.v1.ResolveQRCodeRequest
+	8,  // 16: wallet.v1.PaymentService.CreateStaticQRCode:input_type -> wallet.v1.CreateStaticQRCodeRequest
+	10, // 17: wallet.v1.PaymentService.CreatePayment:input_type -> wallet.v1.CreatePaymentRequest
+	12, // 18: wallet.v1.PaymentService.GetPayment:input_type -> wallet.v1.GetPaymentRequest
+	14, // 19: wallet.v1.PaymentService.ListPayments:input_type -> wallet.v1.ListPaymentsRequest
+	16, // 20: wallet.v1.PaymentService.ReturnPayment:input_type -> wallet.v1.ReturnPaymentRequest
+	5,  // 21: wallet.v1.PaymentService.ResolveKey:output_type -> wallet.v1.ResolveKeyResponse
+	7,  // 22: wallet.v1.PaymentService.ResolveQRCode:output_type -> wallet.v1.ResolveQRCodeResponse
+	9,  // 23: wallet.v1.PaymentService.CreateStaticQRCode:output_type -> wallet.v1.CreateStaticQRCodeResponse
+	11, // 24: wallet.v1.PaymentService.CreatePayment:output_type -> wallet.v1.CreatePaymentResponse
+	13, // 25: wallet.v1.PaymentService.GetPayment:output_type -> wallet.v1.GetPaymentResponse
+	15, // 26: wallet.v1.PaymentService.ListPayments:output_type -> wallet.v1.ListPaymentsResponse
+	17, // 27: wallet.v1.PaymentService.ReturnPayment:output_type -> wallet.v1.ReturnPaymentResponse
+	21, // [21:28] is the sub-list for method output_type
+	14, // [14:21] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_wallet_v1_payment_proto_init() }

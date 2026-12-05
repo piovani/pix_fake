@@ -19,6 +19,11 @@ var (
 	ErrQRCodeUnsupported = errors.New("payment: QR code not supported")
 	// The charge of a dynamic QR code was paid, removed or expired, or its location does not know it.
 	ErrChargeUnavailable = errors.New("payment: charge no longer payable")
+	// The reasons a charge cannot be paid, all ErrChargeUnavailable: the payer is told which (manual, §6.5.2).
+	ErrChargeConcluded = fmt.Errorf("%w: paid already", ErrChargeUnavailable)
+	ErrChargeRemoved   = fmt.Errorf("%w: removed", ErrChargeUnavailable)
+	ErrChargeExpired   = fmt.Errorf("%w: expired", ErrChargeUnavailable)
+	ErrChargeNotFound  = fmt.Errorf("%w: unknown at the location", ErrChargeUnavailable)
 )
 
 // Charges reads the charge of a dynamic QR code at its location, signature checked.
@@ -92,6 +97,7 @@ type QRResolution struct {
 	Info           string
 	PayerRequest   string // solicitacaoPagador: what the payer is asked to write in the message
 	SuggestedCents int64
+	ExpiresAt      time.Time // of the charge of a dynamic QR code; zero for a static one
 }
 
 // ResolveQRCode reads a BR Code and resolves its key as ResolveKey does; the payment then carries the code's txid and
@@ -126,15 +132,19 @@ func (s *Service) resolveCharge(ctx context.Context, accountID, location string)
 	p, err := s.charges.ReadCharge(ctx, location)
 	switch {
 	case errors.Is(err, pix.ErrChargeNotFound):
-		return QRResolution{}, fmt.Errorf("%w: the location does not know it", ErrChargeUnavailable)
+		return QRResolution{}, ErrChargeNotFound
 	case errors.Is(err, pix.ErrChargeInvalid):
 		return QRResolution{}, fmt.Errorf("%w: %v", ErrQRCodeInvalid, err)
 	case err != nil:
 		return QRResolution{}, err
+	case p.Status == pix.CobConcluded:
+		return QRResolution{}, ErrChargeConcluded
+	case p.Status == pix.CobRemovedByUser, p.Status == pix.CobRemovedByPSP:
+		return QRResolution{}, fmt.Errorf("%w (%s)", ErrChargeRemoved, p.Status)
 	case p.Status != pix.CobActive:
 		return QRResolution{}, fmt.Errorf("%w: status %s", ErrChargeUnavailable, p.Status)
 	case !s.now().Before(p.ExpiresAt()):
-		return QRResolution{}, fmt.Errorf("%w: expired at %s", ErrChargeUnavailable, p.ExpiresAt().Format(time.RFC3339))
+		return QRResolution{}, fmt.Errorf("%w at %s", ErrChargeExpired, p.ExpiresAt().Format(time.RFC3339))
 	case !dynamicTxID.MatchString(p.TxID):
 		return QRResolution{}, fmt.Errorf("%w: txid of a charge has 26 to 35 letters and digits", ErrQRCodeInvalid)
 	case len(p.Valor.Retirada) > 0 && string(p.Valor.Retirada) != "null":
@@ -161,7 +171,9 @@ func (s *Service) resolveCharge(ctx context.Context, accountID, location string)
 	for i, a := range p.InfoAdicionais {
 		info[i] = a.Nome + ": " + a.Valor
 	}
-	out := QRResolution{Resolution: res, Info: strings.Join(info, "; "), PayerRequest: p.SolicitacaoPagador}
+	out := QRResolution{
+		Resolution: res, Info: strings.Join(info, "; "), PayerRequest: p.SolicitacaoPagador, ExpiresAt: p.ExpiresAt(),
+	}
 	if editable {
 		out.SuggestedCents = cents
 	}

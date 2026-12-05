@@ -15,7 +15,8 @@ service PaymentService {
   // ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
   // dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. Errors:
   // INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
-  // removed or expired), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
+  // removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain "pixfake.wallet"
+  // tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
   // the location).
   rpc ResolveQRCode(ResolveQRCodeRequest) returns (ResolveQRCodeResponse);
 
@@ -83,6 +84,8 @@ message ResolveQRCodeResponse {
   bool amount_editable = 7;
   // What the receiver asks the payer to write: the answer goes as the payment's message.
   string payer_request = 8;
+  // When the charge of a dynamic QR code stops taking payments; unset for a static one.
+  google.protobuf.Timestamp charge_expires_at = 9;
 }
 
 message CreateStaticQRCodeRequest {

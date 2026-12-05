@@ -40,7 +40,8 @@ type PaymentServiceClient interface {
 	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
 	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. Errors:
 	// INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
-	// removed or expired), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
+	// removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain "pixfake.wallet"
+	// tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
 	// the location).
 	ResolveQRCode(ctx context.Context, in *ResolveQRCodeRequest, opts ...grpc.CallOption) (*ResolveQRCodeResponse, error)
 	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
@@ -149,7 +150,8 @@ type PaymentServiceServer interface {
 	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
 	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. Errors:
 	// INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
-	// removed or expired), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
+	// removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain "pixfake.wallet"
+	// tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
 	// the location).
 	ResolveQRCode(context.Context, *ResolveQRCodeRequest) (*ResolveQRCodeResponse, error)
 	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
