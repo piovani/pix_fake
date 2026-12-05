@@ -3,7 +3,8 @@
 // reconcile the wallet's keys with the DICT every 6 hours. It also answers the payments and returns other banks send to
 // the wallet and credits them when the SPI settles. For the MED, it follows the infraction reports and refunds the
 // DICT has against the wallet: blocks the money reported, and returns it when a refund asks; and the contests of its
-// customers: reports them, asks for the refund when the other bank agrees, and records what came back.
+// customers: reports them (or opens a funds recovery), asks for the refund when the other bank agrees, and records what
+// came back. The DICT's event notifications tell it when a funds recovery moves on.
 package main
 
 import (
@@ -64,7 +65,7 @@ func main() {
 	spi := pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
 	payments := payment.New(accounts, keys, dict, spi, payment.NewPostgres(pool), cfg.ISPB)
-	fraud := med.New(dict, accounts, payments, med.NewPostgres(pool))
+	fraud := med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -96,6 +97,7 @@ func main() {
 				sweep(ctx, "med-refunds", fraud.SyncRefunds)
 				sweep(ctx, "med-returns", fraud.ProcessRefunds)
 				sweep(ctx, "med-contests", fraud.SyncContests)
+				sweep(ctx, "med-events", fraud.SyncEvents)
 			}
 		}
 	}()

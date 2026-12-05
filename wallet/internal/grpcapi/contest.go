@@ -42,6 +42,7 @@ func (s *contestService) ContestPayment(ctx context.Context, req *walletv1.Conte
 	}
 	c, err := s.contests.Contest(ctx, med.ContestInput{
 		PaymentID: req.GetPaymentId(), Situation: situation, Details: req.GetDetails(), RequestID: req.GetRequestId(),
+		TrackFunds: req.GetTrackFunds(),
 	})
 	if err != nil {
 		return nil, contestError("contest payment", err)
@@ -113,7 +114,7 @@ func toProtoContest(c med.Contest) *walletv1.Contest {
 		Id: c.ID, AccountId: c.AccountID, PaymentId: c.PaymentID,
 		Situation: walletv1.ContestSituation(walletv1.ContestSituation_value["CONTEST_SITUATION_"+c.Situation]),
 		Details:   c.Details, Status: contestStatuses[c.Status], AmountCents: c.AmountCents, RefundedCents: c.RefundedCents,
-		ReturnEndToEndId: c.ReturnID, Rejection: c.Rejection,
+		ReturnEndToEndId: c.ReturnID, Rejection: c.Rejection, TrackFunds: c.TrackFunds,
 		CreatedAt: timestamppb.New(c.CreatedAt), UpdatedAt: timestamppb.New(c.UpdatedAt),
 	}
 }

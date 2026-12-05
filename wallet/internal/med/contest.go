@@ -62,8 +62,11 @@ type Contest struct {
 	RefundedCents int64
 	ReturnID      string
 	Rejection     string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// TrackFunds follows the money through the accounts it went on to: a funds recovery in the DICT, not a single report.
+	TrackFunds      bool
+	FundsRecoveryID string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // ContestDirectory is what the payer's side needs of the DICT, besides Directory.
@@ -71,6 +74,7 @@ type ContestDirectory interface {
 	CreateInfractionReport(ctx context.Context, r pix.NewReport) (pix.InfractionReport, error)
 	CancelInfractionReport(ctx context.Context, id string) (pix.InfractionReport, error)
 	CreateRefund(ctx context.Context, transactionID, reason string, cents int64, details string) (pix.Refund, error)
+	RecoveryDirectory
 }
 
 type ContestStore interface {
@@ -80,9 +84,12 @@ type ContestStore interface {
 	Contest(ctx context.Context, id string) (Contest, bool, error)
 	ContestByReport(ctx context.Context, reportID string) (Contest, bool, error)
 	ContestByRefund(ctx context.Context, refundID string) (Contest, bool, error)
+	ContestByRecovery(ctx context.Context, recoveryID string) (Contest, bool, error)
 	ContestsOf(ctx context.Context, accountID string) ([]Contest, error)
 	// ContestsToSubmit are the ones whose report (OPENING) or refund (AGREED) is not in the DICT yet.
 	ContestsToSubmit(ctx context.Context, limit int) ([]Contest, error)
+	// RecoveriesToCheck are the ones following a funds recovery that have not changed for an hour.
+	RecoveriesToCheck(ctx context.Context, limit int) ([]Contest, error)
 	SaveContest(ctx context.Context, c Contest) error
 }
 
@@ -91,6 +98,8 @@ type ContestInput struct {
 	Situation string // one of Situations
 	Details   string // required for OTHER
 	RequestID string // UUID v4
+	// TrackFunds opens a funds recovery: the DICT follows the money and reports every transaction it went through.
+	TrackFunds bool
 }
 
 // Contest opens a contest of a payment the account made through the SPI, and reports it in the DICT. When the DICT
@@ -127,13 +136,13 @@ func (s *Service) Contest(ctx context.Context, in ContestInput) (Contest, error)
 	c, created, err := s.store.InsertContest(ctx, Contest{
 		AccountID: pay.AccountID, PaymentID: pay.ID, TransactionID: pay.EndToEndID, RequestID: in.RequestID,
 		Situation: in.Situation, Details: in.Details, AmountCents: pay.AmountCents - pay.ReturnedCents, Status: ContestOpening,
-		CreatedAt: now, UpdatedAt: now,
+		TrackFunds: in.TrackFunds, CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		return Contest{}, err
 	}
 	if !created {
-		if c.PaymentID != in.PaymentID || c.Situation != in.Situation || c.Details != in.Details {
+		if c.PaymentID != in.PaymentID || c.Situation != in.Situation || c.Details != in.Details || c.TrackFunds != in.TrackFunds {
 			return Contest{}, ErrRequestConflict
 		}
 		return c, nil
@@ -176,6 +185,11 @@ func (s *Service) CancelContest(ctx context.Context, id string) (Contest, error)
 	default:
 		return Contest{}, fmt.Errorf("%w: it is %s", ErrNotCancellable, c.Status)
 	}
+	if c.FundsRecoveryID != "" {
+		if err := s.cancelRecovery(ctx, c.FundsRecoveryID); err != nil {
+			return Contest{}, err
+		}
+	}
 	if c.ReportID != "" {
 		r, err := s.dict.CancelInfractionReport(ctx, c.ReportID)
 		if err != nil {
@@ -196,6 +210,9 @@ func (s *Service) CancelContest(ctx context.Context, id string) (Contest, error)
 // report creates the infraction report of a contest that is OPENING. A report already in progress for the
 // transaction (a call whose answer was lost) is found and taken.
 func (s *Service) report(ctx context.Context, c Contest) (Contest, error) {
+	if c.TrackFunds {
+		return s.openRecovery(ctx, c)
+	}
 	r, err := s.dict.CreateInfractionReport(ctx, pix.NewReport{TransactionID: c.TransactionID, SituationType: c.Situation, Details: c.Details})
 	if errors.Is(err, pix.ErrConflict) {
 		r, err = s.reportInProgress(ctx, c.TransactionID)
@@ -233,6 +250,9 @@ func (s *Service) reportInProgress(ctx context.Context, transactionID string) (p
 // askRefund creates the refund of a contest whose report was AGREED. One already open (a call whose answer was lost) is
 // found and taken.
 func (s *Service) askRefund(ctx context.Context, c Contest) (Contest, error) {
+	if c.TrackFunds {
+		return s.refundRecovery(ctx, c)
+	}
 	f, err := s.dict.CreateRefund(ctx, c.TransactionID, "FRAUD", c.AmountCents, c.Details)
 	if errors.Is(err, pix.ErrConflict) {
 		f, err = s.refundOpen(ctx, c.TransactionID)
@@ -289,6 +309,11 @@ func (s *Service) SyncContests(ctx context.Context) (int, error) {
 		return n, err
 	}
 	m, err = s.followRefunds(ctx)
+	n += m
+	if err != nil {
+		return n, err
+	}
+	m, err = s.checkRecoveries(ctx)
 	return n + m, err
 }
 

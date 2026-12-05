@@ -99,7 +99,7 @@ func reportToXML(r dict.InfractionReport, details bool) infractionReportXML {
 		TransactionID: r.TransactionID, Reason: string(r.Reason), SituationType: string(r.Situation), ID: r.ID,
 		Status: string(r.Status), ReporterParticipant: r.Reporter, CounterpartyParticipant: r.Counterparty,
 		FraudMarkerID: r.FraudMarkerID, AnalysisResult: string(r.AnalysisResult), InfractionAmount: dict.FormatAmount(r.Amount),
-		CreationTime: at(r.Created), LastModified: at(r.Modified),
+		FundsRecoveryID: r.FundsRecoveryID, TransactionDepth: r.Depth, CreationTime: at(r.Created), LastModified: at(r.Modified),
 	}
 	if details {
 		out.ReportDetails, out.AnalysisDetails = r.ReportDetails, r.AnalysisDetails
@@ -312,7 +312,7 @@ func refundToXML(f dict.Refund, details bool) refundXML {
 		TransactionID: f.TransactionID, RefundReason: string(f.Reason), RefundAmount: dict.FormatAmount(f.Amount), ID: f.ID,
 		Status: string(f.Status), ContestedParticipant: f.Contested, RequestingParticipant: f.Requesting,
 		InfractionReportID: f.InfractionReportID, AnalysisResult: string(f.AnalysisResult),
-		RefundRejectionReason: string(f.RejectionReason), RefundTransactionID: f.RefundTransactionID,
+		RefundRejectionReason: string(f.RejectionReason), RefundTransactionID: f.RefundTransactionID, FundsRecoveryID: f.FundsRecoveryID,
 		CreationTime: at(f.Created), LastModified: at(f.Modified),
 	}
 	if details {

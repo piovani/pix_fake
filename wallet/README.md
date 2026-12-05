@@ -2,7 +2,8 @@
 
 A digital wallet that is a Pix participant: accounts, a ledger, Pix keys, payments in and out, and the MED. The mocks in
 `../mock` stand in for Bacen; the wallet talks to them over HTTP/XML only and never imports their code, so pointing it
-at the real endpoints is a config change (`DICT_BASE_URL`, `SPI_BASE_URL`, `WALLET_ISPB`).
+at the real endpoints is a config change (`DICT_BASE_URL`, `SPI_BASE_URL`, `WALLET_ISPB`, and the contact the DICT asks of
+a funds recovery: `WALLET_MED_CONTACT_EMAIL`, `WALLET_MED_CONTACT_PHONE`).
 
 Go, gRPC, pgx, golang-migrate, OpenTelemetry. One module, two processes: the API (`cmd/api`) and the worker
 (`cmd/worker`), which reads the SPI stream and runs the periodic jobs. Its own PostgreSQL on `:5434`.
@@ -79,7 +80,8 @@ reservations no payment points to (after 10 min), and follow the MED.
 
 ## MED
 
-The DICT calls no one: the worker reads its lists every 5 s, from watermarks it keeps.
+The DICT calls no one: every 5 s the worker reads its lists, from watermarks it keeps, and its event notifications,
+from the last one it acted on.
 
 **As the payer's participant** (a customer contests a Pix they sent):
 
@@ -90,6 +92,13 @@ The DICT calls no one: the worker reads its lists every 5 s, from watermarks it 
 - The other bank agrees: the wallet asks for the refund and the contest is `REFUND_REQUESTED`. It disagrees: `REJECTED`.
 - The money comes back as a `pacs.004` `FR01`, credited like any return. When the refund is closed the contest is
   `REFUNDED` (with `refunded_cents` and the return's `RtrId`), or `REJECTED` with a reason for the user.
+- With `track_funds` the wallet opens a **funds recovery** instead: the DICT follows the money from the payment through
+  the accounts it went on to and opens a report on each transfer, against the bank that received it. The contest is
+  `REPORTED` while they are analysed. On the event `FUNDS_RECOVERY_ANALYSED` the wallet asks for the refunds
+  (`REFUND_REQUESTED`); on `FUNDS_RECOVERY_COMPLETED` it records how the refund of the payment itself ended, which is
+  what comes back to the customer (the DICT asks for each later refund on behalf of the bank that made that transfer).
+  If an event is missed, a funds recovery that has not moved for an hour is read again. A payment can have only one
+  funds recovery, even a cancelled one: tracking it again ends `REJECTED`.
 
 **As the payee's participant** (another bank reports a payment the wallet received):
 
@@ -104,11 +113,12 @@ The DICT calls no one: the worker reads its lists every 5 s, from watermarks it 
   ```
 
 - A report the other bank cancels gives the block back too.
+- A report opened by another bank's funds recovery is handled the same way. The events `FUNDS_RECOVERY_INFORMATION_UPDATED`
+  and `FUNDS_RECOVERY_CANCELLED` make the worker read its reports again: what the other bank changed (situation,
+  details) shows in `cmd/med list`, and a cancellation gives the block back.
 - A refund asked of the wallet is answered with a `pacs.004` (`FR01`, or `BE08` for an operational flaw) from the block
   and, if it asks for more, from what else is available. Once the return settles the refund is closed with its `RtrId`:
   `TOTALLY_ACCEPTED`, `PARTIALLY_ACCEPTED`, or `REJECTED` (`NO_BALANCE`) when there is nothing to return.
-
-Not built yet: funds recovery from the wallet.
 
 ## Metrics
 

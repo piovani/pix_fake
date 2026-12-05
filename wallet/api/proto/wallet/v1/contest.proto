@@ -9,6 +9,10 @@ option go_package = "pixfake/wallet/gen/wallet/v1;walletv1";
 // A customer contests a Pix they made as a fraud, through the MED (Mecanismo Especial de Devolução): the wallet reports
 // it in the DICT, the bank that received it analyses the report, and when it agrees the wallet asks for the refund. The
 // money comes back as a return (a payment of type RETURN) and the contest says how much came back.
+//
+// With track_funds the wallet opens a funds recovery instead: the DICT follows the money through the accounts it went on
+// to and reports each transfer to the bank that received it. When they have all been analysed the wallet asks for the
+// refunds; the contest ends when they are all closed, with what came back of the payment.
 service ContestService {
   // ContestPayment opens a contest of a payment the account sent through the SPI and that settled, up to 80 days ago.
   // Repeating a call with the same request_id returns the same contest. Errors: INVALID_ARGUMENT, NOT_FOUND (no such
@@ -32,6 +36,9 @@ message ContestPaymentRequest {
   string details = 3;
   // A UUID v4.
   string request_id = 4;
+  // Follow the money beyond the account that received it (a funds recovery of the MED). A payment can have only one,
+  // even if it was cancelled.
+  bool track_funds = 5;
 }
 
 message ContestPaymentResponse {
@@ -79,6 +86,8 @@ message Contest {
   string rejection = 10;
   google.protobuf.Timestamp created_at = 11;
   google.protobuf.Timestamp updated_at = 12;
+  // A funds recovery: the money is followed beyond the account that received it.
+  bool track_funds = 13;
 }
 
 enum ContestSituation {
@@ -92,8 +101,8 @@ enum ContestSituation {
 
 enum ContestStatus {
   CONTEST_STATUS_UNSPECIFIED = 0;
-  CONTEST_STATUS_OPENING = 1;          // the report is not in the DICT yet
-  CONTEST_STATUS_REPORTED = 2;         // the bank that received the payment is analysing it
+  CONTEST_STATUS_OPENING = 1;          // the report (or funds recovery) is not in the DICT yet
+  CONTEST_STATUS_REPORTED = 2;         // the bank that received the payment is analysing it (the banks, for a funds recovery)
   CONTEST_STATUS_REFUND_REQUESTED = 3; // it agreed; the refund is asked
   CONTEST_STATUS_REFUNDED = 4;         // money came back, all or part (refunded_cents)
   CONTEST_STATUS_REJECTED = 5;         // the bank disagreed, or had nothing to give back (rejection)

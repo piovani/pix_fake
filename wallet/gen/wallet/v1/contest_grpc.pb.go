@@ -32,6 +32,10 @@ const (
 // A customer contests a Pix they made as a fraud, through the MED (Mecanismo Especial de Devolução): the wallet reports
 // it in the DICT, the bank that received it analyses the report, and when it agrees the wallet asks for the refund. The
 // money comes back as a return (a payment of type RETURN) and the contest says how much came back.
+//
+// With track_funds the wallet opens a funds recovery instead: the DICT follows the money through the accounts it went on
+// to and reports each transfer to the bank that received it. When they have all been analysed the wallet asks for the
+// refunds; the contest ends when they are all closed, with what came back of the payment.
 type ContestServiceClient interface {
 	// ContestPayment opens a contest of a payment the account sent through the SPI and that settled, up to 80 days ago.
 	// Repeating a call with the same request_id returns the same contest. Errors: INVALID_ARGUMENT, NOT_FOUND (no such
@@ -100,6 +104,10 @@ func (c *contestServiceClient) CancelContest(ctx context.Context, in *CancelCont
 // A customer contests a Pix they made as a fraud, through the MED (Mecanismo Especial de Devolução): the wallet reports
 // it in the DICT, the bank that received it analyses the report, and when it agrees the wallet asks for the refund. The
 // money comes back as a return (a payment of type RETURN) and the contest says how much came back.
+//
+// With track_funds the wallet opens a funds recovery instead: the DICT follows the money through the accounts it went on
+// to and reports each transfer to the bank that received it. When they have all been analysed the wallet asks for the
+// refunds; the contest ends when they are all closed, with what came back of the payment.
 type ContestServiceServer interface {
 	// ContestPayment opens a contest of a payment the account sent through the SPI and that settled, up to 80 days ago.
 	// Repeating a call with the same request_id returns the same contest. Errors: INVALID_ARGUMENT, NOT_FOUND (no such
