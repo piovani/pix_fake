@@ -50,7 +50,7 @@
   .acct .bal { font-size: 20px; font-weight: 600; } .acct .sub { color: var(--muted); font-size: 12px; }
   .st { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: var(--code); white-space: nowrap; }
   .st.SETTLED, .st.ACCEPTED, .st.ACPT { color: var(--ok); } .st.REJECTED, .st.RJCT { color: var(--bad); }
-  .st.PENDING { color: var(--warn); } .st.RETURN { color: var(--info); }
+  .st.PENDING, .st.ATIVA { color: var(--warn); } .st.CONCLUIDA { color: var(--ok); } .st.RETURN { color: var(--info); }
   aside .card { position: sticky; top: 100px; max-height: calc(100vh - 120px); overflow: auto; }
   .event { border-left: 3px solid var(--line); padding: 6px 10px; margin: 0 0 10px; }
   .event.ok { border-color: var(--ok); } .event.bad { border-color: var(--bad); } .event.wait { border-color: var(--warn); }
@@ -109,6 +109,52 @@
     <div class="row"><button class="btn" onclick="pay(this)">Pay</button><span class="hint" id="pay-expect"></span></div>
     <div class="err" id="pay-err"></div>
   </div>
+</section>
+
+<section class="tab" data-tab="qr" data-title="QR codes">
+  <div class="card">
+    <h2>A wallet customer makes a static QR code</h2>
+    <p class="hint">CreateStaticQRCode. The key must be of the account; payments of the code carry its txid.</p>
+    <div class="grid">
+      <label>Receiver<select id="sq-account" onchange="loadQRKeys()"></select></label>
+      <label>Key<input id="sq-key" list="qr-keys" placeholder="52998224725"></label>
+      <label>Amount (R$, empty = payer chooses)<input id="sq-amount" value="15.00"></label>
+      <label>txid (optional)<input id="sq-txid" placeholder="up to 25 letters and digits"></label>
+      <label>Info (optional)<input id="sq-info" value="simulated"></label>
+    </div>
+    <div class="row"><button class="btn" onclick="staticQR(this)">Make the code</button></div>
+    <div class="err" id="sq-err"></div>
+    <div id="sq-out"></div>
+  </div>
+  <div class="card">
+    <h2>A wallet customer creates a charge (dynamic QR code)</h2>
+    <p class="hint">PUT /api/v2/cob/{txid}, or POST /api/v2/cob without a txid, on the wallet's API Pix with the account in X-Account-Id. The code points at the charge's location; it reads CONCLUIDA once paid.</p>
+    <div class="grid">
+      <label>Receiver<select id="cob-account" onchange="loadQRKeys()"></select></label>
+      <label>Key<input id="cob-key" list="qr-keys" placeholder="52998224725"></label>
+      <label>Amount (R$)<input id="cob-amount" value="12.00"></label>
+      <label>Expires in (s)<input id="cob-exp" value="3600"></label>
+      <label>txid (optional, 26 to 35)<input id="cob-txid" placeholder="the wallet makes one"></label>
+      <label>Ask the payer (optional)<input id="cob-req" placeholder="Order 42"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="cob-edit"> payer may change the amount</label>
+    </div>
+    <div class="row"><button class="btn" onclick="createCob(this)">Create the charge</button></div>
+    <div class="err" id="cob-err"></div>
+    <div id="cob-out"></div>
+  </div>
+  <div class="card">
+    <h2>A wallet customer pays a "Pix Copia e Cola"</h2>
+    <p class="hint">ResolveQRCode (a dynamic code's location is fetched and its signature checked) then CreatePayment. Leave the amount empty to pay the code's.</p>
+    <div class="grid">
+      <label>Payer<select id="pq-account"></select></label>
+      <label>Amount (R$, optional)<input id="pq-amount" placeholder="the code's"></label>
+      <label>Message<input id="pq-message" placeholder="the answer to what the receiver asks"></label>
+    </div>
+    <label style="display:flex;flex-direction:column;margin-top:10px">BR Code<textarea id="pq-payload" rows="4" class="mono" placeholder="00020101021226..."></textarea></label>
+    <div class="row"><button class="btn" onclick="payQR(this)">Pay</button></div>
+    <div class="err" id="pq-err"></div>
+  </div>
+  <datalist id="qr-keys"></datalist>
 </section>
 
 <section class="tab" data-tab="receive" data-title="Pay from the SPI">
@@ -414,6 +460,79 @@ async function pay(btn) {
   });
 }
 
+const PAYLOADS = [];
+function payloadBox(payload) {
+  PAYLOADS.push(payload);
+  return `<pre class="xml mono">${esc(payload)}</pre><div class="row"><button class="btn small ghost" onclick="usePayload(${PAYLOADS.length - 1})">Pay it from another account</button></div>`;
+}
+function usePayload(i) {
+  $("pq-payload").value = PAYLOADS[i]; $("pq-payload").scrollIntoView({ behavior: "smooth" });
+  const other = [...$("pq-account").options].findIndex((o) => o.value !== $("sq-account").value && o.value !== $("cob-account").value);
+  if (other >= 0) $("pq-account").selectedIndex = other;
+}
+async function loadQRKeys() {
+  const ids = new Set([$("sq-account").value, $("cob-account").value]);
+  const keys = [];
+  for (const id of ids) { try { keys.push(...(await api("GET", `/api/wallet/accounts/${id}/keys`)).data); } catch { } }
+  $("qr-keys").innerHTML = keys.map((k) => `<option value="${esc(k.key)}">`).join("");
+}
+async function staticQR(btn) {
+  $("sq-err").textContent = ""; $("sq-out").innerHTML = "";
+  await busy(btn, async () => {
+    const acct = $("sq-account"), amount = $("sq-amount").value.trim();
+    try {
+      const { data, trace } = await api("POST", `/api/wallet/accounts/${acct.value}/qr`, { key: $("sq-key").value.trim(), amount_cents: amount ? cents(amount) : 0, tx_id: $("sq-txid").value.trim(), info: $("sq-info").value });
+      $("sq-out").innerHTML = payloadBox(data.payload);
+      event("ok", `${acct.selectedOptions[0].text} made a static QR code`, `<div class="mono">${esc(data.payload)}</div>`, trace);
+    } catch (e) {
+      $("sq-err").textContent = e.message;
+      event("bad", "Static QR code refused", `<div class="err">${esc(e.message)}</div>`, e.trace);
+    }
+  });
+}
+function cobView(acct, c) {
+  return `<div class="row"><span>txid <span class="mono">${esc(c.txid)}</span> · <span class="st ${esc(c.status)}">${esc(c.status)}</span> · ${esc(c.valor?.original)} · location <span class="mono">${esc(c.location || c.loc?.location)}</span></span>
+    <button class="btn small ghost" onclick="readCob('${esc(acct)}', '${esc(c.txid)}', this)">Read it again</button></div>${payloadBox(c.pixCopiaECola || "")}`;
+}
+async function createCob(btn) {
+  $("cob-err").textContent = ""; $("cob-out").innerHTML = "";
+  await busy(btn, async () => {
+    const acct = $("cob-account");
+    try {
+      const { data, trace } = await api("POST", `/api/wallet/accounts/${acct.value}/cob`, {
+        key: $("cob-key").value.trim(), amount_cents: cents($("cob-amount").value), editable: $("cob-edit").checked,
+        expiration: parseInt($("cob-exp").value, 10) || 0, tx_id: $("cob-txid").value.trim(), payer_request: $("cob-req").value.trim() });
+      $("cob-out").innerHTML = cobView(acct.value, data);
+      event("ok", `${acct.selectedOptions[0].text} created a charge`, `<div class="mono">${esc(data.txid)}</div>`, trace);
+    } catch (e) {
+      $("cob-err").textContent = e.message;
+      event("bad", "Charge refused by the API Pix", `<div class="err">${esc(e.message)}</div>`, e.trace);
+    }
+  });
+}
+async function readCob(acct, txid, btn) {
+  $("cob-err").textContent = "";
+  await busy(btn, async () => {
+    try { $("cob-out").innerHTML = cobView(acct, (await api("GET", `/api/wallet/accounts/${acct}/cob/${encodeURIComponent(txid)}`)).data); }
+    catch (e) { $("cob-err").textContent = e.message; }
+  });
+}
+async function payQR(btn) {
+  $("pq-err").textContent = "";
+  await busy(btn, async () => {
+    const acct = $("pq-account"), amount = $("pq-amount").value.trim();
+    try {
+      const { data, trace } = await api("POST", "/api/wallet/pay-qr", { account_id: acct.value, payload: $("pq-payload").value, amount_cents: amount ? cents(amount) : 0, message: $("pq-message").value });
+      const p = data.payment, q = data.qr || {};
+      const el = event("wait", `${acct.selectedOptions[0].text} pays a QR code of ${q.payee?.name || "?"}${q.book_transfer ? " (book transfer)" : ""}${q.tx_id ? " · txid " + q.tx_id : ""}`, "", trace, p.end_to_end_id);
+      track(el, p.end_to_end_id, trace, [p.id]);
+    } catch (e) {
+      $("pq-err").textContent = e.message;
+      event("bad", "QR code payment refused", `<div class="err">${esc(e.message)}</div>`, e.trace);
+    }
+  });
+}
+
 async function receive(btn) {
   $("recv-err").textContent = "";
   const acct = CFG.accounts.find((a) => a.ID === $("recv-account").value);
@@ -587,6 +706,7 @@ function tabs() {
     try { localStorage.setItem("tab", t); } catch { }
     if (t === "returns") loadReturnables();
     if (t === "keys") { loadWalletKeys(); loadDictKeys(); }
+    if (t === "qr") loadQRKeys();
     if (t === "ops") loadSpiAccounts();
     if (t === "faults") loadFaults();
     if (t === "messages") loadMessages();
@@ -601,7 +721,7 @@ function tabs() {
   try { CFG = (await api("GET", "/api/config")).data; } catch { }
   $("grafana-link").href = CFG.grafana + "/d/pix-overview/pix-overview";
   const opts = CFG.accounts.map((a) => `<option value="${a.ID}" data-number="${a.Number}">${esc(a.Name)}</option>`).join("");
-  for (const id of ["ov-account", "pay-account", "recv-account", "ret-account", "wk-account"]) $(id).innerHTML = opts;
+  for (const id of ["ov-account", "pay-account", "recv-account", "ret-account", "wk-account", "sq-account", "cob-account", "pq-account"]) $(id).innerHTML = opts;
   presets(); opsTable(); tabs(); refresh();
   try { await loadSpiAccounts(); } catch { }
   setInterval(refresh, 5000);

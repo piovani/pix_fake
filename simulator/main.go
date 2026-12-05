@@ -1,5 +1,5 @@
 // Command simulator is a web page that drives every situation of the Pix environment (payments from the wallet or from a
-// simulated bank, returns, keys in the wallet and in the DICT, account status, faults) and links each action to its
+// simulated bank, returns, QR codes, keys in the wallet and in the DICT, account status, faults) and links each action to its
 // traces and logs in Grafana. It talks to the wallet over gRPC and to the mocks over their HTTP APIs, like any client.
 package main
 
@@ -27,13 +27,14 @@ import (
 var web embed.FS
 
 type config struct {
-	Addr, Wallet, DICT, SPI, Grafana, WalletDir, OTLP string
+	Addr, Wallet, PixAPI, DICT, SPI, Grafana, WalletDir, OTLP string
 }
 
 func load() config {
 	return config{
 		Addr:      env("SIM_ADDR", ":8090"),
 		Wallet:    env("SIM_WALLET_ADDR", "localhost:9090"),
+		PixAPI:    env("SIM_WALLET_PIX_URL", "http://localhost:9091"),
 		DICT:      env("SIM_DICT_URL", "http://localhost:8080"),
 		SPI:       env("SIM_SPI_URL", "http://localhost:8081"),
 		Grafana:   env("SIM_GRAFANA_URL", "http://localhost:3000"),

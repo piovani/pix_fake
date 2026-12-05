@@ -71,10 +71,13 @@ links to its trace and logs in Grafana:
 - a wallet customer pays a key, with presets for every answer of the SPI's test accounts (settled, `AC07`, `AC06`,
   timeout, `FRAD`...) and book transfers;
 - a simulated bank pays a wallet account (`BE01`, `AC14`, blocked, above the limit);
+- QR codes: a static one (`CreateStaticQRCode`), a charge through the wallet's API Pix (`/api/v2/cob`), and paying any
+  "Pix Copia e Cola" (`ResolveQRCode`, then `CreatePayment`);
 - returns both ways, keys, account status and limits, refused reports, faults (`429`, `503`, slow answers), and the ISO
   20022 messages the SPI exchanged.
 
-It is its own module (`simulator/`) and uses the wallet only through gRPC and the mocks only through HTTP.
+It is its own module (`simulator/`) and uses the wallet only through gRPC and its API Pix (`SIM_WALLET_PIX_URL`, default
+`http://localhost:9091`), and the mocks only through HTTP.
 
 ## Monitoring
 
