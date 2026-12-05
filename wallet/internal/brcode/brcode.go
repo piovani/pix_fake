@@ -209,8 +209,10 @@ func Parse(payload string) (Code, error) {
 		return Code{}, fmt.Errorf("%w: no Pix template (%s)", ErrInvalid, GUI)
 	case !seen["52"] || !seen["53"] || !seen["58"] || c.Name == "" || c.City == "":
 		return Code{}, fmt.Errorf("%w: MCC, currency, country, name and city are required", ErrInvalid)
-	case !c.Dynamic() && c.TxID != "" && len(c.TxID) > MaxStaticTxID:
-		return Code{}, fmt.Errorf("%w: txid of a static code has up to %d characters", ErrInvalid, MaxStaticTxID)
+	}
+	// what Encode would refuse is not a code Parse may accept
+	if err := c.check(); err != nil {
+		return Code{}, err
 	}
 	return c, nil
 }
