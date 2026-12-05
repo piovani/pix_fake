@@ -16,7 +16,7 @@ import (
 func payment(e2e string) pix.Payment {
 	at := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	return pix.Payment{
-		ID: e2e, Kind: pix.KindPayment, EndToEndID: e2e, Status: pix.StatusPending, AmountCents: 12345, Purpose: "IPAY", Initiation: "DICT", Priority: "PAGPRI",
+		ID: e2e, Kind: pix.KindPayment, EndToEndID: e2e, Status: pix.StatusPending, AmountCents: 12345, Purpose: "IPAY", Initiation: "QRES", TxID: "pedido42", Priority: "PAGPRI",
 		Info:      "lunch",
 		PayerISPB: "99000001", PayerName: "Ana Souza", PayerTaxID: "52998224725", PayerBranch: "0001", PayerAccount: "00123456", PayerAccountType: "CACC",
 		PayeeISPB: "99000002", PayeeTaxID: "39053344705", PayeeBranch: "0001", PayeeAccount: "00456789", PayeeAccountType: "CACC", PayeeKey: "39053344705",

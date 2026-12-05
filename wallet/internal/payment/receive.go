@@ -23,7 +23,8 @@ func (s *Service) OnPaymentOrder(ctx context.Context, o pix.PaymentOrder) error 
 
 	stored, created, err := s.store.Insert(ctx, Payment{
 		AccountID: acct.ID, Direction: Inbound, Type: TypePix, Status: Pending, AmountCents: o.AmountCents,
-		EndToEndID: o.EndToEndID, Counterparty: payerOf(o), Message: o.Message, CreatedAt: s.now(),
+		EndToEndID: o.EndToEndID, Counterparty: payerOf(o), Message: o.Message, Initiation: o.Initiation, TxID: o.TxID,
+		CreatedAt: s.now(),
 	})
 	if err != nil {
 		return err

@@ -266,6 +266,27 @@ what each report blocks) are in the [DICT README](../mock/dict/README.md#med).
 To play the other bank, call the DICT with `X-Participant-ISPB: 99000002`, and have it return in the SPI with
 `POST /mock/inbound/returns` and `"reason": "FR01"`.
 
+## 7. QR codes (BR Code)
+
+A static QR code is text ([Manual de Padrões para Iniciação do Pix 2.10.0](../mock/spi/docs/Manual-de-Padroes-para-Iniciacao-do-Pix-2.10.0.pdf),
+section 2.6): EMV fields `ID` + two-digit length + value, the Pix key inside template `26` (GUI `br.gov.bcb.pix`),
+optional amount (`54`) and `txid` (`62`/`05`, up to 25 letters and digits, `***` for none), ending in a CRC16
+(`6304` + four hex digits). The same text is the "Pix Copia e Cola".
+
+- **Paying one.** Read the key, look it up in the DICT as in [section 1](#1-pay-a-key-of-another-bank), and send the
+  `pacs.008` with `formaDeIniciacao` `QRES`, the key in `CdtrAcct/Prxy`, the code's amount if it has one, and the `txid`
+  in `PmtId/TxId` unchanged (none when the code says `***`). A dynamic code (`QRDN`) needs a `TxId` of 26 to 35
+  characters; `MANU` and `DICT` must not have one. Otherwise `CH16`.
+- **Showing one.** Write the code with one of your customer's keys; the payment comes back with the `TxId`, which is how
+  your customer knows which sale it paid. To try it, have a simulated bank pay it:
+
+```sh
+curl -s -X POST localhost:8081/mock/inbound/payments -d '{"from":"99000002","to":"99000001","to_account":"00123456",
+  "amount":"3.10","key":"ana.souza@example.com","initiation":"QRES","tx_id":"venda42"}'
+```
+
+A code paid between two customers of yours is a book transfer, reported with `QRES`.
+
 ## Reading what the SPI sends
 
 Everything comes from one stream:
@@ -372,13 +393,14 @@ make reset                                                      # both mocks bac
 - A fault narrows by `method` and `path_prefix`; `count` limits how many requests it hits. `/mock` and `/healthz` are
   never affected.
 - `inbound/payments` also takes `payer_account`, and `to_tax_id`, `to_branch`, `to_type` for an account outside the
-  seed; `422` if the SPI refuses the order. `inbound/returns` takes `reason` `MD06` (default), `FR01` or `BE08`.
+  seed, and `initiation` (`QRES`, `QRDN`) with `tx_id` for a QR code; `422` if the SPI refuses the order. `inbound/returns` takes `reason` `MD06` (default), `FR01` or `BE08`.
 
 ## Differences from the real thing
 
 - No mTLS, certificates or signatures; `Sgntr` is left empty.
-- One port for the primary and secondary channels. Scheduled payments, Pix Saque/Troco, Pix Automático, QR code and NFC
-  initiation get `CH16`.
+- One port for the primary and secondary channels. Scheduled payments, Pix Saque/Troco, Pix Automático, payment
+  initiation (`INIC`) and NFC get `CH16`. No dynamic QR code locations yet: the SPI mock takes `QRDN` orders, but no
+  simulated bank serves a charge.
 - The SPI settles for every participant on its own (no Conta PI balance, so no `AM04`), processes an order inside the
   request that sent it, and has no rate limit of its own.
 - The DICT has no claims. Its MED knows only the payments the SPI mock settled (or that `POST /mock/transactions` adds),

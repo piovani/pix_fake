@@ -49,9 +49,11 @@ func (p *Postgres) SaveResolution(ctx context.Context, r Resolution) (Resolution
 		return Resolution{}, err
 	}
 	err = p.pool.QueryRow(ctx, `
-		INSERT INTO resolutions (account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING id`, r.AccountID, r.Key, r.EndToEndID, payee, r.ExpiresAt, r.BookTransfer, nullable(r.PayeeAccountID)).Scan(&r.ID)
+		INSERT INTO resolutions (account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id,
+			initiation, tx_id, amount_cents)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING id`, r.AccountID, r.Key, r.EndToEndID, payee, r.ExpiresAt, r.BookTransfer, nullable(r.PayeeAccountID),
+		r.Initiation, r.TxID, r.AmountCents).Scan(&r.ID)
 	return r, err
 }
 
@@ -60,9 +62,10 @@ func (p *Postgres) Resolution(ctx context.Context, id string) (Resolution, bool,
 	var payee []byte
 	var payeeAccount *string
 	err := p.pool.QueryRow(ctx, `
-		SELECT id, account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id
+		SELECT id, account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id, initiation, tx_id, amount_cents
 		FROM resolutions WHERE id = $1`, id).
-		Scan(&r.ID, &r.AccountID, &r.Key, &r.EndToEndID, &payee, &r.ExpiresAt, &r.BookTransfer, &payeeAccount)
+		Scan(&r.ID, &r.AccountID, &r.Key, &r.EndToEndID, &payee, &r.ExpiresAt, &r.BookTransfer, &payeeAccount,
+			&r.Initiation, &r.TxID, &r.AmountCents)
 	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") { // not found, or not a UUID
 		return Resolution{}, false, nil
 	}
@@ -76,7 +79,7 @@ func (p *Postgres) Resolution(ctx context.Context, id string) (Resolution, bool,
 
 const columns = `id, account_id, direction, type, status, amount_cents, end_to_end_id, resolution_id, reservation_id,
 	counterparty, message, reject_code, reject_reason, resource_id, submitted_at, created_at, finished_at,
-	report_status, report_sent_at, report_reason, original_payment_id, request_id, return_reason,
+	report_status, report_sent_at, report_reason, original_payment_id, request_id, return_reason, initiation, tx_id,
 	(SELECT COALESCE(SUM(r.amount_cents), 0)::bigint FROM payments r
 	 WHERE r.original_payment_id = payments.id AND r.status <> 'REJECTED')`
 
@@ -88,7 +91,7 @@ func scan(row pgx.Row) (Payment, error) {
 	var submitted, finished, reportSent *time.Time
 	err := row.Scan(&p.ID, &p.AccountID, &direction, &typ, &status, &p.AmountCents, &p.EndToEndID, &resolution, &reservation,
 		&counterparty, &p.Message, &p.RejectCode, &p.RejectReason, &resource, &submitted, &p.CreatedAt, &finished,
-		&p.ReportStatus, &reportSent, &p.ReportReason, &original, &request, &p.ReturnReason, &p.ReturnedCents)
+		&p.ReportStatus, &reportSent, &p.ReportReason, &original, &request, &p.ReturnReason, &p.Initiation, &p.TxID, &p.ReturnedCents)
 	if err != nil {
 		return Payment{}, err
 	}
@@ -129,13 +132,13 @@ func (p *Postgres) Insert(ctx context.Context, in Payment) (Payment, bool, error
 	}
 	stored, err := scan(p.pool.QueryRow(ctx, `
 		INSERT INTO payments (account_id, direction, type, status, amount_cents, end_to_end_id, resolution_id, reservation_id,
-			counterparty, message, created_at, finished_at, original_payment_id, return_reason)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			counterparty, message, created_at, finished_at, original_payment_id, return_reason, initiation, tx_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		ON CONFLICT DO NOTHING
 		RETURNING `+columns,
 		in.AccountID, string(in.Direction), string(in.Type), string(in.Status), in.AmountCents, in.EndToEndID,
 		nullable(in.ResolutionID), nullable(in.ReservationID), cp, in.Message, in.CreatedAt, nullTime(in.FinishedAt),
-		nullable(in.OriginalPaymentID), in.ReturnReason))
+		nullable(in.OriginalPaymentID), in.ReturnReason, in.Initiation, in.TxID))
 	if errors.Is(err, pgx.ErrNoRows) { // the resolution already made a payment, or the EndToEndId already has one in this direction
 		existing, found, err := p.existingOf(ctx, in)
 		if err == nil && !found {

@@ -24,6 +24,8 @@ type fakePayments struct {
 	statementFor payment.StatementInput
 	statement    payment.Statement
 	resolution   payment.Resolution
+	qrResolution payment.QRResolution
+	qrInput      payment.StaticQRInput
 	payment      payment.Payment
 	page         payment.Page
 	err          error
@@ -32,6 +34,16 @@ type fakePayments struct {
 func (f *fakePayments) ResolveKey(_ context.Context, accountID, key string) (payment.Resolution, error) {
 	f.resolved = [2]string{accountID, key}
 	return f.resolution, f.err
+}
+
+func (f *fakePayments) ResolveQRCode(_ context.Context, accountID, payload string) (payment.QRResolution, error) {
+	f.resolved = [2]string{accountID, payload}
+	return f.qrResolution, f.err
+}
+
+func (f *fakePayments) StaticQRCode(_ context.Context, in payment.StaticQRInput) (string, error) {
+	f.qrInput = in
+	return "000201...6304ABCD", f.err
 }
 
 func (f *fakePayments) Pay(_ context.Context, in payment.PayInput) (payment.Payment, error) {
@@ -115,6 +127,38 @@ func TestResolveKeyBookTransfer(t *testing.T) {
 	}
 }
 
+func TestQRCodes(t *testing.T) {
+	f := &fakePayments{
+		qrResolution: payment.QRResolution{
+			Resolution: payment.Resolution{ID: "res-3", Payee: testPayee, AmountCents: 2590, TxID: "pedido42"}, Info: "Pedido 42",
+		},
+		payment: payment.Payment{ID: "pay-3", Initiation: payment.InitiationStatic, TxID: "pedido42"},
+	}
+	client := walletv1.NewPaymentServiceClient(dialAll(t, fakeLedger{}, nil, f))
+
+	r, err := client.ResolveQRCode(ctx5(t), &walletv1.ResolveQRCodeRequest{AccountId: "acc", Payload: "000201"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.resolved != [2]string{"acc", "000201"} || r.GetResolutionId() != "res-3" || r.GetAmountCents() != 2590 ||
+		r.GetTxId() != "pedido42" || r.GetInfo() != "Pedido 42" || r.GetPayee().GetName() != "Carla Dias" || r.GetBookTransfer() {
+		t.Fatalf("resolved %v: %v", f.resolved, r)
+	}
+
+	q, err := client.CreateStaticQRCode(ctx5(t), &walletv1.CreateStaticQRCodeRequest{
+		AccountId: "acc", Key: "k", AmountCents: 100, TxId: "t1", Info: "i",
+	})
+	want := payment.StaticQRInput{AccountID: "acc", Key: "k", AmountCents: 100, TxID: "t1", Info: "i"}
+	if err != nil || q.GetPayload() != "000201...6304ABCD" || f.qrInput != want {
+		t.Fatalf("created %+v: %v, %v", f.qrInput, q, err)
+	}
+
+	p, err := client.GetPayment(ctx5(t), &walletv1.GetPaymentRequest{PaymentId: "pay-3"})
+	if err != nil || p.GetPayment().GetInitiation() != "QRES" || p.GetPayment().GetTxId() != "pedido42" {
+		t.Fatalf("payment = %v, %v", p, err)
+	}
+}
+
 func TestGetPaymentRejected(t *testing.T) {
 	finished := time.Date(2026, 11, 21, 12, 0, 5, 0, time.UTC)
 	f := &fakePayments{payment: payment.Payment{
@@ -160,6 +204,8 @@ func TestPaymentErrors(t *testing.T) {
 		want codes.Code
 	}{
 		{payment.ErrInvalid, codes.InvalidArgument},
+		{payment.ErrQRCodeInvalid, codes.InvalidArgument},
+		{payment.ErrQRCodeUnsupported, codes.Unimplemented},
 		{ledger.ErrAccountNotFound, codes.NotFound},
 		{payment.ErrKeyNotFound, codes.NotFound},
 		{payment.ErrResolutionNotFound, codes.NotFound},
@@ -182,7 +228,9 @@ func TestPaymentErrors(t *testing.T) {
 		_, e4 := client.ListPayments(ctx5(t), &walletv1.ListPaymentsRequest{})
 		_, e5 := client.ReturnPayment(ctx5(t), &walletv1.ReturnPaymentRequest{})
 		_, e6 := walletv1.NewAccountServiceClient(dialAll(t, fakeLedger{}, nil, &fakePayments{err: tt.err})).GetStatement(ctx5(t), &walletv1.GetStatementRequest{})
-		for _, err := range []error{e1, e2, e3, e4, e5, e6} {
+		_, e7 := client.ResolveQRCode(ctx5(t), &walletv1.ResolveQRCodeRequest{})
+		_, e8 := client.CreateStaticQRCode(ctx5(t), &walletv1.CreateStaticQRCodeRequest{})
+		for _, err := range []error{e1, e2, e3, e4, e5, e6, e7, e8} {
 			if status.Code(err) != tt.want || strings.Contains(err.Error(), "10.0.0.5") {
 				t.Errorf("%v: want %v, got %v", tt.err, tt.want, err)
 			}

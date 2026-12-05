@@ -140,6 +140,7 @@ func (p *Processor) newPayment(tx iso.CreditTransfer) Payment {
 		AmountCents:      cents,
 		Purpose:          tx.Purpose.Cd,
 		Initiation:       tx.Mandate.Tp.LclInstrm.Prtry,
+		TxID:             tx.PmtID.TxID,
 		Priority:         "PAGPRI",
 		PayerISPB:        tx.DebtorAgent.ISPB(),
 		PayerName:        tx.Debtor.Name,

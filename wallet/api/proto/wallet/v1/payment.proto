@@ -12,9 +12,19 @@ service PaymentService {
   // Errors: NOT_FOUND, UNAVAILABLE.
   rpc ResolveKey(ResolveKeyRequest) returns (ResolveKeyResponse);
 
+  // ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does.
+  // Only static QR codes for now. Errors: INVALID_ARGUMENT (not a valid BR Code), UNIMPLEMENTED (dynamic or composite
+  // QR codes, Pix Saque), NOT_FOUND, UNAVAILABLE.
+  rpc ResolveQRCode(ResolveQRCodeRequest) returns (ResolveQRCodeResponse);
+
+  // CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
+  // Errors: INVALID_ARGUMENT (the key is not of the account, or the fields do not fit in the code).
+  rpc CreateStaticQRCode(CreateStaticQRCodeRequest) returns (CreateStaticQRCodeResponse);
+
   // CreatePayment returns PENDING for a payment through the SPI and SETTLED for a book transfer. One resolution makes at
   // most one payment. Errors: FAILED_PRECONDITION (insufficient funds), NOT_FOUND (unknown or expired resolution),
-  // ALREADY_EXISTS (the resolution was used with another amount).
+  // ALREADY_EXISTS (the resolution was used with another amount), INVALID_ARGUMENT (an amount other than the one a QR
+  // code sets).
   rpc CreatePayment(CreatePaymentRequest) returns (CreatePaymentResponse);
 
   rpc GetPayment(GetPaymentRequest) returns (GetPaymentResponse);
@@ -50,6 +60,41 @@ message ResolveKeyResponse {
   Payee payee = 2;
   // The payee is a customer of the wallet: the payment will not go through the SPI.
   bool book_transfer = 3;
+}
+
+message ResolveQRCodeRequest {
+  string account_id = 1;
+  string payload = 2;
+}
+
+message ResolveQRCodeResponse {
+  // Use it in CreatePayment, as with ResolveKey.
+  string resolution_id = 1;
+  Payee payee = 2;
+  bool book_transfer = 3;
+  // The amount the code sets: the payment must have it. 0 lets the payer choose.
+  int64 amount_cents = 4;
+  // The receiver's reconciliation id; the payment carries it.
+  string tx_id = 5;
+  // Free text of the receiver, to show the payer.
+  string info = 6;
+}
+
+message CreateStaticQRCodeRequest {
+  string account_id = 1;
+  // A key of the account.
+  string key = 2;
+  // 0 lets the payer choose.
+  int64 amount_cents = 3;
+  // Up to 25 letters and digits; empty for none.
+  string tx_id = 4;
+  // Free text shown to the payer. It shares 99 characters with the key.
+  string info = 5;
+}
+
+message CreateStaticQRCodeResponse {
+  // The BR Code: the text to draw as a QR code, or to share as "Pix Copia e Cola".
+  string payload = 1;
 }
 
 message CreatePaymentRequest {
@@ -116,6 +161,10 @@ message Payment {
   google.protobuf.Timestamp created_at = 14;
   // Unset while pending.
   google.protobuf.Timestamp finished_at = 15;
+  // How the payment was started: MANU, DICT, QRES (static QR code) or QRDN (dynamic). Empty for a return.
+  string initiation = 16;
+  // The receiver's reconciliation id of a payment of a QR code.
+  string tx_id = 17;
 }
 
 enum PaymentDirection {
