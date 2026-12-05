@@ -91,6 +91,11 @@ type Store interface {
 	LocationByToken(ctx context.Context, token string) (Location, bool, error)
 	// CreateCharge stores c bound to c.Location.ID; false when the account has the txid already or the location is taken.
 	CreateCharge(ctx context.Context, c Charge) (bool, error)
+	// CreateChargeWithLocation stores c.Location and c bound to it at once; false, with nothing stored, when the account
+	// has the txid already.
+	CreateChargeWithLocation(ctx context.Context, c Charge) (Location, bool, error)
+	// TxIDTaken tells whether an account of the same holder (tax ID) as accountID, itself included, has a charge with txID.
+	TxIDTaken(ctx context.Context, accountID, txID string) (bool, error)
 	Charge(ctx context.Context, accountID, txID string) (Charge, bool, error)
 	// UpdateCharge stores c if its revision is still c.Revision-1.
 	UpdateCharge(ctx context.Context, c Charge) (bool, error)
@@ -198,25 +203,27 @@ func (s *Service) Create(ctx context.Context, accountID, txID string, in Input) 
 	if err := CheckHost(s.host); err != nil {
 		return Charge{}, err
 	}
-	if _, found, err := s.store.Charge(ctx, accountID, txID); err != nil {
+	// The manual makes the txid unique per receiver's CPF/CNPJ, not per account.
+	if taken, err := s.store.TxIDTaken(ctx, accountID, txID); err != nil {
 		return Charge{}, err
-	} else if found {
-		return Charge{}, fmt.Errorf("%w: txid already used by a charge of the account", ErrInvalid)
+	} else if taken {
+		return Charge{}, fmt.Errorf("%w: txid already used by a charge of the holder", ErrInvalid)
 	}
 
+	var created bool
 	var err error
 	if in.LocationID == 0 {
-		c.Location, err = s.store.CreateLocation(ctx, Location{Token: newToken(), AccountID: accountID, CreatedAt: c.CreatedAt})
+		c.Location = Location{Token: newToken(), AccountID: accountID, CreatedAt: c.CreatedAt}
+		c.Location, created, err = s.store.CreateChargeWithLocation(ctx, c)
 	} else {
 		c.Location, err = s.GetLocation(ctx, accountID, in.LocationID)
 		if err == nil && c.Location.TxID != "" {
 			err = fmt.Errorf("%w: location %d is bound to another charge", ErrInvalid, in.LocationID)
 		}
+		if err == nil {
+			created, err = s.store.CreateCharge(ctx, c)
+		}
 	}
-	if err != nil {
-		return Charge{}, err
-	}
-	created, err := s.store.CreateCharge(ctx, c)
 	if err != nil {
 		return Charge{}, err
 	}

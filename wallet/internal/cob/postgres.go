@@ -33,7 +33,11 @@ func scanLocation(row pgx.Row) (Location, bool, error) {
 }
 
 func (p *Postgres) CreateLocation(ctx context.Context, l Location) (Location, error) {
-	err := p.pool.QueryRow(ctx, `INSERT INTO charge_locations (token, account_id, created_at) VALUES ($1, $2, $3) RETURNING id`,
+	return insertLocation(ctx, p.pool, l)
+}
+
+func insertLocation(ctx context.Context, db querier, l Location) (Location, error) {
+	err := db.QueryRow(ctx, `INSERT INTO charge_locations (token, account_id, created_at) VALUES ($1, $2, $3) RETURNING id`,
 		l.Token, l.AccountID, l.CreatedAt).Scan(&l.ID)
 	return l, err
 }
@@ -49,11 +53,50 @@ func (p *Postgres) LocationByToken(ctx context.Context, token string) (Location,
 }
 
 func (p *Postgres) CreateCharge(ctx context.Context, c Charge) (bool, error) {
+	return insertCharge(ctx, p.pool, c)
+}
+
+func (p *Postgres) CreateChargeWithLocation(ctx context.Context, c Charge) (Location, bool, error) {
+	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return Location{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if c.Location, err = insertLocation(ctx, tx, c.Location); err != nil {
+		return Location{}, false, err
+	}
+	created, err := insertCharge(ctx, tx, c)
+	if err != nil || !created {
+		return Location{}, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Location{}, false, err
+	}
+	return c.Location, true, nil
+}
+
+func (p *Postgres) TxIDTaken(ctx context.Context, accountID, txID string) (bool, error) {
+	var taken bool
+	err := p.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM charges c
+			JOIN accounts holder ON holder.tax_id = (SELECT tax_id FROM accounts WHERE id = $1)
+			WHERE c.account_id = holder.id AND c.tx_id = $2)`, accountID, txID).Scan(&taken)
+	return taken, err
+}
+
+// querier is the pool or a transaction.
+type querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func insertCharge(ctx context.Context, db querier, c Charge) (bool, error) {
 	info, debtor, err := marshalExtra(c)
 	if err != nil {
 		return false, err
 	}
-	_, err = p.pool.Exec(ctx, `
+	_, err = db.Exec(ctx, `
 		INSERT INTO charges (account_id, tx_id, location_id, revision, status, key, amount_cents, editable, expiration,
 			payer_request, info, debtor, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,

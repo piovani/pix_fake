@@ -25,6 +25,7 @@ const (
 	anaID   = "0b8f6f5e-9a8e-4c55-8d4a-0d6f2b7f1a11"
 	brunoID = "1c9f7f6e-ab9f-4d66-9e5b-1e7f3c8f2b22"
 	closed  = "2daf8f7f-bcaf-4e77-af6c-2f8f4d9f3c33"
+	ana2ID  = "4fcfafaf-debf-4f99-8faf-4fafaf6f5e55" // a second account of Ana's
 	anaKey  = "ana@example.com"
 	txID    = "pedido42abcdefghijklmnopqrst"
 )
@@ -78,6 +79,10 @@ func newFixture(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 	}
+	if _, err := accounts.Open(ctx, ledger.Account{ID: ana2ID, Branch: "0001", Number: "00123459",
+		HolderName: "Ana Souza de Albuquerque Cavalcanti", TaxID: "12345678900"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := accounts.SetStatus(ctx, closed, ledger.Closed); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +93,8 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{
 		payments: &fakePayments{}, accounts: accounts, pool: pool, signer: signer,
 		clock: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
-		keys:  fakeKeys{anaKey: anaID, "bruno@example.com": brunoID, "closed@example.com": closed},
+		keys: fakeKeys{anaKey: anaID, "bruno@example.com": brunoID, "closed@example.com": closed,
+			"ana2@example.com": ana2ID},
 	}
 	f.svc = New(accounts, f.keys, f.payments, NewPostgres(pool), signer, "pix.wallet.example", "RECIFE")
 	f.svc.now = func() time.Time { return f.clock }
@@ -320,6 +326,48 @@ func TestLocations(t *testing.T) {
 	}
 	if _, err := f.svc.NewLocation(ctx, "not-a-uuid"); err == nil {
 		t.Fatal("bad account")
+	}
+}
+
+func TestTxIDPerHolder(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := f.svc.Create(ctx, anaID, txID, input()); err != nil {
+		t.Fatal(err)
+	}
+	in := input()
+	in.Key = "ana2@example.com"
+	if _, err := f.svc.Create(ctx, ana2ID, txID, in); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("same holder, other account: %v", err)
+	}
+	in.Key = "bruno@example.com"
+	if _, err := f.svc.Create(ctx, brunoID, txID, in); err != nil {
+		t.Fatalf("other holder: %v", err)
+	}
+}
+
+func TestCreateChargeWithLocationConflict(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := f.svc.Create(ctx, anaID, txID, input()); err != nil {
+		t.Fatal(err)
+	}
+	locations := func() int {
+		var n int
+		if err := f.pool.QueryRow(ctx, `SELECT count(*) FROM charge_locations`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := locations()
+	c := Charge{AccountID: anaID, TxID: txID, Status: pix.CobActive, Key: anaKey, AmountCents: 1, Expiration: 60,
+		CreatedAt: f.clock, Location: Location{Token: newToken(), AccountID: anaID, CreatedAt: f.clock}}
+	l, created, err := NewPostgres(f.pool).CreateChargeWithLocation(ctx, c)
+	if err != nil || created || l.ID != 0 {
+		t.Fatalf("CreateChargeWithLocation = %+v, %v, %v", l, created, err)
+	}
+	if after := locations(); after != before {
+		t.Fatalf("locations %d -> %d: an orphan was kept", before, after)
 	}
 }
 
