@@ -116,8 +116,10 @@ answer is `403` `AcessoNegado`. The locations take no account.
 A charge's location is `{WALLET_PUBLIC_HOST}/qr/v2/cob/{token}`, without the protocol, as the BR Code carries it. Payers
 read it over `WALLET_QR_LOCATION_SCHEME`. The payload is a compact JWS (RFC 7515) signed with RS256. Its header has `kid`
 and `jku` (`{WALLET_QR_LOCATION_SCHEME}://{WALLET_PUBLIC_HOST}/qr/v2/jwks`) and no `x5t`, as there are no certificates; the
-verifier requires the `jku` on the location's host. The RSA key (2048 bits) is made when the API starts, so a restart
-changes the key and its `kid`.
+verifier requires the `jku` on the location's host. The RSA key comes from `WALLET_QR_SIGNING_KEY_FILE`, and its `kid` is
+the key's RFC 7638 thumbprint, so every instance that loads the same file publishes the same `kid`. Without the file the
+API makes a 2048-bit key when it starts: a restart changes the key and its `kid`, and two instances behind one host would
+each sign with a key the other's JWKS does not have.
 
 A charge is `ATIVA` until a settled payment received with its txid arrives: it then reads `CONCLUIDA`. The wallet keeps no
 status of its own; it reads the payments. Expiry is `calendario.criacao` plus `calendario.expiracao` (default 86400 s).
@@ -146,6 +148,7 @@ Simplifications against the real API:
 | `WALLET_HTTP_ADDR` | `:9091` | where the API Pix and the locations listen |
 | `WALLET_PUBLIC_HOST` | `localhost:9091` | the host payers reach the locations at; the BR Codes carry it |
 | `WALLET_QR_LOCATION_SCHEME` | `http` | how the locations are read and the `jku` is written: `http` for the local mocks, `https` in production |
+| `WALLET_QR_SIGNING_KEY_FILE` | empty | PEM file (PKCS#1 or PKCS#8) with the RSA key, at least 2048 bits, that signs the payloads; empty makes an ephemeral key, fine for a single instance |
 
 ### Paying dynamic QR codes
 

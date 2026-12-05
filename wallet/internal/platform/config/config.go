@@ -19,6 +19,9 @@ type Config struct {
 	// How the locations of dynamic QR codes are read: https in the real world. The default is http, which the local
 	// mocks serve.
 	QRLocationScheme string
+	// A PEM file (PKCS#1 or PKCS#8) with the RSA key that signs the locations' payloads. Empty makes a new key at each
+	// start, which only works with a single instance.
+	QRSigningKeyFile string
 	// Where the API Pix (/api/v2) and the locations of the wallet's charges (/qr/v2) listen, and the host payers reach
 	// them at: the BR Codes carry it.
 	HTTPAddr   string
@@ -39,6 +42,7 @@ func Load() Config {
 		MEDContactPhone:  env("WALLET_MED_CONTACT_PHONE", "+5511900000000"),
 		QRCity:           env("WALLET_QR_CITY", "SAO PAULO"),
 		QRLocationScheme: env("WALLET_QR_LOCATION_SCHEME", "http"),
+		QRSigningKeyFile: os.Getenv("WALLET_QR_SIGNING_KEY_FILE"),
 		HTTPAddr:         env("WALLET_HTTP_ADDR", ":9091"),
 		PublicHost:       env("WALLET_PUBLIC_HOST", "localhost:9091"),
 	}

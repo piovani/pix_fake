@@ -83,48 +83,51 @@ type LocationClient struct {
 // nor the jku is followed through a redirect: a 3xx counts as unavailable.
 func NewLocationClient(scheme string) *LocationClient {
 	c := jws.NoRedirectClient(5 * time.Second)
-	return &LocationClient{client: c, scheme: scheme, verifier: jws.Verifier{Client: c, Scheme: scheme}}
+	return &LocationClient{client: c, scheme: scheme, verifier: jws.Verifier{Client: c, Scheme: scheme, Cache: jws.NewKeyCache(5 * time.Minute)}}
 }
 
-func (c *LocationClient) ReadCharge(ctx context.Context, location string) (CobPayload, error) {
+// ReadCharge also returns the signed token as served, which the payer's PSP keeps to settle disputes with the receiver's
+// (Manual de Padrões para Iniciação do Pix 2.10.0, section 2.7.1.1).
+func (c *LocationClient) ReadCharge(ctx context.Context, location string) (CobPayload, string, error) {
 	u, err := c.locationURL(location)
 	if err != nil {
-		return CobPayload{}, fmt.Errorf("%w: location %q: %v", ErrChargeInvalid, location, err)
+		return CobPayload{}, "", fmt.Errorf("%w: location %q: %v", ErrChargeInvalid, location, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return CobPayload{}, fmt.Errorf("%w: location %q", ErrChargeInvalid, location)
+		return CobPayload{}, "", fmt.Errorf("%w: location %q", ErrChargeInvalid, location)
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return CobPayload{}, fmt.Errorf("%w: location: %v", ErrUnavailable, err)
+		return CobPayload{}, "", fmt.Errorf("%w: location: %v", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	switch {
 	case err != nil:
-		return CobPayload{}, fmt.Errorf("%w: location: %v", ErrUnavailable, err)
+		return CobPayload{}, "", fmt.Errorf("%w: location: %v", ErrUnavailable, err)
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		return CobPayload{}, ErrChargeNotFound
+		return CobPayload{}, "", ErrChargeNotFound
 	case resp.StatusCode != http.StatusOK:
-		return CobPayload{}, fmt.Errorf("%w: location answered %d", ErrUnavailable, resp.StatusCode)
+		return CobPayload{}, "", fmt.Errorf("%w: location answered %d", ErrUnavailable, resp.StatusCode)
 	}
 
-	raw, err := c.verifier.Verify(ctx, string(body), u.Host)
+	token := string(body)
+	raw, err := c.verifier.Verify(ctx, token, u.Host)
 	switch {
 	case errors.Is(err, jws.ErrUnavailable):
-		return CobPayload{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return CobPayload{}, "", fmt.Errorf("%w: %v", ErrUnavailable, err)
 	case err != nil:
-		return CobPayload{}, fmt.Errorf("%w: %v", ErrChargeInvalid, err)
+		return CobPayload{}, "", fmt.Errorf("%w: %v", ErrChargeInvalid, err)
 	}
 	var p CobPayload
 	if err := json.Unmarshal(raw, &p); err != nil {
-		return CobPayload{}, fmt.Errorf("%w: %v", ErrChargeInvalid, err)
+		return CobPayload{}, "", fmt.Errorf("%w: %v", ErrChargeInvalid, err)
 	}
 	if p.TxID == "" || p.Chave == "" || p.Status == "" || p.Calendario.Criacao.IsZero() || p.Valor.Original == "" {
-		return CobPayload{}, fmt.Errorf("%w: txid, chave, status, calendario.criacao and valor.original are required", ErrChargeInvalid)
+		return CobPayload{}, "", fmt.Errorf("%w: txid, chave, status, calendario.criacao and valor.original are required", ErrChargeInvalid)
 	}
-	return p, nil
+	return p, token, nil
 }
 
 var (

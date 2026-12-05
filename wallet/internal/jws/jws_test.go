@@ -2,12 +2,21 @@ package jws
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type site struct {
@@ -112,4 +121,114 @@ func TestVerifierWithoutClientDoesNotFollowRedirects(t *testing.T) {
 	if _, err := (Verifier{Scheme: "http"}).Verify(context.Background(), token, s.host); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v; want ErrUnavailable", err)
 	}
+}
+
+func TestNewSignerFromPEM(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkcs8, _ := x509.MarshalPKCS8PrivateKey(key)
+	pkcs1PEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	pkcs8PEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8})
+
+	a, err := NewSignerFromPEM(pkcs1PEM, "http://x/jwks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewSignerFromPEM(pkcs1PEM, "http://x/jwks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewSignerFromPEM(pkcs8PEM, "http://x/jwks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.kid != b.kid || a.kid != c.kid || a.kid != thumbprint(&key.PublicKey) {
+		t.Fatalf("kids differ: %s %s %s", a.kid, b.kid, c.kid)
+	}
+	other, _ := NewSigner("http://x/jwks")
+	if other.kid == a.kid {
+		t.Fatal("another key has the same kid")
+	}
+}
+
+func TestThumbprintRFC7638Example(t *testing.T) {
+	// RFC 7638 §3.1.
+	n, _ := base64.RawURLEncoding.DecodeString("0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw")
+	pub := &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: 65537}
+	if got := thumbprint(pub); got != "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs" {
+		t.Fatalf("thumbprint = %s", got)
+	}
+}
+
+func TestNewSignerFromPEMRefuses(t *testing.T) {
+	small, _ := rsa.GenerateKey(rand.Reader, 1024)
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ecDER, _ := x509.MarshalPKCS8PrivateKey(ec)
+	tests := map[string][]byte{
+		"not PEM":          []byte("nope"),
+		"public key block": pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: []byte{1}}),
+		"bad PKCS#1":       pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: []byte{1}}),
+		"bad PKCS#8":       pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte{1}}),
+		"EC key":           pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: ecDER}),
+		"1024 bits":        pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(small)}),
+	}
+	for name, data := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := NewSignerFromPEM(data, "http://x/jwks"); err == nil {
+				t.Fatal("want an error")
+			}
+		})
+	}
+}
+
+func TestVerifierCache(t *testing.T) {
+	s := newSite(t)
+	var fetches atomic.Int32
+	s.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		_, _ = w.Write(s.jwks)
+	})
+	cache := NewKeyCache(time.Minute)
+	now := time.Now()
+	cache.now = func() time.Time { return now }
+	v := Verifier{Scheme: "http", Cache: cache}
+	ctx := context.Background()
+	token, _ := s.signer.Sign([]byte(`{"txid":"abc"}`))
+
+	verify := func(token string, wantFetches int32) {
+		t.Helper()
+		if _, err := v.Verify(ctx, token, s.host); err != nil {
+			t.Fatal(err)
+		}
+		if got := fetches.Load(); got != wantFetches {
+			t.Fatalf("fetches = %d; want %d", got, wantFetches)
+		}
+	}
+	verify(token, 1)
+	verify(token, 1)
+
+	// A rotated key has a kid the cache does not know: the JWKS is read again.
+	rotated, _ := NewSigner(s.srv.URL + "/jwks")
+	s.jwks = rotated.JWKS()
+	newToken, _ := rotated.Sign([]byte(`{"txid":"abc"}`))
+	verify(newToken, 2)
+	verify(token, 2) // the old key is still cached
+
+	now = now.Add(time.Minute)
+	if _, err := v.Verify(ctx, token, s.host); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expired entry: err = %v; want ErrInvalid", err)
+	}
+	if fetches.Load() != 3 {
+		t.Fatalf("fetches = %d; want 3", fetches.Load())
+	}
+
+	// A failed fetch is not cached.
+	s.jwks = []byte("not json")
+	if _, err := v.Verify(ctx, token, s.host); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	s.jwks = s.signer.JWKS()
+	verify(token, 5)
 }

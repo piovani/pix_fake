@@ -71,9 +71,9 @@ func main() {
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
 	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), payment.NewPostgres(pool), cfg.ISPB).WithCity(cfg.QRCity).
 		WithCharges(pix.NewLocationClient(cfg.QRLocationScheme))
-	signer, err := jws.NewSigner(cfg.QRLocationScheme + "://" + cfg.PublicHost + "/qr/v2/jwks")
+	signer, err := newSigner(cfg.QRSigningKeyFile, cfg.QRLocationScheme+"://"+cfg.PublicHost+"/qr/v2/jwks")
 	if err != nil {
-		slog.Error("signing key", "err", err)
+		slog.Error("signing key", "file", cfg.QRSigningKeyFile, "err", err)
 		os.Exit(1)
 	}
 	charges := cob.New(accounts, keys, payments, cob.NewPostgres(pool), signer, cfg.PublicHost, cfg.QRCity)
@@ -106,6 +106,18 @@ func main() {
 	if err := srv.Serve(lis); err != nil {
 		slog.Error("serve", "err", err)
 	}
+}
+
+func newSigner(file, jku string) (*jws.Signer, error) {
+	if file == "" {
+		slog.Warn("WALLET_QR_SIGNING_KEY_FILE is empty: the QR signing key is ephemeral, so run a single API instance")
+		return jws.NewSigner(jku)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	return jws.NewSignerFromPEM(data, jku)
 }
 
 func flush(shutdown func(context.Context) error) {
