@@ -235,7 +235,7 @@ func TestPayQRCode(t *testing.T) {
 			var heard []pix.Payment
 			e.proc.OnSettled = func(_ context.Context, p pix.Payment) error {
 				heard = append(heard, p)
-				return errors.New("logged, never fatal")
+				return nil
 			}
 			e.sendOrder(order{key: "39053344705", mutateTx: func(tx *iso.CreditTransfer) {
 				tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = tt.form, tt.txID
@@ -246,6 +246,37 @@ func TestPayQRCode(t *testing.T) {
 			}
 			if len(heard) != 1 || heard[0].TxID != tt.txID || heard[0].Status != pix.StatusSettled {
 				t.Fatalf("OnSettled heard %+v", heard)
+			}
+		})
+	}
+}
+
+func TestOnSettledRetried(t *testing.T) {
+	tests := []struct {
+		name      string
+		failures  int
+		wantCalls int
+	}{
+		{"recovers", 2, 3},
+		{"gives up", 10, 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, nil)
+			calls := 0
+			e.proc.OnSettled = func(context.Context, pix.Payment) error {
+				calls++
+				if calls <= tt.failures {
+					return errors.New("store down")
+				}
+				return nil
+			}
+			e.sendOrder(order{})
+			if calls != tt.wantCalls {
+				t.Fatalf("OnSettled called %d times; want %d", calls, tt.wantCalls)
+			}
+			if p := e.payment(e2eA); p.Status != pix.StatusSettled {
+				t.Fatalf("status = %s; a failing hook must not undo the settlement", p.Status)
 			}
 		})
 	}

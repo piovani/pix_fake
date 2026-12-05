@@ -241,13 +241,44 @@ func (p *Processor) finalize(ctx context.Context, id string, d Decision) {
 	countFinalized(ctx, pay, status, d.ReasonCode)
 	if d.Accept {
 		p.sendSettled(ctx, pay)
-		if p.OnSettled != nil {
-			if err := p.OnSettled(ctx, pay); err != nil {
-				p.log.ErrorContext(ctx, "after settlement", "id", pay.ID, "error", err)
-			}
-		}
+		p.afterSettlement(ctx, pay)
 	} else {
 		p.sendRejection(ctx, pay.PayerISPB, pay.ID, pay.EndToEndID, d.ReasonCode, d.Detail)
+	}
+}
+
+const (
+	settledAttempts = 3
+	settledBackoff  = 50 * time.Millisecond
+)
+
+// afterSettlement retries OnSettled: a charge left ATIVA after being paid would accept a second payment. Concluding is
+// idempotent, so retrying is safe and simpler than concluding in the Responder and undoing it wherever settlement fails.
+// The settlement already happened, so the caller's cancellation must not stop the hook.
+func (p *Processor) afterSettlement(ctx context.Context, pay Payment) {
+	if p.OnSettled == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	wait := settledBackoff
+	for attempt := 1; ; attempt++ {
+		err := p.OnSettled(ctx, pay)
+		if err == nil {
+			return
+		}
+		if attempt == settledAttempts {
+			p.log.ErrorContext(ctx, "after settlement", "id", pay.ID, "attempts", attempt, "error", err)
+			return
+		}
+		p.log.WarnContext(ctx, "after settlement, retrying", "id", pay.ID, "attempt", attempt, "error", err)
+		select {
+		case <-ctx.Done():
+			p.log.ErrorContext(ctx, "after settlement", "id", pay.ID, "attempts", attempt, "error", err)
+			return
+		case <-time.After(wait):
+		}
+		wait *= 2
 	}
 }
 
