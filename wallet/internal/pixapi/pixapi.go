@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -28,8 +29,12 @@ type Charges interface {
 	Create(ctx context.Context, accountID, txID string, in cob.Input) (cob.Charge, error)
 	Revise(ctx context.Context, accountID, txID string, r cob.Revision) (cob.Charge, error)
 	Get(ctx context.Context, accountID, txID string) (cob.Charge, error)
+	GetRevision(ctx context.Context, accountID, txID string, revision int) (cob.Charge, error)
+	List(ctx context.Context, q cob.ListQuery) ([]cob.Charge, int, error)
 	NewLocation(ctx context.Context, accountID string) (cob.Location, error)
 	GetLocation(ctx context.Context, accountID string, id int64) (cob.Location, error)
+	Locations(ctx context.Context, q cob.LocationQuery) ([]cob.Location, int, error)
+	Unbind(ctx context.Context, accountID string, id int64) (cob.Location, error)
 	Payload(ctx context.Context, token string) (string, error)
 	BRCode(ctx context.Context, c cob.Charge) (string, error)
 	URL(l cob.Location) string
@@ -68,8 +73,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v2/cob", s.auth(s.postCob))
 	mux.HandleFunc("PATCH /api/v2/cob/{txid}", s.auth(s.patchCob))
 	mux.HandleFunc("GET /api/v2/cob/{txid}", s.auth(s.getCob))
+	mux.HandleFunc("GET /api/v2/cob", s.auth(s.listCob))
 	mux.HandleFunc("POST /api/v2/loc", s.auth(s.postLoc))
 	mux.HandleFunc("GET /api/v2/loc/{id}", s.auth(s.getLoc))
+	mux.HandleFunc("GET /api/v2/loc", s.auth(s.listLoc))
+	mux.HandleFunc("DELETE /api/v2/loc/{id}/txid", s.auth(s.unbindLoc))
 	mux.HandleFunc("GET /api/v2/pix", s.auth(s.listPix))
 	mux.HandleFunc("GET /api/v2/pix/{e2eid}", s.auth(s.getPix))
 	mux.HandleFunc("GET /qr/v2/cob/{token}", s.location)
@@ -142,6 +150,7 @@ type pixView struct {
 	EndToEndID  string `json:"endToEndId"`
 	TxID        string `json:"txid,omitempty"`
 	Valor       string `json:"valor"`
+	Chave       string `json:"chave,omitempty"`
 	Horario     string `json:"horario"`
 	InfoPagador string `json:"infoPagador,omitempty"`
 	Pagador     *struct {
@@ -158,8 +167,8 @@ type cobView struct {
 	} `json:"calendario"`
 	TxID     string       `json:"txid"`
 	Revisao  int          `json:"revisao"`
-	Loc      locView      `json:"loc"`
-	Location string       `json:"location"`
+	Loc      *locView     `json:"loc,omitempty"`
+	Location string       `json:"location,omitempty"`
 	Status   string       `json:"status"`
 	Devedor  *pix.Devedor `json:"devedor,omitempty"`
 	Valor    struct {
@@ -169,7 +178,7 @@ type cobView struct {
 	Chave              string              `json:"chave"`
 	SolicitacaoPagador string              `json:"solicitacaoPagador,omitempty"`
 	InfoAdicionais     []pix.InfoAdicional `json:"infoAdicionais,omitempty"`
-	PixCopiaECola      string              `json:"pixCopiaECola"`
+	PixCopiaECola      string              `json:"pixCopiaECola,omitempty"`
 	Pix                []pixView           `json:"pix,omitempty"`
 }
 
@@ -253,8 +262,7 @@ func (s *Server) patchCob(w http.ResponseWriter, r *http.Request, accountID stri
 		}
 	}
 	if b.Loc != nil {
-		problem(w, http.StatusBadRequest, "CobOperacaoInvalida", "Cobrança inválida.", "the location of a charge does not change here")
-		return
+		rev.LocationID = &b.Loc.ID
 	}
 	rev.Key, rev.PayerRequest, rev.Info = b.Chave, b.SolicitacaoPagador, b.InfoAdicionais
 	if b.Devedor != nil {
@@ -269,7 +277,18 @@ func (s *Server) patchCob(w http.ResponseWriter, r *http.Request, accountID stri
 }
 
 func (s *Server) getCob(w http.ResponseWriter, r *http.Request, accountID string) {
-	c, err := s.charges.Get(r.Context(), accountID, r.PathValue("txid"))
+	var c cob.Charge
+	var err error
+	if v := r.URL.Query().Get("revisao"); v != "" {
+		n, perr := strconv.Atoi(v)
+		if perr != nil || n < 0 {
+			problem(w, http.StatusBadRequest, "CobConsultaInvalida", "Consulta inválida.", "revisao is a number from 0")
+			return
+		}
+		c, err = s.charges.GetRevision(r.Context(), accountID, r.PathValue("txid"), n)
+	} else {
+		c, err = s.charges.Get(r.Context(), accountID, r.PathValue("txid"))
+	}
 	if err != nil {
 		s.cobError(w, r, err)
 		return
@@ -277,13 +296,77 @@ func (s *Server) getCob(w http.ResponseWriter, r *http.Request, accountID string
 	s.writeCob(w, r, http.StatusOK, c)
 }
 
+func (s *Server) listCob(w http.ResponseWriter, r *http.Request, accountID string) {
+	const kind = "CobConsultaInvalida"
+	q := r.URL.Query()
+	p, ok := parseRange(w, q, kind)
+	if !ok {
+		return
+	}
+	cpf, cnpj := q.Get("cpf"), q.Get("cnpj")
+	if cpf != "" && cnpj != "" {
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", "cpf or cnpj, not both")
+		return
+	}
+	locPresent, ok := parseBool(w, q, "locationPresente", kind)
+	if !ok {
+		return
+	}
+	list, total, err := s.charges.List(r.Context(), cob.ListQuery{
+		AccountID: accountID, From: p.Inicio, To: p.Fim, CPF: cpf, CNPJ: cnpj, LocationPresent: locPresent,
+		Status: q.Get("status"), Limit: p.Paginacao.ItensPorPagina, Offset: p.offset(),
+	})
+	if errors.Is(err, cob.ErrInvalid) {
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", err.Error())
+		return
+	}
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	p.paginate(total)
+	out := struct {
+		Parametros struct {
+			listParams
+			CPF              string `json:"cpf,omitempty"`
+			CNPJ             string `json:"cnpj,omitempty"`
+			LocationPresente *bool  `json:"locationPresente,omitempty"`
+			Status           string `json:"status,omitempty"`
+		} `json:"parametros"`
+		Cobs []cobView `json:"cobs"`
+	}{Cobs: []cobView{}}
+	out.Parametros.listParams = p
+	out.Parametros.CPF, out.Parametros.CNPJ, out.Parametros.LocationPresente = cpf, cnpj, locPresent
+	out.Parametros.Status = q.Get("status")
+	for _, c := range list {
+		v, err := s.cobView(r, c)
+		if err != nil {
+			internal(w, r, err)
+			return
+		}
+		out.Cobs = append(out.Cobs, v)
+	}
+	write(w, http.StatusOK, out)
+}
+
 func (s *Server) writeCob(w http.ResponseWriter, r *http.Request, status int, c cob.Charge) {
+	v, err := s.cobView(r, c)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	write(w, status, v)
+}
+
+func (s *Server) cobView(r *http.Request, c cob.Charge) (cobView, error) {
 	var v cobView
 	v.Calendario.Criacao, v.Calendario.Expiracao = c.CreatedAt, c.Expiration
 	v.TxID, v.Revisao, v.Status, v.Devedor = c.TxID, c.Revision, c.Status, c.Debtor
-	v.Loc = s.locView(c.Location)
-	v.Loc.TxID = ""
-	v.Location = v.Loc.Location
+	if c.Location.ID != 0 {
+		l := s.locView(c.Location)
+		l.TxID = ""
+		v.Loc, v.Location = &l, l.Location
+	}
 	v.Valor.Original = cob.Amount(c.AmountCents)
 	if c.Editable {
 		v.Valor.ModalidadeAlteracao = 1
@@ -294,11 +377,10 @@ func (s *Server) writeCob(w http.ResponseWriter, r *http.Request, status int, c 
 	}
 	code, err := s.charges.BRCode(r.Context(), c)
 	if err != nil {
-		internal(w, r, err)
-		return
+		return cobView{}, err
 	}
 	v.PixCopiaECola = code
-	write(w, status, v)
+	return v, nil
 }
 
 func (s *Server) cobError(w http.ResponseWriter, r *http.Request, err error) {
@@ -349,6 +431,63 @@ func (s *Server) getLoc(w http.ResponseWriter, r *http.Request, accountID string
 	write(w, http.StatusOK, s.locView(l))
 }
 
+func (s *Server) listLoc(w http.ResponseWriter, r *http.Request, accountID string) {
+	const kind = "PayloadLocationConsultaInvalida"
+	q := r.URL.Query()
+	p, ok := parseRange(w, q, kind)
+	if !ok {
+		return
+	}
+	txIDPresent, ok := parseBool(w, q, "txIdPresente", kind)
+	if !ok {
+		return
+	}
+	if t := q.Get("tipoCob"); t != "" && t != "cob" {
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", "only tipoCob cob is served")
+		return
+	}
+	list, total, err := s.charges.Locations(r.Context(), cob.LocationQuery{
+		AccountID: accountID, From: p.Inicio, To: p.Fim, TxIDPresent: txIDPresent,
+		Limit: p.Paginacao.ItensPorPagina, Offset: p.offset(),
+	})
+	if errors.Is(err, cob.ErrInvalid) {
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", err.Error())
+		return
+	}
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	p.paginate(total)
+	out := struct {
+		Parametros struct {
+			listParams
+			TxIDPresente *bool  `json:"txIdPresente,omitempty"`
+			TipoCob      string `json:"tipoCob,omitempty"`
+		} `json:"parametros"`
+		Loc []locView `json:"loc"`
+	}{Loc: []locView{}}
+	out.Parametros.listParams, out.Parametros.TxIDPresente, out.Parametros.TipoCob = p, txIDPresent, q.Get("tipoCob")
+	for _, l := range list {
+		out.Loc = append(out.Loc, s.locView(l))
+	}
+	write(w, http.StatusOK, out)
+}
+
+func (s *Server) unbindLoc(w http.ResponseWriter, r *http.Request, accountID string) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		problem(w, http.StatusNotFound, "PayloadLocationNaoEncontrado", "Location não encontrada.", "id is a number")
+		return
+	}
+	l, err := s.charges.Unbind(r.Context(), accountID, id)
+	if err != nil {
+		s.locError(w, r, err)
+		return
+	}
+	write(w, http.StatusOK, s.locView(l))
+}
+
 func (s *Server) locError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, cob.ErrLocationNotFound):
@@ -369,64 +508,123 @@ func (s *Server) locView(l cob.Location) locView {
 // maxPage keeps paginaAtual * itensPorPagina far from overflowing the offset.
 const maxPage = 1_000_000
 
-func (s *Server) listPix(w http.ResponseWriter, r *http.Request, accountID string) {
-	q := r.URL.Query()
+type paginacao struct {
+	PaginaAtual            int `json:"paginaAtual"`
+	ItensPorPagina         int `json:"itensPorPagina"`
+	QuantidadeDePaginas    int `json:"quantidadeDePaginas"`
+	QuantidadeTotalDeItens int `json:"quantidadeTotalDeItens"`
+}
+
+// listParams are what every list of the API Pix takes: a window of time and a page.
+type listParams struct {
+	Inicio    time.Time `json:"inicio"`
+	Fim       time.Time `json:"fim"`
+	Paginacao paginacao `json:"paginacao"`
+}
+
+func (p listParams) offset() int { return p.Paginacao.PaginaAtual * p.Paginacao.ItensPorPagina }
+
+func (p *listParams) paginate(total int) {
+	p.Paginacao.QuantidadeTotalDeItens = total
+	p.Paginacao.QuantidadeDePaginas = int(math.Ceil(float64(total) / float64(p.Paginacao.ItensPorPagina)))
+}
+
+// parseRange reads inicio, fim and paginacao, or writes a problem of kind.
+func parseRange(w http.ResponseWriter, q url.Values, kind string) (listParams, bool) {
+	var p listParams
 	from, err1 := time.Parse(time.RFC3339, q.Get("inicio"))
 	to, err2 := time.Parse(time.RFC3339, q.Get("fim"))
 	if err1 != nil || err2 != nil || !from.Before(to) {
-		problem(w, http.StatusBadRequest, "PixConsultaInvalida", "Consulta inválida.", "inicio and fim are RFC 3339, inicio before fim")
-		return
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", "inicio and fim are RFC 3339, inicio before fim")
+		return p, false
 	}
+	p.Inicio, p.Fim = from, to
 	page, size := 0, 100
 	for name, dst := range map[string]*int{"paginacao.paginaAtual": &page, "paginacao.itensPorPagina": &size} {
 		if v := q.Get(name); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 0 {
-				problem(w, http.StatusBadRequest, "PixConsultaInvalida", "Consulta inválida.", name+" is a number from 0")
-				return
+				problem(w, http.StatusBadRequest, kind, "Consulta inválida.", name+" is a number from 0")
+				return p, false
 			}
 			*dst = n
 		}
 	}
 	if page > maxPage {
-		problem(w, http.StatusBadRequest, "PixConsultaInvalida", "Consulta inválida.", fmt.Sprintf("paginacao.paginaAtual up to %d", maxPage))
-		return
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", fmt.Sprintf("paginacao.paginaAtual up to %d", maxPage))
+		return p, false
 	}
 	if size < 1 || size > 1000 {
-		problem(w, http.StatusBadRequest, "PixConsultaInvalida", "Consulta inválida.", "paginacao.itensPorPagina from 1 to 1000")
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", "paginacao.itensPorPagina from 1 to 1000")
+		return p, false
+	}
+	p.Paginacao.PaginaAtual, p.Paginacao.ItensPorPagina = page, size
+	return p, true
+}
+
+// parseBool reads an optional boolean; nil when absent.
+func parseBool(w http.ResponseWriter, q url.Values, name, kind string) (*bool, bool) {
+	v := q.Get(name)
+	if v == "" {
+		return nil, true
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", name+" is true or false")
+		return nil, false
+	}
+	return &b, true
+}
+
+func (s *Server) listPix(w http.ResponseWriter, r *http.Request, accountID string) {
+	const kind = "PixConsultaInvalida"
+	q := r.URL.Query()
+	p, ok := parseRange(w, q, kind)
+	if !ok {
+		return
+	}
+	cpf, cnpj := q.Get("cpf"), q.Get("cnpj")
+	if cpf != "" && cnpj != "" {
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", "cpf or cnpj, not both")
+		return
+	}
+	txIDPresent, ok := parseBool(w, q, "txIdPresente", kind)
+	if !ok {
+		return
+	}
+	returnPresent, ok := parseBool(w, q, "devolucaoPresente", kind)
+	if !ok {
 		return
 	}
 	list, total, err := s.payments.ReceivedPix(r.Context(), payment.ReceivedQuery{
-		AccountID: accountID, From: from, To: to, TxID: q.Get("txid"), Limit: size, Offset: page * size,
+		AccountID: accountID, From: p.Inicio, To: p.Fim, TxID: q.Get("txid"), PayerTaxID: cpf + cnpj,
+		TxIDPresent: txIDPresent, ReturnPresent: returnPresent, Limit: p.Paginacao.ItensPorPagina, Offset: p.offset(),
 	})
 	if errors.Is(err, payment.ErrInvalid) {
-		problem(w, http.StatusBadRequest, "PixConsultaInvalida", "Consulta inválida.", err.Error())
+		problem(w, http.StatusBadRequest, kind, "Consulta inválida.", err.Error())
 		return
 	}
 	if err != nil {
 		internal(w, r, err)
 		return
 	}
+	p.paginate(total)
 	out := struct {
 		Parametros struct {
-			Inicio    time.Time `json:"inicio"`
-			Fim       time.Time `json:"fim"`
-			TxID      string    `json:"txid,omitempty"`
-			Paginacao struct {
-				PaginaAtual            int `json:"paginaAtual"`
-				ItensPorPagina         int `json:"itensPorPagina"`
-				QuantidadeDePaginas    int `json:"quantidadeDePaginas"`
-				QuantidadeTotalDeItens int `json:"quantidadeTotalDeItens"`
-			} `json:"paginacao"`
+			listParams
+			TxID              string `json:"txid,omitempty"`
+			CPF               string `json:"cpf,omitempty"`
+			CNPJ              string `json:"cnpj,omitempty"`
+			TxIDPresente      *bool  `json:"txIdPresente,omitempty"`
+			DevolucaoPresente *bool  `json:"devolucaoPresente,omitempty"`
 		} `json:"parametros"`
 		Pix []pixView `json:"pix"`
 	}{Pix: []pixView{}}
-	out.Parametros.Inicio, out.Parametros.Fim, out.Parametros.TxID = from, to, q.Get("txid")
-	pg := &out.Parametros.Paginacao
-	pg.PaginaAtual, pg.ItensPorPagina, pg.QuantidadeTotalDeItens = page, size, total
-	pg.QuantidadeDePaginas = int(math.Ceil(float64(total) / float64(size)))
-	for _, p := range list {
-		out.Pix = append(out.Pix, toPix(p))
+	pp := &out.Parametros
+	pp.listParams, pp.TxID, pp.CPF, pp.CNPJ = p, q.Get("txid"), cpf, cnpj
+	pp.TxIDPresente, pp.DevolucaoPresente = txIDPresent, returnPresent
+	for _, got := range list {
+		out.Pix = append(out.Pix, toPix(got))
 	}
 	write(w, http.StatusOK, out)
 }
@@ -445,7 +643,7 @@ func (s *Server) getPix(w http.ResponseWriter, r *http.Request, accountID string
 
 func toPix(p payment.Payment) pixView {
 	v := pixView{
-		EndToEndID: p.EndToEndID, TxID: p.TxID, Valor: cob.Amount(p.AmountCents),
+		EndToEndID: p.EndToEndID, TxID: p.TxID, Valor: cob.Amount(p.AmountCents), Chave: p.ReceivedKey,
 		Horario: p.FinishedAt.UTC().Format(time.RFC3339Nano), InfoPagador: p.Message,
 	}
 	if c := p.Counterparty; c.Name != "" || c.TaxID != "" {

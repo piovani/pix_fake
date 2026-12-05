@@ -96,6 +96,7 @@ type Payment struct {
 	ReturnedCents     int64
 	Initiation        string // MANU, DICT, QRES or QRDN; empty for a return
 	TxID              string
+	ReceivedKey       string // of an inbound payment: the receiver's key it was sent to; empty when typed by account number
 	Counterparty      Payee
 	Message           string
 	RejectCode        string
@@ -177,8 +178,12 @@ type ReceivedQuery struct {
 	From, To  time.Time // To excluded; zero means no bound
 	TxID      string
 	Statuses  []Status // empty means SETTLED
-	Limit     int
-	Offset    int
+
+	PayerTaxID    string // CPF or CNPJ of the payer
+	TxIDPresent   *bool
+	ReturnPresent *bool // whether a return of the payment was asked for, whatever became of it
+	Limit         int
+	Offset        int
 }
 
 // OwnCharges are the charges of the wallet's customers (API Pix), checked when a payment of one arrives.

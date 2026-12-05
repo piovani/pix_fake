@@ -103,10 +103,13 @@ and the locations payers read the charges at. The spec is Bacen's OpenAPI of the
 | Route | |
 |-------|-|
 | `PUT /api/v2/cob/{txid}`, `POST /api/v2/cob` | create an immediate charge |
-| `GET /api/v2/cob/{txid}` | read it |
-| `PATCH /api/v2/cob/{txid}` | revise an active charge not yet paid, or remove it (`status` `REMOVIDA_PELO_USUARIO_RECEBEDOR`) |
+| `GET /api/v2/cob/{txid}` | read it; `?revisao=N` reads it as revision N left it |
+| `GET /api/v2/cob` | list charges: `inicio`, `fim`, `cpf` or `cnpj` (of the `devedor`), `locationPresente`, `status`, `paginacao` |
+| `PATCH /api/v2/cob/{txid}` | revise an active charge not yet paid (`loc` included), or remove it (`status` `REMOVIDA_PELO_USUARIO_RECEBEDOR`) |
 | `POST /api/v2/loc`, `GET /api/v2/loc/{id}` | locations (`tipoCob` `cob` only) |
-| `GET /api/v2/pix`, `GET /api/v2/pix/{e2eid}` | Pix received |
+| `GET /api/v2/loc` | list locations: `inicio`, `fim`, `txIdPresente`, `tipoCob`, `paginacao` |
+| `DELETE /api/v2/loc/{id}/txid` | unbind the location from its charge |
+| `GET /api/v2/pix`, `GET /api/v2/pix/{e2eid}` | Pix received; the list takes `inicio`, `fim`, `txid`, `txIdPresente`, `cpf` or `cnpj` (of the payer), `devolucaoPresente`, `paginacao` |
 | `GET /qr/v2/cob/{token}` | the location: the charge's payload, signed |
 | `GET /qr/v2/jwks` | the key that verifies the payload |
 
@@ -137,9 +140,24 @@ curl -s -X PUT localhost:9091/api/v2/cob/a1b2c3d4e5f6a7b8c9d0e1f2a3 \
 The answer is `201` with the charge, its `location` and the `pixCopiaECola` to show. The `chave` must be a key of the
 account.
 
+Lists take `inicio` and `fim` (RFC 3339, `fim` excluded) and `paginacao.paginaAtual` (from 0) and
+`paginacao.itensPorPagina` (1 to 1000, default 100), and answer oldest first with `parametros.paginacao` filled. Charges are
+listed by `calendario.criacao`, locations by `criacao`, Pix by `horario`.
+
+Every PUT, POST and PATCH of a charge keeps its revision in `charge_revisions`; charges made before that table have only
+the revision they were at. A past revision is read as it was stored, without `pix`. `DELETE /api/v2/loc/{id}/txid` leaves
+the charge without `loc`, `location` and `pixCopiaECola`, and the location free for another charge; payers who read it get
+`404`. A `PATCH` with `loc.id` binds the charge to a free location of the account and counts a revision.
+
+The `chave` of a Pix received is the key the payer sent it to (`payments.received_key`), absent when the payment was typed
+by account number. `devolucaoPresente` counts every return asked for, whatever became of it.
+
 Simplifications against the real API:
 
-- No `cobv`, `lotecobv`, `rec`, webhooks or devolução.
+- No `cobv`, `lotecobv`, `rec`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` and no
+  `componentesValor` in the Pix object.
+- `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
+  is listed appears under `status=ATIVA`, with its new status.
 - Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`.
 - `X-Account-Id` instead of OAuth 2.0 and mTLS.
 
@@ -168,6 +186,38 @@ Errors:
   payer cannot change.
 - `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`), and charges with a due date (a `/cobv/` location).
 - `UNAVAILABLE`: the location cannot be reached.
+
+## Pix Agendado
+
+`SchedulePayment` schedules payments from an account to a Pix key: once, or weekly or monthly, with a number of payments
+(up to 60) or an end date. Dates are civil dates (`YYYY-MM-DD`) in Brasília (`America/Sao_Paulo`), tomorrow at the
+earliest; a monthly payment on a day the month lacks falls on its last day (31 January, 28 February, 31 March). Nothing
+is reserved when scheduling.
+
+- **The key is resolved on the day**, not when scheduling, as the banks do: the payment goes to whoever holds the key
+  that day, through the same path as `CreatePayment` (resolve, then pay the resolution).
+- **The worker** looks every `WALLET_SCHEDULE_EVERY` and executes the occurrences whose date is today or past, from
+  `WALLET_SCHEDULE_RUN_AT`. One left behind (the worker was down) is executed at the next look.
+- **One occurrence, one payment**, even with several workers: a run claims the occurrence for 2 minutes and records the
+  resolution before paying; one resolution makes at most one payment, so a run cut short is finished by the next with
+  the same payment.
+- **Failures are final.** No balance (`INSUFFICIENT_FUNDS`), a key that no longer exists (`KEY_NOT_FOUND`), a blocked
+  account (`ACCOUNT_NOT_ACTIVE`) or a key of the payer (`INVALID`) end the occurrence `FAILED`; it is not tried again
+  the next day, and the next occurrences of the series go on. An unexpected error (the DICT unavailable) is retried a
+  minute later, up to 20 tries, then `FAILED` with `ERROR`.
+- **`EXECUTED` means the payment was made**: its outcome (settled, or rejected by the other bank) is the payment's, read
+  with `GetPayment` and the occurrence's `payment_id`.
+- **Cancelling.** `CancelScheduledPayment` cancels one occurrence, or every occurrence still scheduled. An occurrence
+  whose execution has started (the key was resolved) can no longer be cancelled.
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_SCHEDULE_EVERY` | `1m` | how often the worker looks for due payments |
+| `WALLET_SCHEDULE_RUN_AT` | `06:00` | from what time of day (Brasília) the payments of the day are executed |
+| `WALLET_SCHEDULE_ALLOW_TODAY` | `false` | for tests only: today's date is taken, and with `RUN_AT` `00:00` the worker executes it at its next look (`make e2e` does so) |
+
+Other products schedule through the same module (`schedule.CreateSeries`, `AddOccurrence`): a series of their own kind
+whose occurrences they add, executed by the `schedule.Executor` they register in the worker.
 
 ## MED
 

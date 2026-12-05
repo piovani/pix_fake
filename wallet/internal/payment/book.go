@@ -66,7 +66,7 @@ func (s *Service) completeBookTransfer(ctx context.Context, p Payment) (Payment,
 	if _, _, err := s.store.Insert(ctx, Payment{
 		AccountID: res.PayeeAccountID, Direction: Inbound, Type: TypeBookTransfer, Status: Settled, AmountCents: p.AmountCents,
 		EndToEndID: p.EndToEndID, Counterparty: s.partyOf(payer, ""), Message: p.Message, Initiation: p.Initiation, TxID: p.TxID,
-		CreatedAt: p.CreatedAt, FinishedAt: at,
+		ReceivedKey: p.Counterparty.Key, CreatedAt: p.CreatedAt, FinishedAt: at,
 	}); err != nil {
 		return p, fmt.Errorf("insert inbound side: %w", err)
 	}

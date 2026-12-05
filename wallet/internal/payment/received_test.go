@@ -60,3 +60,53 @@ func TestReceivedPix(t *testing.T) {
 		}
 	}
 }
+
+func TestReceivedPixFilters(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var got []Payment
+	for i, c := range []struct{ txid, key, payer string }{
+		{"pedido1", "ana@example.com", carlosTax}, {"", "", brunoTaxID}, {"", "ana@example.com", carlosTax},
+	} {
+		o := anaOrder()
+		o.EndToEndID = inboundID[:len(inboundID)-1] + string(rune('a'+i))
+		o.TxID, o.Key, o.Payer.TaxID = c.txid, c.key, c.payer
+		if err := f.svc.OnPaymentOrder(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		st := credited(o.EndToEndID)
+		st.SettledAt = st.SettledAt.Add(time.Duration(i) * time.Minute)
+		if err := f.svc.OnStatus(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		p, _, err := f.store.ByEndToEnd(ctx, o.EndToEndID, Inbound)
+		if err != nil || p.ReceivedKey != c.key {
+			t.Fatalf("received key = %q, %v", p.ReceivedKey, err)
+		}
+		got = append(got, p)
+	}
+	f.giveBack(t, got[2], 100)
+
+	yes, no := true, false
+	for name, c := range map[string]struct {
+		q    ReceivedQuery
+		want []int
+	}{
+		"payer":        {ReceivedQuery{PayerTaxID: brunoTaxID}, []int{1}},
+		"with txid":    {ReceivedQuery{TxIDPresent: &yes}, []int{0}},
+		"without txid": {ReceivedQuery{TxIDPresent: &no}, []int{1, 2}},
+		"returned":     {ReceivedQuery{ReturnPresent: &yes}, []int{2}},
+		"not returned": {ReceivedQuery{ReturnPresent: &no, PayerTaxID: carlosTax}, []int{0}},
+	} {
+		c.q.AccountID = anaID
+		list, total, err := f.svc.ReceivedPix(ctx, c.q)
+		if err != nil || total != len(c.want) || len(list) != len(c.want) {
+			t.Fatalf("%s: %d %+v, %v", name, total, list, err)
+		}
+		for i, w := range c.want {
+			if list[i].ID != got[w].ID {
+				t.Fatalf("%s: [%d] = %s, want %s", name, i, list[i].EndToEndID, got[w].EndToEndID)
+			}
+		}
+	}
+}

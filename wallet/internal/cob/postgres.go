@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/db"
 )
 
 // Postgres is the Store in the wallet's database.
@@ -100,54 +102,196 @@ func insertCharge(ctx context.Context, db querier, c Charge) (bool, error) {
 		INSERT INTO charges (account_id, tx_id, location_id, revision, status, key, amount_cents, editable, expiration,
 			payer_request, info, debtor, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-		c.AccountID, c.TxID, c.Location.ID, c.Revision, c.Status, c.Key, c.AmountCents, c.Editable, c.Expiration,
+		c.AccountID, c.TxID, locationID(c), c.Revision, c.Status, c.Key, c.AmountCents, c.Editable, c.Expiration,
 		c.PayerRequest, info, debtor, c.CreatedAt)
 	if isCode(err, "23505") {
 		return false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	return true, insertRevision(ctx, db, c, c.CreatedAt)
 }
 
-func (p *Postgres) Charge(ctx context.Context, accountID, txID string) (Charge, bool, error) {
+func insertRevision(ctx context.Context, db querier, c Charge, at time.Time) error {
+	info, debtor, err := marshalExtra(c)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		INSERT INTO charge_revisions (account_id, tx_id, revision, status, location_id, key, amount_cents, editable, expiration,
+			payer_request, info, debtor, revised_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		c.AccountID, c.TxID, c.Revision, c.Status, locationID(c), c.Key, c.AmountCents, c.Editable, c.Expiration,
+		c.PayerRequest, info, debtor, at)
+	return err
+}
+
+func locationID(c Charge) *int64 {
+	if c.Location.ID == 0 {
+		return nil
+	}
+	return &c.Location.ID
+}
+
+const chargeColumns = `c.account_id, c.tx_id, c.revision, c.status, c.key, c.amount_cents, c.editable, c.expiration,
+	c.payer_request, c.info, c.debtor, c.created_at, l.id, l.token, l.created_at`
+
+func scanCharge(row pgx.Row) (Charge, error) {
 	var c Charge
 	var info, debtor []byte
-	err := p.pool.QueryRow(ctx, `
-		SELECT c.account_id, c.tx_id, c.revision, c.status, c.key, c.amount_cents, c.editable, c.expiration, c.payer_request,
-			c.info, c.debtor, c.created_at, l.id, l.token, l.created_at
-		FROM charges c JOIN charge_locations l ON l.id = c.location_id
-		WHERE c.account_id = $1 AND c.tx_id = $2`, accountID, txID).
-		Scan(&c.AccountID, &c.TxID, &c.Revision, &c.Status, &c.Key, &c.AmountCents, &c.Editable, &c.Expiration, &c.PayerRequest,
-			&info, &debtor, &c.CreatedAt, &c.Location.ID, &c.Location.Token, &c.Location.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") {
-		return Charge{}, false, nil
+	var locID *int64
+	var token *string
+	var locCreated *time.Time
+	if err := row.Scan(&c.AccountID, &c.TxID, &c.Revision, &c.Status, &c.Key, &c.AmountCents, &c.Editable, &c.Expiration,
+		&c.PayerRequest, &info, &debtor, &c.CreatedAt, &locID, &token, &locCreated); err != nil {
+		return Charge{}, err
 	}
-	if err != nil {
-		return Charge{}, false, err
+	if locID != nil {
+		c.Location = Location{ID: *locID, Token: *token, AccountID: c.AccountID, TxID: c.TxID, CreatedAt: *locCreated}
 	}
-	c.Location.AccountID, c.Location.TxID = c.AccountID, c.TxID
 	if err := json.Unmarshal(info, &c.Info); err != nil {
-		return Charge{}, false, err
+		return Charge{}, err
 	}
 	if debtor != nil {
 		c.Debtor = &pix.Devedor{}
 		if err := json.Unmarshal(debtor, c.Debtor); err != nil {
-			return Charge{}, false, err
+			return Charge{}, err
 		}
 	}
-	return c, true, nil
+	return c, nil
 }
 
+func (p *Postgres) Charge(ctx context.Context, accountID, txID string) (Charge, bool, error) {
+	c, err := scanCharge(p.pool.QueryRow(ctx, `SELECT `+chargeColumns+`
+		FROM charges c LEFT JOIN charge_locations l ON l.id = c.location_id
+		WHERE c.account_id = $1 AND c.tx_id = $2`, accountID, txID))
+	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") {
+		return Charge{}, false, nil
+	}
+	return c, err == nil, err
+}
+
+// ChargeRevision reads a revision with the charge's created_at: the API Pix keeps calendario.criacao across revisions.
+func (p *Postgres) ChargeRevision(ctx context.Context, accountID, txID string, revision int) (Charge, bool, error) {
+	c, err := scanCharge(p.pool.QueryRow(ctx, `
+		SELECT c.account_id, c.tx_id, c.revision, c.status, c.key, c.amount_cents, c.editable, c.expiration, c.payer_request,
+			c.info, c.debtor, created.created_at, l.id, l.token, l.created_at
+		FROM charge_revisions c
+		LEFT JOIN charge_locations l ON l.id = c.location_id
+		JOIN charges created ON created.account_id = c.account_id AND created.tx_id = c.tx_id
+		WHERE c.account_id = $1 AND c.tx_id = $2 AND c.revision = $3`,
+		accountID, txID, revision))
+	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") {
+		return Charge{}, false, nil
+	}
+	return c, err == nil, err
+}
+
+func (p *Postgres) Charges(ctx context.Context, q ListQuery) ([]Charge, int, error) {
+	// A charge stored ATIVA with a settled payment received with its txid is CONCLUIDA, as payment.ReceivedPix reads it.
+	const from = `
+		FROM (SELECT c.*, CASE WHEN c.status = 'ATIVA' AND EXISTS (
+				SELECT 1 FROM payments p WHERE p.account_id = c.account_id AND p.tx_id = c.tx_id AND p.direction = 'INBOUND'
+					AND p.type IN ('PIX', 'BOOK_TRANSFER') AND p.status = 'SETTLED') THEN 'CONCLUIDA' ELSE c.status END AS shown
+			FROM charges c
+			WHERE c.account_id = $1 AND c.created_at >= $2 AND c.created_at < $3
+				AND ($4 = '' OR c.debtor->>'cpf' = $4) AND ($5 = '' OR c.debtor->>'cnpj' = $5)
+				AND ($6::boolean IS NULL OR (c.location_id IS NOT NULL) = $6)) c
+		LEFT JOIN charge_locations l ON l.id = c.location_id
+		WHERE ($7 = '' OR c.shown = $7)`
+	args := []any{q.AccountID, q.From, q.To, q.CPF, q.CNPJ, q.LocationPresent, q.Status}
+	var total int
+	if err := p.pool.QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&total); err != nil {
+		if isCode(err, "22P02") {
+			return nil, 0, nil
+		}
+		return nil, 0, err
+	}
+	rows, err := p.pool.Query(ctx, `SELECT `+chargeColumns+from+` ORDER BY c.created_at, c.tx_id LIMIT $8 OFFSET $9`,
+		append(args, q.Limit, q.Offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []Charge
+	for rows.Next() {
+		c, err := scanCharge(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, c)
+	}
+	return out, total, rows.Err()
+}
+
+func (p *Postgres) Locations(ctx context.Context, q LocationQuery) ([]Location, int, error) {
+	const from = `
+		FROM charge_locations l LEFT JOIN charges c ON c.location_id = l.id
+		WHERE l.account_id = $1 AND l.created_at >= $2 AND l.created_at < $3
+			AND ($4::boolean IS NULL OR (c.tx_id IS NOT NULL) = $4)`
+	args := []any{q.AccountID, q.From, q.To, q.TxIDPresent}
+	var total int
+	if err := p.pool.QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&total); err != nil {
+		if isCode(err, "22P02") {
+			return nil, 0, nil
+		}
+		return nil, 0, err
+	}
+	rows, err := p.pool.Query(ctx, `SELECT `+locationColumns+from+` ORDER BY l.created_at, l.id LIMIT $5 OFFSET $6`,
+		append(args, q.Limit, q.Offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []Location
+	for rows.Next() {
+		var l Location
+		if err := rows.Scan(&l.ID, &l.Token, &l.AccountID, &l.TxID, &l.CreatedAt); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, l)
+	}
+	return out, total, rows.Err()
+}
+
+func (p *Postgres) Unbind(ctx context.Context, accountID string, id int64) (Location, bool, error) {
+	l, found, err := p.Location(ctx, accountID, id)
+	if err != nil || !found {
+		return Location{}, found, err
+	}
+	if _, err := p.pool.Exec(ctx, `UPDATE charges SET location_id = NULL WHERE account_id = $1 AND location_id = $2`,
+		accountID, id); err != nil {
+		return Location{}, false, err
+	}
+	l.TxID = ""
+	return l, true, nil
+}
+
+// UpdateCharge stores c and its revision; false when the revision moved on or c.Location is taken meanwhile.
 func (p *Postgres) UpdateCharge(ctx context.Context, c Charge) (bool, error) {
 	info, debtor, err := marshalExtra(c)
 	if err != nil {
 		return false, err
 	}
-	tag, err := p.pool.Exec(ctx, `
-		UPDATE charges SET revision = $3, status = $4, key = $5, amount_cents = $6, editable = $7, expiration = $8,
-			payer_request = $9, info = $10, debtor = $11
-		WHERE account_id = $1 AND tx_id = $2 AND revision = $3 - 1`,
-		c.AccountID, c.TxID, c.Revision, c.Status, c.Key, c.AmountCents, c.Editable, c.Expiration, c.PayerRequest, info, debtor)
-	return tag.RowsAffected() == 1, err
+	updated := false
+	err = db.InTx(ctx, p.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE charges SET revision = $3, status = $4, key = $5, amount_cents = $6, editable = $7, expiration = $8,
+				payer_request = $9, info = $10, debtor = $11, location_id = $12
+			WHERE account_id = $1 AND tx_id = $2 AND revision = $3 - 1`,
+			c.AccountID, c.TxID, c.Revision, c.Status, c.Key, c.AmountCents, c.Editable, c.Expiration, c.PayerRequest, info,
+			debtor, locationID(c))
+		if err != nil || tag.RowsAffected() != 1 {
+			return err
+		}
+		updated = true
+		return insertRevision(ctx, tx, c, time.Now())
+	})
+	if isCode(err, "23505") {
+		return false, nil
+	}
+	return updated && err == nil, err
 }
 
 func (p *Postgres) SetStatus(ctx context.Context, accountID, txID, status string) (bool, error) {

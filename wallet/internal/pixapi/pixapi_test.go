@@ -44,6 +44,14 @@ type fakeCharges struct {
 	payloadErr error
 
 	brErr error
+
+	revision  int
+	listQ     cob.ListQuery
+	list      []cob.Charge
+	locQ      cob.LocationQuery
+	locs      []cob.Location
+	total     int
+	unboundID int64
 }
 
 func (f *fakeCharges) Create(_ context.Context, accountID, txID string, in cob.Input) (cob.Charge, error) {
@@ -59,6 +67,26 @@ func (f *fakeCharges) Revise(_ context.Context, accountID, txID string, r cob.Re
 func (f *fakeCharges) Get(_ context.Context, accountID, txID string) (cob.Charge, error) {
 	f.accountID, f.txID = accountID, txID
 	return f.charge, f.err
+}
+
+func (f *fakeCharges) GetRevision(_ context.Context, accountID, txID string, revision int) (cob.Charge, error) {
+	f.accountID, f.txID, f.revision = accountID, txID, revision
+	return f.charge, f.err
+}
+
+func (f *fakeCharges) List(_ context.Context, q cob.ListQuery) ([]cob.Charge, int, error) {
+	f.accountID, f.listQ = q.AccountID, q
+	return f.list, f.total, f.err
+}
+
+func (f *fakeCharges) Locations(_ context.Context, q cob.LocationQuery) ([]cob.Location, int, error) {
+	f.accountID, f.locQ = q.AccountID, q
+	return f.locs, f.total, f.locErr
+}
+
+func (f *fakeCharges) Unbind(_ context.Context, accountID string, id int64) (cob.Location, error) {
+	f.accountID, f.unboundID = accountID, id
+	return f.loc, f.locErr
 }
 
 func (f *fakeCharges) NewLocation(_ context.Context, accountID string) (cob.Location, error) {
@@ -77,6 +105,9 @@ func (f *fakeCharges) Payload(_ context.Context, token string) (string, error) {
 }
 
 func (f *fakeCharges) BRCode(_ context.Context, c cob.Charge) (string, error) {
+	if c.Location.ID == 0 {
+		return "", f.brErr
+	}
 	return "brcode:" + c.TxID, f.brErr
 }
 
@@ -229,6 +260,9 @@ var authRoutes = []struct{ method, path, body string }{
 	{http.MethodGet, "/api/v2/cob/" + txID, ""},
 	{http.MethodPost, "/api/v2/loc", `{"tipoCob": "cob"}`},
 	{http.MethodGet, "/api/v2/loc/7", ""},
+	{http.MethodGet, "/api/v2/cob?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", ""},
+	{http.MethodGet, "/api/v2/loc?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", ""},
+	{http.MethodDelete, "/api/v2/loc/7/txid", ""},
 	{http.MethodGet, "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", ""},
 	{http.MethodGet, "/api/v2/pix/E123", ""},
 }
@@ -561,12 +595,179 @@ func TestPatchCobKeepsWhatIsAbsent(t *testing.T) {
 	if r.Editable == nil || !*r.Editable {
 		t.Errorf("Editable = %v", r.Editable)
 	}
+	if r.LocationID != nil {
+		t.Errorf("LocationID = %v", *r.LocationID)
+	}
+}
+
+func TestPatchCobLoc(t *testing.T) {
+	f := newFixture()
+	rec := f.do(t, http.MethodPatch, "/api/v2/cob/"+txID, `{"loc":{"id":8}}`, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	if r := f.charges.rev; r.LocationID == nil || *r.LocationID != 8 {
+		t.Errorf("revision = %+v", r)
+	}
+}
+
+func TestGetCobRevision(t *testing.T) {
+	f := newFixture()
+	rec := f.do(t, http.MethodGet, "/api/v2/cob/"+txID+"?revisao=2", "", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	if f.charges.revision != 2 || f.charges.txID != txID {
+		t.Errorf("asked revision %d of %q", f.charges.revision, f.charges.txID)
+	}
+	for _, bad := range []string{"x", "-1"} {
+		wantProblem(t, f.do(t, http.MethodGet, "/api/v2/cob/"+txID+"?revisao="+bad, "", true), http.StatusBadRequest, "CobConsultaInvalida")
+	}
+	f.charges.err = cob.ErrNotFound
+	wantProblem(t, f.do(t, http.MethodGet, "/api/v2/cob/"+txID+"?revisao=9", "", true), http.StatusNotFound, "CobNaoEncontrado")
+}
+
+func TestCobWithoutLocation(t *testing.T) {
+	f := newFixture()
+	f.charges.charge.Location = cob.Location{}
+	rec := f.do(t, http.MethodGet, "/api/v2/cob/"+txID, "", true)
+	m := decodeJSON(t, rec)
+	for _, k := range []string{"loc", "location", "pixCopiaECola"} {
+		if _, ok := m[k]; ok {
+			t.Errorf("%s present on a charge without location: %v", k, m)
+		}
+	}
+}
+
+func TestListCob(t *testing.T) {
+	from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	f := newFixture()
+	f.charges.list = []cob.Charge{activeCharge(), activeCharge()}
+	f.charges.total = 12
+	rec := f.do(t, http.MethodGet, "/api/v2/cob?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z&cpf=12345678909"+
+		"&status=ATIVA&locationPresente=true&paginacao.paginaAtual=1&paginacao.itensPorPagina=5", "", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	q := f.charges.listQ
+	if q.AccountID != anaID || !q.From.Equal(from) || !q.To.Equal(from.Add(24*time.Hour)) || q.CPF != "12345678909" ||
+		q.CNPJ != "" || q.Status != pix.CobActive || q.LocationPresent == nil || !*q.LocationPresent || q.Limit != 5 || q.Offset != 5 {
+		t.Errorf("query = %+v", q)
+	}
+	var v struct {
+		Parametros struct {
+			CPF              string `json:"cpf"`
+			Status           string `json:"status"`
+			LocationPresente *bool  `json:"locationPresente"`
+			Paginacao        struct {
+				QuantidadeDePaginas int `json:"quantidadeDePaginas"`
+			} `json:"paginacao"`
+		} `json:"parametros"`
+		Cobs []struct {
+			TxID          string `json:"txid"`
+			PixCopiaECola string `json:"pixCopiaECola"`
+			Loc           struct {
+				ID int64 `json:"id"`
+			} `json:"loc"`
+		} `json:"cobs"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	p := v.Parametros
+	if p.CPF != "12345678909" || p.Status != pix.CobActive || p.LocationPresente == nil || p.Paginacao.QuantidadeDePaginas != 3 {
+		t.Errorf("parametros = %+v", p)
+	}
+	if len(v.Cobs) != 2 || v.Cobs[0].TxID != txID || v.Cobs[0].PixCopiaECola != "brcode:"+txID || v.Cobs[0].Loc.ID != 7 {
+		t.Errorf("cobs = %+v", v.Cobs)
+	}
+
+	f = newFixture()
+	rec = f.do(t, http.MethodGet, "/api/v2/cob?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", "", true)
+	if !strings.Contains(rec.Body.String(), `"cobs":[]`) || f.charges.listQ.Limit != 100 || f.charges.listQ.LocationPresent != nil {
+		t.Errorf("empty list: %s, query %+v", rec.Body.String(), f.charges.listQ)
+	}
+}
+
+func TestListCobInvalid(t *testing.T) {
+	const window = "inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z"
+	for name, query := range map[string]string{
+		"no window":        "",
+		"cpf and cnpj":     window + "&cpf=12345678909&cnpj=12345678000195",
+		"locationPresente": window + "&locationPresente=talvez",
+		"page":             window + "&paginacao.itensPorPagina=0",
+	} {
+		f := newFixture()
+		wantProblem(t, f.do(t, http.MethodGet, "/api/v2/cob?"+query, "", true), http.StatusBadRequest, "CobConsultaInvalida")
+		if f.charges.accountID != "" {
+			t.Errorf("%s: listed anyway", name)
+		}
+	}
+	f := newFixture()
+	f.charges.err = fmt.Errorf("%w: status", cob.ErrInvalid)
+	wantProblem(t, f.do(t, http.MethodGet, "/api/v2/cob?"+window+"&status=PAGA", "", true), http.StatusBadRequest, "CobConsultaInvalida")
+	f.charges.err = errors.New("db down")
+	wantProblem(t, f.do(t, http.MethodGet, "/api/v2/cob?"+window, "", true), http.StatusInternalServerError, "ErroInternoDoServidor")
+	f = newFixture()
+	f.charges.list = []cob.Charge{activeCharge()}
+	f.charges.brErr = errors.New("no account")
+	wantProblem(t, f.do(t, http.MethodGet, "/api/v2/cob?"+window, "", true), http.StatusInternalServerError, "ErroInternoDoServidor")
+}
+
+func TestListLoc(t *testing.T) {
+	f := newFixture()
+	f.charges.locs = []cob.Location{{ID: 7, Token: "tok7", TxID: txID, CreatedAt: created}, {ID: 8, Token: "tok8", CreatedAt: created}}
+	f.charges.total = 2
+	rec := f.do(t, http.MethodGet, "/api/v2/loc?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z&txIdPresente=false&tipoCob=cob"+
+		"&paginacao.paginaAtual=0&paginacao.itensPorPagina=2", "", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	if q := f.charges.locQ; q.AccountID != anaID || q.TxIDPresent == nil || *q.TxIDPresent || q.Limit != 2 || q.Offset != 0 {
+		t.Errorf("query = %+v", q)
+	}
+	m := decodeJSON(t, rec)
+	params := m["parametros"].(map[string]any)
+	if params["txIdPresente"] != false || params["tipoCob"] != "cob" ||
+		params["paginacao"].(map[string]any)["quantidadeDePaginas"].(float64) != 1 {
+		t.Errorf("parametros = %v", params)
+	}
+	locs := m["loc"].([]any)
+	if len(locs) != 2 || locs[0].(map[string]any)["txid"] != txID || locs[1].(map[string]any)["location"] != locBase+"tok8" {
+		t.Errorf("loc = %v", locs)
+	}
+}
+
+func TestListLocInvalid(t *testing.T) {
+	const window = "inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z"
+	for _, query := range []string{"", window + "&txIdPresente=x", window + "&tipoCob=cobv"} {
+		f := newFixture()
+		wantProblem(t, f.do(t, http.MethodGet, "/api/v2/loc?"+query, "", true), http.StatusBadRequest, "PayloadLocationConsultaInvalida")
+	}
+	f := newFixture()
+	f.charges.locErr = fmt.Errorf("%w: page", cob.ErrInvalid)
+	wantProblem(t, f.do(t, http.MethodGet, "/api/v2/loc?"+window, "", true), http.StatusBadRequest, "PayloadLocationConsultaInvalida")
+	f.charges.locErr = errors.New("db down")
+	wantProblem(t, f.do(t, http.MethodGet, "/api/v2/loc?"+window, "", true), http.StatusInternalServerError, "ErroInternoDoServidor")
+}
+
+func TestUnbindLoc(t *testing.T) {
+	f := newFixture()
+	rec := f.do(t, http.MethodDelete, "/api/v2/loc/7/txid", "", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	if m := decodeJSON(t, rec); m["id"].(float64) != 7 || m["txid"] != nil || f.charges.unboundID != 7 {
+		t.Errorf("loc = %v, unbound %d", m, f.charges.unboundID)
+	}
+	wantProblem(t, f.do(t, http.MethodDelete, "/api/v2/loc/x/txid", "", true), http.StatusNotFound, "PayloadLocationNaoEncontrado")
+	f.charges.locErr = cob.ErrLocationNotFound
+	wantProblem(t, f.do(t, http.MethodDelete, "/api/v2/loc/9/txid", "", true), http.StatusNotFound, "PayloadLocationNaoEncontrado")
 }
 
 func TestPatchCobInvalid(t *testing.T) {
 	tests := []struct{ name, body string }{
 		{"other status", `{"status":"CONCLUIDA"}`},
-		{"loc", `{"loc":{"id":8}}`},
 		{"bad valor", `{"valor":{"original":"1.5"}}`},
 		{"unknown field", `{"nope":true}`},
 	}
@@ -721,6 +922,9 @@ func TestListPix(t *testing.T) {
 		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
 	}
 	want := payment.ReceivedQuery{AccountID: anaID, From: from, To: to, TxID: txID, Limit: 10, Offset: 20}
+	if q := f.payments.q; q.PayerTaxID != "" || q.TxIDPresent != nil || q.ReturnPresent != nil {
+		t.Errorf("filters without asking = %+v", q)
+	}
 	if q := f.payments.q; q.AccountID != want.AccountID || !q.From.Equal(from) || !q.To.Equal(to) ||
 		q.TxID != want.TxID || q.Limit != want.Limit || q.Offset != want.Offset {
 		t.Errorf("query = %+v, want %+v", q, want)
@@ -754,6 +958,28 @@ func TestListPix(t *testing.T) {
 	}
 	if len(v.Pix) != 1 || v.Pix[0].EndToEndID != "E1" || v.Pix[0].Valor != "3.00" {
 		t.Errorf("pix = %+v", v.Pix)
+	}
+}
+
+func TestListPixFilters(t *testing.T) {
+	f := newFixture()
+	f.payments.list = []payment.Payment{{EndToEndID: "E1", ReceivedKey: anaKey, AmountCents: 300}}
+	rec := f.do(t, http.MethodGet, "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z&cnpj=12345678000195"+
+		"&txIdPresente=true&devolucaoPresente=false", "", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	q := f.payments.q
+	if q.PayerTaxID != "12345678000195" || q.TxIDPresent == nil || !*q.TxIDPresent || q.ReturnPresent == nil || *q.ReturnPresent {
+		t.Errorf("query = %+v", q)
+	}
+	m := decodeJSON(t, rec)
+	params := m["parametros"].(map[string]any)
+	if params["cnpj"] != "12345678000195" || params["txIdPresente"] != true || params["devolucaoPresente"] != false {
+		t.Errorf("parametros = %v", params)
+	}
+	if got := m["pix"].([]any)[0].(map[string]any)["chave"]; got != anaKey {
+		t.Errorf("chave = %v", got)
 	}
 }
 
@@ -791,6 +1017,9 @@ func TestListPixInvalid(t *testing.T) {
 		{"itensPorPagina not a number", window + "&paginacao.itensPorPagina=dez"},
 		{"paginaAtual above the limit", window + "&paginacao.paginaAtual=1000001"},
 		{"huge paginaAtual", window + "&paginacao.paginaAtual=9223372036854775807"},
+		{"cpf and cnpj", window + "&cpf=12345678909&cnpj=12345678000195"},
+		{"txIdPresente", window + "&txIdPresente=sim"},
+		{"devolucaoPresente", window + "&devolucaoPresente=2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -840,6 +1069,9 @@ func TestGetPix(t *testing.T) {
 	}
 	if _, ok := m["txid"]; ok {
 		t.Errorf("txid present without one: %v", m)
+	}
+	if _, ok := m["chave"]; ok {
+		t.Errorf("chave present without one: %v", m)
 	}
 	if f.payments.e2eID != "E9" {
 		t.Errorf("e2eid asked = %q", f.payments.e2eID)

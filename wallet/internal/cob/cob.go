@@ -55,8 +55,8 @@ type Charge struct {
 	AccountID    string
 	TxID         string
 	Revision     int
-	Status       string // ATIVA, REMOVIDA_PELO_USUARIO_RECEBEDOR or REMOVIDA_PELO_PSP as stored; Get gives CONCLUIDA when paid
-	Location     Location
+	Status       string   // ATIVA, REMOVIDA_PELO_USUARIO_RECEBEDOR or REMOVIDA_PELO_PSP as stored; Get gives CONCLUIDA when paid
+	Location     Location // ID 0 when the charge was unbound from its location
 	Key          string
 	AmountCents  int64
 	Editable     bool // modalidadeAlteracao 1
@@ -101,6 +101,13 @@ type Store interface {
 	UpdateCharge(ctx context.Context, c Charge) (bool, error)
 	// SetStatus changes the status of an ATIVA charge, keeping its revision; false when it is not ATIVA anymore.
 	SetStatus(ctx context.Context, accountID, txID, status string) (bool, error)
+	// ChargeRevision is the charge as the given revision left it.
+	ChargeRevision(ctx context.Context, accountID, txID string, revision int) (Charge, bool, error)
+	// Charges lists the charges of an account, oldest first, with the total that match.
+	Charges(ctx context.Context, q ListQuery) ([]Charge, int, error)
+	Locations(ctx context.Context, q LocationQuery) ([]Location, int, error)
+	// Unbind frees the location from its charge, if it has one; false when the account has no such location.
+	Unbind(ctx context.Context, accountID string, id int64) (Location, bool, error)
 }
 
 type Service struct {
@@ -121,8 +128,12 @@ func New(accounts Accounts, keys Keys, payments Payments, store Store, signer Si
 	}
 }
 
-// BRCode is the dynamic QR code of c ("pixCopiaECola"): its location, the holder's name, and one payment only.
+// BRCode is the dynamic QR code of c ("pixCopiaECola"): its location, the holder's name, and one payment only. A charge
+// without a location has none: "".
 func (s *Service) BRCode(ctx context.Context, c Charge) (string, error) {
+	if c.Location.ID == 0 {
+		return "", nil
+	}
 	a, err := s.accounts.Account(ctx, c.AccountID)
 	if err != nil {
 		return "", err
@@ -240,6 +251,7 @@ type Revision struct {
 	PayerRequest *string
 	Info         *[]pix.InfoAdicional
 	Debtor       **pix.Devedor
+	LocationID   *int64
 }
 
 // Revise changes an active charge that was not paid, and counts a revision.
@@ -261,6 +273,17 @@ func (s *Service) Revise(ctx context.Context, accountID, txID string, r Revision
 	if r.Remove {
 		c.Status = pix.CobRemovedByUser
 	}
+	if r.LocationID != nil && *r.LocationID != c.Location.ID {
+		l, err := s.GetLocation(ctx, accountID, *r.LocationID)
+		if err != nil {
+			return Charge{}, err
+		}
+		if l.TxID != "" {
+			return Charge{}, fmt.Errorf("%w: location %d is bound to another charge", ErrInvalid, l.ID)
+		}
+		l.TxID = txID
+		c.Location = l
+	}
 	if err := s.check(ctx, c); err != nil {
 		return Charge{}, err
 	}
@@ -270,7 +293,7 @@ func (s *Service) Revise(ctx context.Context, accountID, txID string, r Revision
 		return Charge{}, err
 	}
 	if !updated {
-		return Charge{}, fmt.Errorf("%w: the charge changed meanwhile, read it again", ErrInvalid)
+		return Charge{}, fmt.Errorf("%w: the charge or its location changed meanwhile, read it again", ErrInvalid)
 	}
 	return c, nil
 }
@@ -290,7 +313,13 @@ func (s *Service) Get(ctx context.Context, accountID, txID string) (Charge, erro
 	if !found {
 		return Charge{}, ErrNotFound
 	}
-	c.Paid, _, err = s.payments.ReceivedPix(ctx, payment.ReceivedQuery{AccountID: accountID, TxID: txID})
+	return s.complete(ctx, c)
+}
+
+// complete reads the payments received for a stored charge, and gives its status as of now.
+func (s *Service) complete(ctx context.Context, c Charge) (Charge, error) {
+	var err error
+	c.Paid, _, err = s.payments.ReceivedPix(ctx, payment.ReceivedQuery{AccountID: c.AccountID, TxID: c.TxID})
 	if err != nil {
 		return Charge{}, err
 	}
@@ -302,6 +331,106 @@ func (s *Service) Get(ctx context.Context, accountID, txID string) (Charge, erro
 		return c, nil
 	}
 	return s.removeIfOrphan(ctx, c)
+}
+
+// GetRevision reads a charge as the given revision left it (GET /cob/{txid}?revisao=N); the current one is read as Get
+// does, an earlier one as it was stored, without payments.
+func (s *Service) GetRevision(ctx context.Context, accountID, txID string, revision int) (Charge, error) {
+	c, err := s.Get(ctx, accountID, txID)
+	if err != nil || revision == c.Revision {
+		return c, err
+	}
+	if revision < 0 || revision > c.Revision {
+		return Charge{}, fmt.Errorf("%w: revision %d", ErrNotFound, revision)
+	}
+	old, found, err := s.store.ChargeRevision(ctx, accountID, txID, revision)
+	if err != nil {
+		return Charge{}, err
+	}
+	if !found { // made before revisions were kept
+		return Charge{}, fmt.Errorf("%w: revision %d", ErrNotFound, revision)
+	}
+	return old, nil
+}
+
+const maxListPage = 1000
+
+// ListQuery selects the charges of an account created in [From, To) (GET /cob). Status is as Get gives it.
+type ListQuery struct {
+	AccountID       string
+	From, To        time.Time
+	CPF, CNPJ       string // of the devedor
+	LocationPresent *bool
+	Status          string
+	Limit, Offset   int
+}
+
+// List reads the charges of an account as Get does, oldest first, with the total that match.
+//
+// The status filter reads what is stored, with CONCLUIDA for a paid charge: a charge found orphan while listing (see
+// removeIfOrphan) is listed as REMOVIDA_PELO_PSP even under status ATIVA.
+func (s *Service) List(ctx context.Context, q ListQuery) ([]Charge, int, error) {
+	switch q.Status {
+	case "", pix.CobActive, pix.CobConcluded, pix.CobRemovedByUser, pix.CobRemovedByPSP:
+	default:
+		return nil, 0, fmt.Errorf("%w: status %q", ErrInvalid, q.Status)
+	}
+	if err := checkPage(q.AccountID, q.From, q.To, q.Limit, q.Offset); err != nil {
+		return nil, 0, err
+	}
+	if q.CPF != "" && q.CNPJ != "" {
+		return nil, 0, fmt.Errorf("%w: cpf or cnpj, not both", ErrInvalid)
+	}
+	list, total, err := s.store.Charges(ctx, q)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i, c := range list {
+		if list[i], err = s.complete(ctx, c); err != nil {
+			return nil, 0, err
+		}
+	}
+	return list, total, nil
+}
+
+// LocationQuery selects the locations of an account created in [From, To) (GET /loc).
+type LocationQuery struct {
+	AccountID     string
+	From, To      time.Time
+	TxIDPresent   *bool
+	Limit, Offset int
+}
+
+func (s *Service) Locations(ctx context.Context, q LocationQuery) ([]Location, int, error) {
+	if err := checkPage(q.AccountID, q.From, q.To, q.Limit, q.Offset); err != nil {
+		return nil, 0, err
+	}
+	return s.store.Locations(ctx, q)
+}
+
+func checkPage(accountID string, from, to time.Time, limit, offset int) error {
+	switch {
+	case accountID == "":
+		return fmt.Errorf("%w: account required", ErrInvalid)
+	case !from.Before(to):
+		return fmt.Errorf("%w: inicio before fim", ErrInvalid)
+	case limit < 1 || limit > maxListPage || offset < 0:
+		return fmt.Errorf("%w: page out of range", ErrInvalid)
+	}
+	return nil
+}
+
+// Unbind frees a location from its charge (DELETE /loc/{id}/txid); the charge stays, with no location, until a PATCH
+// gives it one. Repeating it changes nothing.
+func (s *Service) Unbind(ctx context.Context, accountID string, id int64) (Location, error) {
+	l, found, err := s.store.Unbind(ctx, accountID, id)
+	if err != nil {
+		return Location{}, err
+	}
+	if !found {
+		return Location{}, ErrLocationNotFound
+	}
+	return l, nil
 }
 
 // removeIfOrphan removes an active charge whose chave left the account, or whose account is not active anymore: a payer
