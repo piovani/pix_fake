@@ -319,6 +319,15 @@ func TestControl(t *testing.T) {
 	if status, _ := call(t, "POST", e.srv.URL+"/mock/charges", `{"participant":"99000002","account":"00456789","key":"k","editable":true}`); status != 201 {
 		t.Errorf("editable without amount: %d", status)
 	}
+	if _, err := e.store.ReserveCharge(context.Background(), alfa, txid, "E1"); err != nil {
+		t.Fatal(err)
+	}
+	if status, got := call(t, "DELETE", e.srv.URL+"/mock/charges/99000002/"+txid, ""); status != 409 || got["error"] != "charge has a payment in progress" {
+		t.Fatalf("delete while a payment holds it: %d %v", status, got)
+	}
+	if err := e.store.ReleaseCharge(context.Background(), alfa, txid, "E1"); err != nil {
+		t.Fatal(err)
+	}
 	if status, _ := call(t, "DELETE", e.srv.URL+"/mock/charges/99000002/"+txid, ""); status != 204 {
 		t.Fatalf("delete: %d", status)
 	}

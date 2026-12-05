@@ -74,6 +74,18 @@ func (r *Repository) ConcludeCharge(ctx context.Context, participant, txID, endT
 
 func (r *Repository) RemoveCharge(ctx context.Context, participant, txID string) (bool, error) {
 	tag, err := r.pool.Exec(ctx, `UPDATE charges SET status = 'REMOVIDA_PELO_USUARIO_RECEBEDOR'
-		WHERE participant = $1 AND tx_id = $2 AND status = 'ATIVA'`, participant, txID)
-	return tag.RowsAffected() == 1, err
+		WHERE participant = $1 AND tx_id = $2 AND status = 'ATIVA' AND reserved_by IS NULL`, participant, txID)
+	if err != nil || tag.RowsAffected() == 1 {
+		return err == nil, err
+	}
+	var held bool
+	err = r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM charges
+		WHERE participant = $1 AND tx_id = $2 AND status = 'ATIVA' AND reserved_by IS NOT NULL)`, participant, txID).Scan(&held)
+	if err != nil {
+		return false, err
+	}
+	if held {
+		return false, charge.ErrInProgress
+	}
+	return false, nil
 }

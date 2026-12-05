@@ -135,6 +135,34 @@ func Run(t *testing.T, newStore func(t *testing.T) Resetter) {
 		}
 	})
 
+	t.Run("remove while held", func(t *testing.T) {
+		s := newStore(t)
+		if err := s.CreateCharge(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.ReserveCharge(ctx, c.Participant, c.TxID, "E1"); err != nil || !ok {
+			t.Fatalf("reserve: %v %v", ok, err)
+		}
+		if ok, err := s.RemoveCharge(ctx, c.Participant, c.TxID); !errors.Is(err, charge.ErrInProgress) || ok {
+			t.Fatalf("remove a held charge: %v %v", ok, err)
+		}
+		if got, _ := s.Charge(ctx, c.Participant, c.TxID); got.Status != charge.Active || got.ReservedBy != "E1" {
+			t.Fatalf("after refused removal = %+v", got)
+		}
+		if err := s.ReleaseCharge(ctx, c.Participant, c.TxID, "E1"); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.RemoveCharge(ctx, c.Participant, c.TxID); err != nil || !ok {
+			t.Fatalf("remove after release: %v %v", ok, err)
+		}
+		if ok, err := s.RemoveCharge(ctx, c.Participant, c.TxID); err != nil || ok {
+			t.Fatalf("remove twice: %v %v", ok, err)
+		}
+		if ok, err := s.RemoveCharge(ctx, c.Participant, "nope"); err != nil || ok {
+			t.Fatalf("remove unknown: %v %v", ok, err)
+		}
+	})
+
 	t.Run("concurrent reservations", func(t *testing.T) {
 		s := newStore(t)
 		if err := s.CreateCharge(ctx, c); err != nil {

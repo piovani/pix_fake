@@ -417,7 +417,18 @@ func (s *Store) ConcludeCharge(_ context.Context, participant, txID, endToEndID 
 }
 
 func (s *Store) RemoveCharge(_ context.Context, participant, txID string) (bool, error) {
-	return s.setCharge(participant, txID, func(c *charge.Charge) bool { c.Status = charge.Removed; return true }), nil
+	var held bool
+	removed := s.setCharge(participant, txID, func(c *charge.Charge) bool {
+		if held = c.ReservedBy != ""; held {
+			return false
+		}
+		c.Status = charge.Removed
+		return true
+	})
+	if held {
+		return false, charge.ErrInProgress
+	}
+	return removed, nil
 }
 
 // setCharge applies change to an active charge under the lock; change says whether it changed anything.

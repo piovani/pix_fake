@@ -20,6 +20,8 @@ var (
 	ErrNotFound = errors.New("charge: not found")
 	ErrExists   = errors.New("charge: txid already used")
 	ErrInvalid  = errors.New("charge: invalid")
+	// ErrInProgress is an active charge held by a payment in flight: it cannot be removed until that payment ends.
+	ErrInProgress = errors.New("charge: has a payment in progress")
 	// ErrUnavailable is the DICT not answering whether the key is the account's.
 	ErrUnavailable = errors.New("charge: DICT unavailable")
 )
@@ -70,6 +72,8 @@ type Store interface {
 	ReleaseCharge(ctx context.Context, participant, txID, endToEndID string) error
 	// ConcludeCharge concludes an active charge held by endToEndID; false otherwise.
 	ConcludeCharge(ctx context.Context, participant, txID, endToEndID string, at time.Time) (bool, error)
+	// RemoveCharge removes an active charge; false when it is not active (or unknown), ErrInProgress when a payment
+	// holds it.
 	RemoveCharge(ctx context.Context, participant, txID string) (bool, error)
 }
 

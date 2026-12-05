@@ -135,6 +135,8 @@ func (s *Service) Control() http.Handler {
 	mux.HandleFunc("DELETE /mock/charges/{ispb}/{txid}", func(w http.ResponseWriter, r *http.Request) {
 		removed, err := s.Remove(r.Context(), r.PathValue("ispb"), r.PathValue("txid"))
 		switch {
+		case errors.Is(err, ErrInProgress):
+			fail(w, http.StatusConflict, "charge has a payment in progress")
 		case err != nil:
 			fail(w, http.StatusInternalServerError, err.Error())
 		case !removed:
