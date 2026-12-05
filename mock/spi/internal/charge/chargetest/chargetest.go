@@ -81,6 +81,24 @@ func Run(t *testing.T, newStore func(t *testing.T) Resetter) {
 		}
 	})
 
+	t.Run("a troco", func(t *testing.T) {
+		s := newStore(t)
+		troco := c
+		troco.Editable = false
+		troco.Withdrawal = charge.Withdrawal{Kind: charge.KindTroco, CashCents: 5000, AgentMode: "AGTEC", Facilitator: "99000002"}
+		if err := s.CreateCharge(ctx, troco); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Charge(ctx, troco.Participant, troco.TxID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got.CreatedAt = at
+		if got != troco {
+			t.Fatalf("read = %+v\nwant %+v", got, troco)
+		}
+	})
+
 	t.Run("conclude once", func(t *testing.T) {
 		s := newStore(t)
 		if err := s.CreateCharge(ctx, c); err != nil {

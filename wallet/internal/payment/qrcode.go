@@ -158,8 +158,8 @@ func (s *Service) resolveCharge(ctx context.Context, accountID, location string)
 		return QRResolution{}, fmt.Errorf("%w at %s", ErrChargeExpired, p.ExpiresAt().Format(time.RFC3339))
 	case !dynamicTxID.MatchString(p.TxID):
 		return QRResolution{}, fmt.Errorf("%w: txid of a charge has 26 to 35 letters and digits", ErrQRCodeInvalid)
-	case len(p.Valor.Retirada) > 0 && string(p.Valor.Retirada) != "null":
-		return QRResolution{}, fmt.Errorf("%w: Pix Saque and Pix Troco", ErrQRCodeUnsupported)
+	case p.Valor.Retirada != nil:
+		return s.resolveWithdrawal(ctx, accountID, p, token)
 	case !cobAmount.MatchString(p.Valor.Original):
 		return QRResolution{}, fmt.Errorf("%w: valor.original %q", ErrQRCodeInvalid, p.Valor.Original)
 	}

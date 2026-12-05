@@ -407,7 +407,7 @@ func TestPayDynamicQRCodeRefused(t *testing.T) {
 			c.payload.Calendario.Criacao = f.clock.Add(-2 * time.Hour)
 		}, ErrChargeExpired},
 		"short txid":       {func(_ *fixture, c *fakeCharges) { c.payload.TxID = "abc" }, ErrQRCodeInvalid},
-		"withdrawal":       {func(_ *fixture, c *fakeCharges) { c.payload.Valor.Retirada = []byte(`{"saque":{}}`) }, ErrQRCodeUnsupported},
+		"empty withdrawal": {func(_ *fixture, c *fakeCharges) { c.payload.Valor.Retirada = &pix.Retirada{} }, ErrQRCodeInvalid},
 		"amount format":    {func(_ *fixture, c *fakeCharges) { c.payload.Valor.Original = "12" }, ErrQRCodeInvalid},
 		"zero, fixed":      {func(_ *fixture, c *fakeCharges) { c.payload.Valor.Original = "0.00" }, ErrQRCodeInvalid},
 		"key not in DICT":  {func(f *fixture, _ *fakeCharges) { f.dict.err = pix.ErrNotFound }, ErrKeyNotFound},

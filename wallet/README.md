@@ -79,7 +79,8 @@ Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `
   free text; nothing is stored. `ResolveQRCode` reads one (the "Pix Copia e Cola" text) and resolves its key: the
   payment must have the code's amount, if it sets one, and goes as `QRES` with the `tx_id` in the `pacs.008`. A code of
   another customer of the wallet makes a book transfer, reported as `QRES`. Received payments keep their `initiation`
-  and `tx_id`, so the receiver can reconcile them. Composite codes and Pix Saque are refused (`UNIMPLEMENTED`).
+  and `tx_id`, so the receiver can reconcile them. Composite codes and the Pix Saque of a static code (`fss`) are refused
+  (`UNIMPLEMENTED`); Pix Saque and Troco go by dynamic code, see [Pix Saque and Pix Troco](#pix-saque-and-pix-troco).
   Dynamic codes are read at their location, see [API Pix](#api-pix).
 - **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left). A
   `pacs.004` from another bank credits the payer on `ACCC`.
@@ -159,8 +160,8 @@ by account number. `devolucaoPresente` counts every return asked for, whatever b
 
 Simplifications against the real API:
 
-- No `lotecobv`, `rec`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` and no
-  `componentesValor` in the Pix object.
+- No `lotecobv`, `rec`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` in the Pix object,
+  and `componentesValor` only for a Pix Saque or Troco.
 - `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
   is listed appears under `status=ATIVA`, with its new status.
 - Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`.
@@ -189,7 +190,6 @@ Errors:
   `REMOVIDA_PELO_PSP`), `CHARGE_EXPIRED` or `CHARGE_NOT_FOUND`.
 - `INVALID_ARGUMENT`: a bad signature or payload, a txid that is not 26 to 35 letters and digits, or a zero charge the
   payer cannot change.
-- `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`).
 - `UNAVAILABLE`: the location cannot be reached.
 
 ### Pix Cobrança (cobv)
@@ -247,6 +247,40 @@ rebate, discount, interest, fine, final) to show; `amount_cents` is `valor.final
 |----------|---------|-|
 | `WALLET_PAYER_MUNICIPALITY` | `3550308` (São Paulo) | the IBGE code the wallet tells a receiver its payers are in (`codMun`); the wallet keeps no addresses |
 | `WALLET_COBV_ALLOW_PAST_DUE` | `false` | for tests only: a cobv may be made with a due date already gone, which the API Pix refuses, to see the fine and the interest (`make e2e` does so) |
+
+### Pix Saque and Pix Troco
+
+Cash handed to the payer by an agent (a store, `AGTEC`; another company or a banking correspondent, `AGTOT`; or the
+facilitator itself, `AGPSS`) of a withdrawal service facilitator, paid by a dynamic QR code whose immediate charge has
+`valor.retirada` (Manual de Padrões para Iniciação do Pix 2.10.0, sections 2.7.1.1 and 3.2.2):
+
+- **Saque**: `valor.original` `0.00` and the cash in `retirada.saque`.
+- **Troco**: the purchase in `valor.original`, above zero, and the cash in `retirada.troco` (agent `AGTEC` or `AGTOT`).
+- Never both. `valor.modalidadeAlteracao` is 0; the cash may be left to the payer with `retirada.(saque|troco).modalidadeAlteracao`
+  1 (its `valor` then a suggestion, or `0.00`). `modalidadeAgente` and `prestadorDoServicoDeSaque` (an ISPB) are required.
+
+**As the payer's PSP.** `ResolveQRCode` returns `withdrawal` (kind `SAQUE` or `TROCO`, `cash_cents`, `purchase_cents`,
+`cash_editable`, `agent_mode`, `facilitator`); `amount_cents` is purchase plus cash, or, when the payer chooses the cash,
+the suggestion with `amount_editable`. `CreatePayment` takes the total: the cash is what it leaves above the purchase, and
+must be above zero. The `pacs.008` goes with `Purp` `OTHR` (saque) or `GSCB` (troco), and in `RmtInf/Strd` the agent's
+modality (`AGPSS` written `AGFSS`, as the catalog asks), the facilitator in `Issr`, and the amounts by reason: `VLDN` the
+cash, `VLCP` the purchase (troco only), adding up to `IntrBkSttlmAmt`. The cash is limited per transaction, by day and
+from 20:00 to 06:00 in Brasília; above the limit both calls are `INVALID_ARGUMENT`. The payment keeps its `withdrawal`
+(`payments.withdrawal`), sent or received.
+
+**As the agent's PSP.** A customer of the wallet makes the charge in the API Pix (`PUT /cob/{txid}` with
+`valor.retirada`); the facilitator must be the wallet (`WALLET_ISPB`), which pays the agent back. A `PATCH` may replace
+`valor.retirada`. On receipt the wallet refuses with `INDT` a payment whose purpose, agent, facilitator, purchase or cash
+differs from the charge (or a plain payment of it, or a saque or troco of a plain charge). `GET /pix` shows the received
+ones' `componentesValor` (`original` the purchase, and `saque` or `troco`).
+
+Not done: the static code's Pix Saque (`fss`), returns with reason `SL02`, and the operational cost reimbursement
+between the facilitator and the payer's PSP, outside the SPI.
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_WITHDRAWAL_DAY_LIMIT_CENTS` | `50000` | the most cash of a Pix Saque or Troco from 06:00 to 20:00 in Brasília (R$ 500, the regulation's ceiling) |
+| `WALLET_WITHDRAWAL_NIGHT_LIMIT_CENTS` | `10000` | from 20:00 to 06:00 (R$ 100) |
 
 ## Pix Agendado
 

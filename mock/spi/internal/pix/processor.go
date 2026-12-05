@@ -165,6 +165,7 @@ func (p *Processor) newPayment(tx iso.CreditTransfer) Payment {
 	if tx.RmtInf != nil {
 		pay.Info = tx.RmtInf.Ustrd
 	}
+	pay.Withdrawal = withdrawalOf(tx)
 	return pay
 }
 

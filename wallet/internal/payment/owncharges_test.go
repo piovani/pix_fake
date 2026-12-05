@@ -13,6 +13,7 @@ const ownTxID = "pedido42abcdefghijklmnopqrst"
 type ownCall struct {
 	account, txid string
 	cents         int64
+	withdrawal    *pix.Withdrawal
 }
 
 type fakeOwnCharges struct {
@@ -20,8 +21,8 @@ type fakeOwnCharges struct {
 	calls  []ownCall
 }
 
-func (c *fakeOwnCharges) PaymentReason(_ context.Context, accountID, txID string, cents int64) (string, error) {
-	c.calls = append(c.calls, ownCall{accountID, txID, cents})
+func (c *fakeOwnCharges) PaymentReason(_ context.Context, accountID, txID string, cents int64, w *pix.Withdrawal) (string, error) {
+	c.calls = append(c.calls, ownCall{accountID, txID, cents, w})
 	return c.reason, nil
 }
 
@@ -52,7 +53,7 @@ func TestReceiveChargeRefused(t *testing.T) {
 			if in := f.received(t); len(in) != 0 {
 				t.Fatalf("recorded: %+v", in)
 			}
-			if want := (ownCall{anaID, ownTxID, 1050}); len(charges.calls) != 1 || charges.calls[0] != want {
+			if want := (ownCall{anaID, ownTxID, 1050, nil}); len(charges.calls) != 1 || charges.calls[0] != want {
 				t.Fatalf("calls = %+v", charges.calls)
 			}
 		})
@@ -139,7 +140,7 @@ func TestBookTransferChargeRefused(t *testing.T) {
 			if !errors.Is(err, want) {
 				t.Fatalf("err = %v, want %v", err, want)
 			}
-			if want := (ownCall{brunoID, ownTxID, 2590}); len(charges.calls) != 1 || charges.calls[0] != want {
+			if want := (ownCall{brunoID, ownTxID, 2590, nil}); len(charges.calls) != 1 || charges.calls[0] != want {
 				t.Fatalf("calls = %+v", charges.calls)
 			}
 			if f.balanceOf(t, anaID) != 100000 || f.balanceOf(t, brunoID) != 50000 {
