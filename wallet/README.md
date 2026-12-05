@@ -27,6 +27,7 @@ internal/payment       payment flows and their status
 internal/brcode        the BR Code of Pix QR codes (EMV, CRC16)
 internal/med           the MED, as the payer's and as the payee's participant
 internal/schedule      scheduled payments (Pix Agendado) and the occurrences other products schedule
+internal/automatic     Pix Automático as the payer's PSP: authorizations, charges (pain.009 to pain.014)
 internal/pix           DICT and SPI clients, ISO 20022 messages, the location reader of dynamic QR codes
 internal/cob           immediate charges (cob), charges with a due date (cobv) and their locations, as the receiver's PSP
 internal/pixapi        HTTP: the API Pix (/api/v2) and the locations (/qr/v2)
@@ -59,6 +60,7 @@ turns it off.
 | `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
 | `ScheduleService` | `SchedulePayment`, `ListScheduledPayments`, `GetScheduledPayment`, `CancelScheduledPayment` |
+| `AutomaticService` | `ListAuthorizations`, `GetAuthorization`, `AcceptAuthorization`, `RejectAuthorization`, `CancelAuthorization` |
 
 Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `CreatePayment` pays the
 `resolution_id`. Money is in centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).
@@ -313,6 +315,47 @@ is reserved when scheduling.
 
 Other products schedule through the same module (`schedule.CreateSeries`, `AddOccurrence`): a series of their own kind
 whose occurrences they add, executed by the `schedule.Executor` they register in the worker.
+
+## Pix Automático
+
+The wallet is the **payer's PSP** of the Pix Automático (Manual de Fluxos, section 5; catalog `spi.5.13.2`): a company's
+PSP asks one of the wallet's customers to authorize a recurrence of charges, then sends each charge, and the wallet pays
+it on its date. The wallet does not act as the receiver's PSP (no `/rec`, `/solicrec`, `/cobr` in its API Pix). Only
+Jornada 1 is built: the request comes by message, not by a QR code.
+
+- **The request** (`pain.009`) is checked against the account (`AC01` unknown, `AC04` closed, `AC06` blocked, `SA01`
+  salary account, `AP02` another CPF/CNPJ, `AM05` a recurrence already requested) and stored `PENDING`; the wallet
+  acknowledges it at once (`pain.012` `PDNG`). It expires at the `EXPR` the receiver set (`EXPIRED`).
+- **The customer decides** with `AcceptAuthorization`, optionally with a maximum per charge (only when the amount varies,
+  and at least the receiver's minimum), or `RejectAuthorization` (`AP14`, or `AP13` when the customer does not know the
+  receiver). Accepting sends the confirmation (`pain.012` `CFDB` with `AUT1` and the municipality,
+  `WALLET_PAYER_MUNICIPALITY`) and opens the scheduled series (kind `AUTOMATIC`) its charges go into; the receiver's
+  confirmation of it is shown as `confirmed_at`. A refusal by the receiver (`AP07`) ends it `REJECTED`.
+- **Each charge** (`pain.013`) is checked against the authorization and answered with a `pain.014`: scheduled (`ACSP`)
+  for its date, or refused with `MIDI` (unknown), `MSUC` (not active), `DENC`/`CRNC` (another payer or receiver),
+  `AC05`/`AC06` (account closed or blocked), `AM09` (not the fixed amount), `AM02` (over the customer's maximum),
+  `DTED` (outside the recurrence's dates), `FCD1`/`FCD2` (more than 10, or less than 2, days ahead). A new try after the
+  due date (`NTAG`) needs a recurrence that allows it (`IRNT`), a charge sent before (`NITX`) not paid (`NIPA`) nor still
+  scheduled (`NIEC`), within 7 days of its due date (`DTNT`) and at most 3 of them (`QUNT`). The same `pain.013` again gets
+  the same answer.
+- **On the date** the worker pays it like a scheduled payment: a `pacs.008` with `NORM`, `PAGAGD`, initiation `AUTO`, the
+  `EndToEndId` and `txid` of the charge and its message, to the account it names (a book transfer when the receiver is a
+  customer of the wallet). With the balance short it tries again `WALLET_AUTOMATIC_RETRIES` times,
+  `WALLET_AUTOMATIC_RETRY_EVERY` apart, while the date lasts; then the charge ends `FAILED` (`INSUFFICIENT_FUNDS`), and
+  a day gone by is `PAST_DUE`: a new try is the receiver's to send. The charge reads `PAID` once its payment settles.
+- **Cancelling.** `CancelAuthorization` sends a `pain.011` (`SLDB`) and drops the charges not yet paid; one already sent
+  to the SPI is followed to its end. The receiver may cancel too (`pain.011`): the wallet does the same and answers
+  `CCLD` (`MD01` when it has no such authorization, `AP09` for an unknown request).
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_AUTOMATIC_RETRIES` | `3` | tries of a charge on its date while the balance is short |
+| `WALLET_AUTOMATIC_RETRY_EVERY` | `2h` | how far apart |
+| `WALLET_SCHEDULE_ALLOW_TODAY` | `false` | for tests only: also takes charges due today or tomorrow (`FCD2` asks for two days) |
+
+Not built: the journeys of a QR code (2 to 4) and their first payment, a resend on the due date after a settlement
+error (`RIFL` is checked but there is no `camt.055`/`camt.029`), one charge per cycle (a second charge of the same cycle
+is taken), business days (the dates are taken as sent) and notifying the customer.
 
 ## MED
 

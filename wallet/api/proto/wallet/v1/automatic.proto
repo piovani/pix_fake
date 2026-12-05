@@ -1,0 +1,152 @@
+syntax = "proto3";
+
+package wallet.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "pixfake/wallet/gen/wallet/v1;walletv1";
+
+// Pix Automático, the wallet as the payer's PSP. A company's PSP asks the customer, through the SPI, to authorize a
+// recurrence of charges (pain.009); the request shows up here as PENDING until the customer accepts or rejects it, or it
+// expires. Once ACTIVE, each charge the company's PSP sends (pain.013) is checked against the authorization and
+// scheduled for its due date, or refused; the worker pays it on that date, trying again along the day while the
+// balance is short. The customer can cancel an authorization at any time; the charges not yet paid are dropped.
+//
+// Dates are civil dates (YYYY-MM-DD) in Brasília (America/Sao_Paulo).
+service AutomaticService {
+  // ListAuthorizations lists the authorizations of an account, pending requests included, newest first.
+  rpc ListAuthorizations(ListAuthorizationsRequest) returns (ListAuthorizationsResponse);
+
+  // GetAuthorization returns an authorization of the account with its charges. Errors: NOT_FOUND.
+  rpc GetAuthorization(GetAuthorizationRequest) returns (GetAuthorizationResponse);
+
+  // AcceptAuthorization authorizes a pending request. Errors: NOT_FOUND, INVALID_ARGUMENT (a maximum with a fixed
+  // amount, or below the receiver's minimum), FAILED_PRECONDITION (not pending, or expired).
+  rpc AcceptAuthorization(AcceptAuthorizationRequest) returns (AcceptAuthorizationResponse);
+
+  // RejectAuthorization refuses a pending request. Errors: NOT_FOUND, FAILED_PRECONDITION.
+  rpc RejectAuthorization(RejectAuthorizationRequest) returns (RejectAuthorizationResponse);
+
+  // CancelAuthorization cancels an active authorization. Errors: NOT_FOUND, FAILED_PRECONDITION.
+  rpc CancelAuthorization(CancelAuthorizationRequest) returns (CancelAuthorizationResponse);
+}
+
+message ListAuthorizationsRequest {
+  string account_id = 1;
+}
+
+message ListAuthorizationsResponse {
+  repeated Authorization authorizations = 1;
+}
+
+message GetAuthorizationRequest {
+  string account_id = 1;
+  string authorization_id = 2;
+}
+
+message GetAuthorizationResponse {
+  Authorization authorization = 1;
+  repeated AutomaticCharge charges = 2;
+}
+
+message AcceptAuthorizationRequest {
+  string account_id = 1;
+  string authorization_id = 2;
+  // The most each charge may take; 0 for no limit. Only for a recurrence whose amount varies, and at least its
+  // minimum_amount_cents.
+  int64 max_amount_cents = 3;
+}
+
+message AcceptAuthorizationResponse {
+  Authorization authorization = 1;
+}
+
+message RejectAuthorizationRequest {
+  string account_id = 1;
+  string authorization_id = 2;
+  // The customer does not know the receiver (AP13); otherwise the customer is just not interested (AP14).
+  bool unknown_receiver = 3;
+}
+
+message RejectAuthorizationResponse {
+  Authorization authorization = 1;
+}
+
+message CancelAuthorizationRequest {
+  string account_id = 1;
+  string authorization_id = 2;
+}
+
+message CancelAuthorizationResponse {
+  Authorization authorization = 1;
+}
+
+enum AuthorizationStatus {
+  AUTHORIZATION_STATUS_UNSPECIFIED = 0;
+  AUTHORIZATION_STATUS_PENDING = 1;
+  AUTHORIZATION_STATUS_ACTIVE = 2;
+  AUTHORIZATION_STATUS_REJECTED = 3;
+  AUTHORIZATION_STATUS_CANCELLED = 4;
+  AUTHORIZATION_STATUS_EXPIRED = 5;
+}
+
+message Authorization {
+  // The idRecorrencia.
+  string id = 1;
+  string account_id = 2;
+  AuthorizationStatus status = 3;
+  string receiver_name = 4;
+  string receiver_tax_id = 5;
+  string receiver_participant = 6;
+  // WEEK, MNTH, QURT, MIAN or YEAR.
+  string frequency = 7;
+  string first_date = 8;
+  // Empty: no end.
+  string final_date = 9;
+  // Of every charge; 0 when the amount varies.
+  int64 amount_cents = 10;
+  // When the amount varies: the lowest maximum the customer may set (0 for none), and the one set.
+  int64 minimum_amount_cents = 11;
+  int64 max_amount_cents = 12;
+  string contract = 13;
+  string description = 14;
+  // The receiver may try again in the 7 days after a due date.
+  bool retries_allowed = 15;
+  // A request not answered by then expires.
+  google.protobuf.Timestamp expires_at = 16;
+  // Of a rejection (AP13, AP14, or the receiver's) or a cancellation (SLDB by the customer, SLCR by the receiver...).
+  string reason = 17;
+  // PAYER or RECEIVER.
+  string cancelled_by = 18;
+  // When the receiver's PSP confirmed the customer's acceptance.
+  google.protobuf.Timestamp confirmed_at = 19;
+  google.protobuf.Timestamp created_at = 20;
+  google.protobuf.Timestamp updated_at = 21;
+}
+
+enum AutomaticChargeStatus {
+  AUTOMATIC_CHARGE_STATUS_UNSPECIFIED = 0;
+  AUTOMATIC_CHARGE_STATUS_SCHEDULED = 1;
+  AUTOMATIC_CHARGE_STATUS_REFUSED = 2;
+  AUTOMATIC_CHARGE_STATUS_PAID = 3;
+  AUTOMATIC_CHARGE_STATUS_FAILED = 4;
+  AUTOMATIC_CHARGE_STATUS_CANCELLED = 5;
+}
+
+// A charge the receiver's PSP sent for an authorization.
+message AutomaticCharge {
+  string end_to_end_id = 1;
+  string tx_id = 2;
+  string date = 3;
+  int64 amount_cents = 4;
+  // AGND (first try), NTAG (a new try after the due date) or RIFL.
+  string purpose = 5;
+  string message = 6;
+  AutomaticChargeStatus status = 7;
+  // A refusal's pain.014 code (AM02, MSUC...), or why it was not paid (INSUFFICIENT_FUNDS, PAST_DUE, a rejection code).
+  string reason = 8;
+  // The payment made on the date; its outcome is read with PaymentService.GetPayment.
+  string payment_id = 9;
+  google.protobuf.Timestamp received_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+}

@@ -45,6 +45,8 @@ type Control struct {
 	Now          func() time.Time
 	// Charges serves /mock/charges (the simulated banks' dynamic QR codes), when set.
 	Charges http.Handler
+	// Automatic serves /mock/automatic/ (the simulated banks as receivers of the Pix Automático), when set.
+	Automatic http.Handler
 }
 
 // New creates the control API. faults is the set the API consults; when nil the control API gets one of its own.
@@ -73,6 +75,9 @@ func (c *Control) Handler() http.Handler {
 	if c.Charges != nil {
 		mux.Handle("/mock/charges", c.Charges)
 		mux.Handle("/mock/charges/", c.Charges)
+	}
+	if c.Automatic != nil {
+		mux.Handle("/mock/automatic/", c.Automatic)
 	}
 	mux.HandleFunc("/mock/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no such control endpoint: "+r.URL.Path)

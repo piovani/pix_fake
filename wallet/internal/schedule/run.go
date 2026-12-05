@@ -35,9 +35,13 @@ type Run struct {
 type failure struct {
 	reason  string
 	retryOn time.Time
+	after   time.Duration
 }
 
 func (f *failure) Error() string {
+	if f.after > 0 {
+		return fmt.Sprintf("schedule: retry in %s: %s", f.after, f.reason)
+	}
 	if f.retryOn.IsZero() {
 		return "schedule: failed: " + f.reason
 	}
@@ -50,6 +54,12 @@ func Fail(reason string) error { return &failure{reason: reason} }
 // RetryOn keeps an occurrence scheduled, for date (a civil date), with reason as its last failure.
 func RetryOn(date time.Time, reason string) error {
 	return &failure{reason: reason, retryOn: dateOf(date, time.UTC)}
+}
+
+// RetryLater keeps an occurrence scheduled for its date, not run again before after has passed, with reason as its last
+// failure (the Pix Automático tries again along the day when the balance is short).
+func RetryLater(after time.Duration, reason string) error {
+	return &failure{reason: reason, after: after}
 }
 
 // RunDue executes the occurrences due (their date is today or past, in Brasília) once the time of day of WithRunAt has
@@ -98,6 +108,8 @@ func (s *Service) execute(ctx context.Context, c Claim) {
 	switch {
 	case err == nil:
 		f = Finish{Status: Executed, PaymentID: paymentID}
+	case errors.As(err, &fail) && fail.after > 0:
+		f = Finish{Status: Scheduled, Reason: fail.reason, NotBefore: s.now().Add(fail.after)}
 	case errors.As(err, &fail) && fail.retryOn.IsZero():
 		f = Finish{Status: Failed, Reason: fail.reason}
 	case errors.As(err, &fail):
