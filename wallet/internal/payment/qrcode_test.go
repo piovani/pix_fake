@@ -214,13 +214,14 @@ func crc(s string) string {
 
 type fakeCharges struct {
 	payload pix.CobPayload
+	token   string
 	err     error
 	asked   []string
 }
 
-func (c *fakeCharges) ReadCharge(_ context.Context, location string) (pix.CobPayload, error) {
+func (c *fakeCharges) ReadCharge(_ context.Context, location string) (pix.CobPayload, string, error) {
 	c.asked = append(c.asked, location)
-	return c.payload, c.err
+	return c.payload, c.token, c.err
 }
 
 const chargeTxID = "abcdefghijklmnopqrstuvwxyz012"
@@ -235,7 +236,8 @@ func (f *fixture) charge(original string, editable bool) *fakeCharges {
 	p.Chave, p.TxID, p.Status = "bruno@example.com", chargeTxID, pix.CobActive
 	p.SolicitacaoPagador = "Número do pedido?"
 	p.InfoAdicionais = []pix.InfoAdicional{{Nome: "Mesa", Valor: "7"}, {Nome: "Garçom", Valor: "Rui"}}
-	c := &fakeCharges{payload: p}
+	p.Revisao = 2
+	c := &fakeCharges{payload: p, token: "eyJhbGciOiJQUzI1NiJ9.eyJ0eGlkIjoiYWJjIn0.c2ln"}
 	f.svc.WithCharges(c)
 	return c
 }
@@ -264,6 +266,10 @@ func TestPayDynamicQRCode(t *testing.T) {
 		r.PayerRequest != "Número do pedido?" || r.Info != "Mesa: 7; Garçom: Rui" || r.Payee.Name != "Carla Dias" ||
 		!r.ExpiresAt.Equal(f.clock.Add(59*time.Minute)) {
 		t.Fatalf("resolution = %+v", r)
+	}
+	stored, found, err := f.store.Resolution(ctx, r.ID)
+	if err != nil || !found || stored.ChargeJWS != charges.token || stored.ChargeRevision != 2 {
+		t.Fatalf("stored resolution = %+v, %v, %v; want the token read and revision 2", stored, found, err)
 	}
 	if _, err := f.svc.Pay(ctx, PayInput{ResolutionID: r.ID, AmountCents: 1}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("the BR Code's amount must be ignored: %v", err)

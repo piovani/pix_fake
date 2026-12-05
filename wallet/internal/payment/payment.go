@@ -74,6 +74,10 @@ type Resolution struct {
 	Initiation     string // DICT, or QRES for a static QR code
 	TxID           string // the receiver's reconciliation id, from the QR code
 	AmountCents    int64  // set by the QR code; 0 lets the payer choose
+	// The signed charge read at the location of a dynamic QR code, kept to settle disputes with the receiver's PSP
+	// (manual, §2.7.1.1).
+	ChargeJWS      string
+	ChargeRevision int
 }
 
 type Payment struct {
@@ -384,6 +388,11 @@ func (s *Service) checkOwnCharge(ctx context.Context, res Resolution, cents int6
 		return nil
 	case reason == "INDT":
 		return fmt.Errorf("%w: the payment does not match the charge", ErrInvalid)
+	case reason == "DUPL":
+		return fmt.Errorf("%w: refused by the receiver (%s)", ErrChargeConcluded, reason)
+	case reason == "BE17":
+		// The charge was read active moments ago, so the receiver withdrawing it is the likely cause.
+		return fmt.Errorf("%w: refused by the receiver (%s)", ErrChargeRemoved, reason)
 	}
 	return fmt.Errorf("%w: refused by the receiver (%s)", ErrChargeUnavailable, reason)
 }

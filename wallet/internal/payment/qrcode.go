@@ -26,9 +26,9 @@ var (
 	ErrChargeNotFound  = fmt.Errorf("%w: unknown at the location", ErrChargeUnavailable)
 )
 
-// Charges reads the charge of a dynamic QR code at its location, signature checked.
+// Charges reads the charge of a dynamic QR code at its location, signature checked, with the signed token as served.
 type Charges interface {
-	ReadCharge(ctx context.Context, location string) (pix.CobPayload, error)
+	ReadCharge(ctx context.Context, location string) (pix.CobPayload, string, error)
 }
 
 var (
@@ -129,7 +129,7 @@ func (s *Service) resolveCharge(ctx context.Context, accountID, location string)
 	if s.charges == nil {
 		return QRResolution{}, fmt.Errorf("%w: dynamic QR codes", ErrQRCodeUnsupported)
 	}
-	p, err := s.charges.ReadCharge(ctx, location)
+	p, token, err := s.charges.ReadCharge(ctx, location)
 	switch {
 	case errors.Is(err, pix.ErrChargeNotFound):
 		return QRResolution{}, ErrChargeNotFound
@@ -163,6 +163,7 @@ func (s *Service) resolveCharge(ctx context.Context, accountID, location string)
 	}
 	res, err := s.resolve(ctx, Resolution{
 		AccountID: accountID, Key: p.Chave, Initiation: InitiationDynamic, TxID: p.TxID, AmountCents: fixed,
+		ChargeJWS: token, ChargeRevision: p.Revisao,
 	})
 	if err != nil {
 		return QRResolution{}, err

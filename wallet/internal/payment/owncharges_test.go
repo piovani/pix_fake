@@ -129,7 +129,7 @@ func (f *fixture) resolveOwnCharge(t *testing.T, fixed int64) Resolution {
 }
 
 func TestBookTransferChargeRefused(t *testing.T) {
-	for code, want := range map[string]error{"BE17": ErrChargeUnavailable, "DUPL": ErrChargeUnavailable, "INDT": ErrInvalid} {
+	for code, want := range map[string]error{"BE17": ErrChargeRemoved, "DUPL": ErrChargeConcluded, "INDT": ErrInvalid} {
 		t.Run(code, func(t *testing.T) {
 			f := newFixture(t)
 			charges := f.withOwnCharges(code)

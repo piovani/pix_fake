@@ -50,10 +50,10 @@ func (p *Postgres) SaveResolution(ctx context.Context, r Resolution) (Resolution
 	}
 	err = p.pool.QueryRow(ctx, `
 		INSERT INTO resolutions (account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id,
-			initiation, tx_id, amount_cents)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			initiation, tx_id, amount_cents, charge_jws, charge_revision)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING id`, r.AccountID, r.Key, r.EndToEndID, payee, r.ExpiresAt, r.BookTransfer, nullable(r.PayeeAccountID),
-		r.Initiation, r.TxID, r.AmountCents).Scan(&r.ID)
+		r.Initiation, r.TxID, r.AmountCents, r.ChargeJWS, r.ChargeRevision).Scan(&r.ID)
 	return r, err
 }
 
@@ -62,10 +62,11 @@ func (p *Postgres) Resolution(ctx context.Context, id string) (Resolution, bool,
 	var payee []byte
 	var payeeAccount *string
 	err := p.pool.QueryRow(ctx, `
-		SELECT id, account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id, initiation, tx_id, amount_cents
+		SELECT id, account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id, initiation, tx_id,
+			amount_cents, charge_jws, charge_revision
 		FROM resolutions WHERE id = $1`, id).
 		Scan(&r.ID, &r.AccountID, &r.Key, &r.EndToEndID, &payee, &r.ExpiresAt, &r.BookTransfer, &payeeAccount,
-			&r.Initiation, &r.TxID, &r.AmountCents)
+			&r.Initiation, &r.TxID, &r.AmountCents, &r.ChargeJWS, &r.ChargeRevision)
 	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") { // not found, or not a UUID
 		return Resolution{}, false, nil
 	}

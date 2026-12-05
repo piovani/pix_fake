@@ -2,6 +2,7 @@ package pix
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -68,9 +69,14 @@ const cobJSON = `{"revisao":1,"calendario":{"criacao":"2026-12-04T12:00:00.000Z"
 func TestReadCharge(t *testing.T) {
 	l, loc := newLocation(t)
 	l.payload = cobJSON
-	p, err := NewLocationClient("http").ReadCharge(context.Background(), loc)
+	p, token, err := NewLocationClient("http").ReadCharge(context.Background(), loc)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if parts := strings.Split(token, "."); len(parts) != 3 {
+		t.Fatalf("token = %q; want the compact JWS served", token)
+	} else if body, err := base64.RawURLEncoding.DecodeString(parts[1]); err != nil || string(body) != cobJSON {
+		t.Fatalf("token payload = %q, %v; want the charge", body, err)
 	}
 	if p.TxID != "abcdefghijklmnopqrstuvwxyz012" || p.Chave != "+5521999990003" || p.Valor.Original != "12.00" ||
 		p.Valor.ModalidadeAlteracao != 1 || p.Status != CobActive || p.Revisao != 1 || p.SolicitacaoPagador != "Pedido?" ||
@@ -109,7 +115,7 @@ func TestReadChargeRefused(t *testing.T) {
 			l, loc := newLocation(t)
 			l.payload = cobJSON
 			tt.set(l)
-			if _, err := NewLocationClient("http").ReadCharge(ctx, loc); !errors.Is(err, tt.want) {
+			if _, _, err := NewLocationClient("http").ReadCharge(ctx, loc); !errors.Is(err, tt.want) {
 				t.Fatalf("err = %v; want %v", err, tt.want)
 			}
 		})
@@ -117,14 +123,14 @@ func TestReadChargeRefused(t *testing.T) {
 
 	l, loc := newLocation(t)
 	l.payload = cobJSON
-	if _, err := NewLocationClient("https").ReadCharge(ctx, loc); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := NewLocationClient("https").ReadCharge(ctx, loc); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("https to a plain server: %v", err)
 	}
-	if _, err := NewLocationClient("http").ReadCharge(ctx, "/no-host"); !errors.Is(err, ErrChargeInvalid) {
+	if _, _, err := NewLocationClient("http").ReadCharge(ctx, "/no-host"); !errors.Is(err, ErrChargeInvalid) {
 		t.Fatalf("no host: %v", err)
 	}
 	l.srv.Close()
-	if _, err := NewLocationClient("http").ReadCharge(ctx, loc); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := NewLocationClient("http").ReadCharge(ctx, loc); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("site gone: %v", err)
 	}
 }
@@ -136,7 +142,7 @@ func TestReadChargeDoesNotFollowRedirects(t *testing.T) {
 	other, otherLoc := newLocation(t)
 	other.payload = cobJSON
 	l.redirect = "http://" + otherLoc
-	if _, err := NewLocationClient("http").ReadCharge(ctx, loc); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := NewLocationClient("http").ReadCharge(ctx, loc); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("location redirected: %v", err)
 	}
 	if n := other.hits.Load(); n != 0 {
@@ -148,7 +154,7 @@ func TestReadChargeDoesNotFollowRedirects(t *testing.T) {
 	l.payload = cobJSON
 	l.jwksRedirect = other.srv.URL + "/jwks"
 	other.signer = l.signer // the key served elsewhere is the right one: only the redirect is wrong
-	p, err := NewLocationClient("http").ReadCharge(ctx, loc)
+	p, _, err := NewLocationClient("http").ReadCharge(ctx, loc)
 	if err == nil || p.TxID != "" {
 		t.Fatalf("jku redirected: payload %+v, err %v", p, err)
 	}
@@ -178,7 +184,7 @@ func TestReadChargeRefusesBadLocation(t *testing.T) {
 		"a..b/x",
 	} {
 		t.Run(bad, func(t *testing.T) {
-			if _, err := NewLocationClient("http").ReadCharge(context.Background(), bad); !errors.Is(err, ErrChargeInvalid) {
+			if _, _, err := NewLocationClient("http").ReadCharge(context.Background(), bad); !errors.Is(err, ErrChargeInvalid) {
 				t.Fatalf("err = %v; want ErrChargeInvalid", err)
 			}
 		})
@@ -186,7 +192,7 @@ func TestReadChargeRefusesBadLocation(t *testing.T) {
 	if n := l.hits.Load(); n != 0 {
 		t.Fatalf("%d requests made for invalid locations", n)
 	}
-	if _, err := NewLocationClient("http").ReadCharge(context.Background(), loc); err != nil {
+	if _, _, err := NewLocationClient("http").ReadCharge(context.Background(), loc); err != nil {
 		t.Fatalf("valid location: %v", err)
 	}
 }
