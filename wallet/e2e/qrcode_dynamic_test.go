@@ -61,7 +61,12 @@ func (e env) alfaCharge(t *testing.T, amount string, editable bool, payerRequest
 		"participant": bankAlfa, "account": carlosAccount, "key": carlosPhone, "amount": amount, "editable": editable,
 		"tx_id": uniqueTxID("alfacob"), "expiration": 3600, "payer_request": payerRequest,
 	})
-	resp, err := http.Post(e.spi+"/mock/charges", "application/json", strings.NewReader(string(body)))
+	req, err := http.NewRequestWithContext(ctx(t), http.MethodPost, e.spi+"/mock/charges", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +80,11 @@ func (e env) alfaCharge(t *testing.T, amount string, editable bool, payerRequest
 
 func (e env) alfaChargeStatus(t *testing.T, txID string) mockCharge {
 	t.Helper()
-	resp, err := http.Get(e.spi + "/mock/charges/" + bankAlfa + "/" + txID)
+	req, err := http.NewRequestWithContext(ctx(t), http.MethodGet, e.spi+"/mock/charges/"+bankAlfa+"/"+txID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +168,10 @@ func (e env) waitCobConcluded(t *testing.T, account, txID string) walletCob {
 // removeAlfaCharge has Banco Alfa remove its charge.
 func (e env) removeAlfaCharge(t *testing.T, txID string) {
 	t.Helper()
-	req, _ := http.NewRequestWithContext(ctx(t), http.MethodDelete, e.spi+"/mock/charges/"+bankAlfa+"/"+txID, nil)
+	req, err := http.NewRequestWithContext(ctx(t), http.MethodDelete, e.spi+"/mock/charges/"+bankAlfa+"/"+txID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +185,10 @@ func (e env) removeAlfaCharge(t *testing.T, txID string) {
 // cobPayload reads a charge's location of the wallet, the way a payer's bank does, and checks its JWS.
 func (e env) cobPayload(t *testing.T, location string) pix.CobPayload {
 	t.Helper()
-	req, _ := http.NewRequestWithContext(ctx(t), http.MethodGet, "http://"+location, nil)
+	req, err := http.NewRequestWithContext(ctx(t), http.MethodGet, "http://"+location, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -343,6 +358,7 @@ func TestPayDynamicQRCodeOfTheWallet(t *testing.T) {
 	}
 }
 
+// The API Pix refuses a call without an account, a key of another account, and an unknown txid or location.
 func TestPixAPIErrors(t *testing.T) {
 	e := needPixAPI(t)
 	body := `{"valor":{"original":"1.00"},"chave":"` + anaEmail + `"}`
