@@ -14,26 +14,30 @@ import (
 var _ charge.Store = (*Repository)(nil)
 
 const chargeColumns = `participant, tx_id, token, account, name, key, amount_cents, editable, expiration, payer_request, status,
-	end_to_end_id, created_at, concluded_at`
+	end_to_end_id, created_at, concluded_at, reserved_by`
 
 func scanCharge(row pgx.Row) (charge.Charge, error) {
 	var c charge.Charge
 	var concluded *time.Time
+	var reserved *string
 	err := row.Scan(&c.Participant, &c.TxID, &c.Token, &c.Account, &c.Name, &c.Key, &c.AmountCents, &c.Editable, &c.Expiration,
-		&c.PayerRequest, &c.Status, &c.EndToEndID, &c.CreatedAt, &concluded)
+		&c.PayerRequest, &c.Status, &c.EndToEndID, &c.CreatedAt, &concluded, &reserved)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return charge.Charge{}, charge.ErrNotFound
 	}
 	if concluded != nil {
 		c.ConcludedAt = *concluded
 	}
+	if reserved != nil {
+		c.ReservedBy = *reserved
+	}
 	return c, err
 }
 
 func (r *Repository) CreateCharge(ctx context.Context, c charge.Charge) error {
-	_, err := r.pool.Exec(ctx, `INSERT INTO charges (`+chargeColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULL)`,
+	_, err := r.pool.Exec(ctx, `INSERT INTO charges (`+chargeColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULL,NULLIF($14,''))`,
 		c.Participant, c.TxID, c.Token, c.Account, c.Name, c.Key, c.AmountCents, c.Editable, c.Expiration, c.PayerRequest,
-		c.Status, c.EndToEndID, c.CreatedAt)
+		c.Status, c.EndToEndID, c.CreatedAt, c.ReservedBy)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return charge.ErrExists
@@ -49,9 +53,22 @@ func (r *Repository) Charge(ctx context.Context, participant, txID string) (char
 	return scanCharge(r.pool.QueryRow(ctx, `SELECT `+chargeColumns+` FROM charges WHERE participant = $1 AND tx_id = $2`, participant, txID))
 }
 
+func (r *Repository) ReserveCharge(ctx context.Context, participant, txID, endToEndID string) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `UPDATE charges SET reserved_by = $3
+		WHERE participant = $1 AND tx_id = $2 AND status = 'ATIVA' AND (reserved_by IS NULL OR reserved_by = $3)`,
+		participant, txID, endToEndID)
+	return tag.RowsAffected() == 1, err
+}
+
+func (r *Repository) ReleaseCharge(ctx context.Context, participant, txID, endToEndID string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE charges SET reserved_by = NULL
+		WHERE participant = $1 AND tx_id = $2 AND status = 'ATIVA' AND reserved_by = $3`, participant, txID, endToEndID)
+	return err
+}
+
 func (r *Repository) ConcludeCharge(ctx context.Context, participant, txID, endToEndID string, at time.Time) (bool, error) {
-	tag, err := r.pool.Exec(ctx, `UPDATE charges SET status = 'CONCLUIDA', end_to_end_id = $3, concluded_at = $4
-		WHERE participant = $1 AND tx_id = $2 AND status = 'ATIVA'`, participant, txID, endToEndID, at)
+	tag, err := r.pool.Exec(ctx, `UPDATE charges SET status = 'CONCLUIDA', end_to_end_id = $3, concluded_at = $4, reserved_by = NULL
+		WHERE participant = $1 AND tx_id = $2 AND status = 'ATIVA' AND reserved_by = $3`, participant, txID, endToEndID, at)
 	return tag.RowsAffected() == 1, err
 }
 

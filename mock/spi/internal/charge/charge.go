@@ -54,6 +54,7 @@ type Charge struct {
 	PayerRequest string
 	Status       string
 	EndToEndID   string // of the payment that concluded it
+	ReservedBy   string // EndToEndId of the payment in flight that holds the charge; empty when none
 	CreatedAt    time.Time
 	ConcludedAt  time.Time
 }
@@ -62,7 +63,12 @@ type Store interface {
 	CreateCharge(ctx context.Context, c Charge) error // ErrExists when the participant already has the txid
 	ChargeByToken(ctx context.Context, token string) (Charge, error)
 	Charge(ctx context.Context, participant, txID string) (Charge, error)
-	// ConcludeCharge concludes an active charge; false when it is not active (or unknown).
+	// ReserveCharge holds an active charge for the payment endToEndID, atomically: false when the charge is not active,
+	// is unknown, or is held by another payment. Holding it again for the same payment is true.
+	ReserveCharge(ctx context.Context, participant, txID, endToEndID string) (bool, error)
+	// ReleaseCharge lets go of a charge held by endToEndID; it does nothing when another payment, or none, holds it.
+	ReleaseCharge(ctx context.Context, participant, txID, endToEndID string) error
+	// ConcludeCharge concludes an active charge held by endToEndID; false otherwise.
 	ConcludeCharge(ctx context.Context, participant, txID, endToEndID string, at time.Time) (bool, error)
 	RemoveCharge(ctx context.Context, participant, txID string) (bool, error)
 }
@@ -203,11 +209,24 @@ func (s *Service) host() string {
 
 // OnSettled concludes the charge a settled payment of a dynamic QR code paid. Meant for pix.Processor.OnSettled.
 func (s *Service) OnSettled(ctx context.Context, p pix.Payment) error {
-	if p.Kind != pix.KindPayment || p.Initiation != "QRDN" || p.TxID == "" || !s.participants.Simulated(p.PayeeISPB) {
+	if !s.paysCharge(p) {
 		return nil
 	}
 	_, err := s.store.ConcludeCharge(ctx, p.PayeeISPB, p.TxID, p.EndToEndID, p.SettledAt)
 	return err
+}
+
+// OnRejected releases the charge a rejected (or timed out) payment of a dynamic QR code held, so it can be paid again.
+// Meant for pix.Processor.OnRejected.
+func (s *Service) OnRejected(ctx context.Context, p pix.Payment) error {
+	if !s.paysCharge(p) {
+		return nil
+	}
+	return s.store.ReleaseCharge(ctx, p.PayeeISPB, p.TxID, p.EndToEndID)
+}
+
+func (s *Service) paysCharge(p pix.Payment) bool {
+	return p.Kind == pix.KindPayment && p.Initiation == "QRDN" && p.TxID != "" && s.participants.Simulated(p.PayeeISPB)
 }
 
 func randomText(n int) string {

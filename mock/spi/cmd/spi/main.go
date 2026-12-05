@@ -69,6 +69,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	proc := pix.NewProcessor(svc, repo, participants, charge.Responder{Charges: charges, Next: pix.AccountResponder{Accounts: repo}}, log)
 	proc.Timeout = cfg.Timeout
 	proc.OnSettled = charges.OnSettled
+	proc.OnRejected = charges.OnRejected
 	svc.SetHandler(proc)
 	go proc.RunExpiry(ctx, min(time.Second, cfg.Timeout/2))
 	if cfg.DICTURL != "" {

@@ -55,6 +55,7 @@ func newEnv(t *testing.T) *env {
 	svc.SetHandler(proc)
 	faults := &fault.Set{}
 	proc.OnSettled = charges.OnSettled
+	proc.OnRejected = charges.OnRejected
 	ctl := control.New(svc, store, participants, faults)
 	ctl.Charges = charges.Control()
 	api := httpapi.New(svc, log, nil).WithParticipants(participants.Known).WithFaults(faults).WithControl(ctl.Handler()).

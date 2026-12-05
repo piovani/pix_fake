@@ -9,10 +9,11 @@ import (
 )
 
 // Responder is how a simulated bank answers the payment of one of its dynamic QR codes: it checks the charge, then
-// leaves the account to Next. In this order:
+// leaves the account to Next. A charge that passes is held for the payment until it settles (Service.OnSettled concludes
+// it) or is rejected (Service.OnRejected releases it), so two payments in flight cannot both pay it. In this order:
 //
 //	charge unknown, removed, expired, or of another key or account  -> BE17
-//	charge already concluded                                         -> DUPL
+//	charge already concluded, or held by another payment in flight  -> DUPL
 //	fixed amount differs from the payment                            -> INDT
 //	anything else                                                    -> Next
 type Responder struct {
@@ -43,6 +44,16 @@ func (r Responder) Decide(ctx context.Context, p pix.Payment) pix.Decision {
 		return reject("BE17", "account differs from the charge")
 	case !c.Editable && p.AmountCents != c.AmountCents:
 		return reject("INDT", "amount differs from the charge")
+	}
+	held, err := s.store.ReserveCharge(ctx, p.PayeeISPB, p.TxID, p.EndToEndID)
+	switch {
+	case err != nil:
+		return reject("ED05", "could not hold the charge")
+	case !held:
+		if c, err := s.store.Charge(ctx, p.PayeeISPB, p.TxID); err == nil && c.Status == Removed {
+			return reject("BE17", "charge removed by the receiver")
+		}
+		return reject("DUPL", "charge already paid or being paid")
 	}
 	return r.Next.Decide(ctx, p)
 }

@@ -385,25 +385,50 @@ func (s *Store) Charge(_ context.Context, participant, txID string) (charge.Char
 	return c, nil
 }
 
+func (s *Store) ReserveCharge(_ context.Context, participant, txID, endToEndID string) (bool, error) {
+	return s.setCharge(participant, txID, func(c *charge.Charge) bool {
+		if c.ReservedBy != "" && c.ReservedBy != endToEndID {
+			return false
+		}
+		c.ReservedBy = endToEndID
+		return true
+	}), nil
+}
+
+func (s *Store) ReleaseCharge(_ context.Context, participant, txID, endToEndID string) error {
+	s.setCharge(participant, txID, func(c *charge.Charge) bool {
+		if c.ReservedBy != endToEndID {
+			return false
+		}
+		c.ReservedBy = ""
+		return true
+	})
+	return nil
+}
+
 func (s *Store) ConcludeCharge(_ context.Context, participant, txID, endToEndID string, at time.Time) (bool, error) {
-	return s.setCharge(participant, txID, func(c *charge.Charge) {
-		c.Status, c.EndToEndID, c.ConcludedAt = charge.Concluded, endToEndID, at
+	return s.setCharge(participant, txID, func(c *charge.Charge) bool {
+		if c.ReservedBy != endToEndID {
+			return false
+		}
+		c.Status, c.EndToEndID, c.ConcludedAt, c.ReservedBy = charge.Concluded, endToEndID, at, ""
+		return true
 	}), nil
 }
 
 func (s *Store) RemoveCharge(_ context.Context, participant, txID string) (bool, error) {
-	return s.setCharge(participant, txID, func(c *charge.Charge) { c.Status = charge.Removed }), nil
+	return s.setCharge(participant, txID, func(c *charge.Charge) bool { c.Status = charge.Removed; return true }), nil
 }
 
-func (s *Store) setCharge(participant, txID string, change func(*charge.Charge)) bool {
+// setCharge applies change to an active charge under the lock; change says whether it changed anything.
+func (s *Store) setCharge(participant, txID string, change func(*charge.Charge) bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := [2]string{participant, txID}
 	c, ok := s.charges[id]
-	if !ok || c.Status != charge.Active {
+	if !ok || c.Status != charge.Active || !change(&c) {
 		return false
 	}
-	change(&c)
 	s.charges[id] = c
 	return true
 }

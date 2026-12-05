@@ -38,3 +38,7 @@ func TestNotificationStore(t *testing.T) {
 func TestChargeStore(t *testing.T) {
 	chargetest.Run(t, func(*testing.T) chargetest.Resetter { return memstore.New() })
 }
+
+func TestChargeResponder(t *testing.T) {
+	chargetest.RunResponder(t, func(*testing.T) chargetest.Backend { return memstore.New() })
+}

@@ -114,7 +114,8 @@ mock's port, so a wallet can pay a dynamic QR code (Manual de Padrões para Inic
 - The simulated bank checks the charge of a `QRDN` payment before the account, and rejects it with:
   - `BE17`: no charge with that `TxId`, removed, expired (`expiration` seconds after it was made), or the payment's key
     or creditor account is not the charge's;
-  - `DUPL`: the charge was already concluded;
+  - `DUPL`: the charge was already concluded, or another payment of it is in flight (the bank holds the charge once it
+    passes these checks, until the payment settles, and releases it when the payment is rejected or times out);
   - `INDT`: the amount differs from the charge's and the charge is not `editable`.
 
   Otherwise it answers by account, as in [Seed data](#seed-data).

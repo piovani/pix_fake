@@ -26,6 +26,9 @@ type Processor struct {
 	Timeout time.Duration
 	// OnSettled, when set, hears of every payment that settles (the simulated banks conclude their charges).
 	OnSettled func(context.Context, Payment) error
+	// OnRejected, when set, hears of every payment that ends rejected, timeouts included (the simulated banks release
+	// the charge the payment held).
+	OnRejected func(context.Context, Payment) error
 
 	svc          *spi.Service
 	payments     PaymentStore
@@ -241,40 +244,41 @@ func (p *Processor) finalize(ctx context.Context, id string, d Decision) {
 	countFinalized(ctx, pay, status, d.ReasonCode)
 	if d.Accept {
 		p.sendSettled(ctx, pay)
-		p.afterSettlement(ctx, pay)
+		p.afterFinal(ctx, pay, "after settlement", p.OnSettled)
 	} else {
 		p.sendRejection(ctx, pay.PayerISPB, pay.ID, pay.EndToEndID, d.ReasonCode, d.Detail)
+		p.afterFinal(ctx, pay, "after rejection", p.OnRejected)
 	}
 }
 
 const (
-	settledAttempts = 3
-	settledBackoff  = 50 * time.Millisecond
+	hookAttempts = 3
+	hookBackoff  = 50 * time.Millisecond
 )
 
-// afterSettlement retries OnSettled: a charge left ATIVA after being paid would accept a second payment. Concluding is
-// idempotent, so retrying is safe and simpler than concluding in the Responder and undoing it wherever settlement fails.
-// The settlement already happened, so the caller's cancellation must not stop the hook.
-func (p *Processor) afterSettlement(ctx context.Context, pay Payment) {
-	if p.OnSettled == nil {
+// afterFinal retries hook (OnSettled or OnRejected): a charge left ATIVA after being paid would accept a second payment,
+// and one left held after its payment failed could not be paid at all. Both hooks are idempotent, so retrying is safe.
+// The payment is already final, so the caller's cancellation must not stop the hook.
+func (p *Processor) afterFinal(ctx context.Context, pay Payment, what string, hook func(context.Context, Payment) error) {
+	if hook == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	wait := settledBackoff
+	wait := hookBackoff
 	for attempt := 1; ; attempt++ {
-		err := p.OnSettled(ctx, pay)
+		err := hook(ctx, pay)
 		if err == nil {
 			return
 		}
-		if attempt == settledAttempts {
-			p.log.ErrorContext(ctx, "after settlement", "id", pay.ID, "attempts", attempt, "error", err)
+		if attempt == hookAttempts {
+			p.log.ErrorContext(ctx, what, "id", pay.ID, "attempts", attempt, "error", err)
 			return
 		}
-		p.log.WarnContext(ctx, "after settlement, retrying", "id", pay.ID, "attempt", attempt, "error", err)
+		p.log.WarnContext(ctx, what+", retrying", "id", pay.ID, "attempt", attempt, "error", err)
 		select {
 		case <-ctx.Done():
-			p.log.ErrorContext(ctx, "after settlement", "id", pay.ID, "attempts", attempt, "error", err)
+			p.log.ErrorContext(ctx, what, "id", pay.ID, "attempts", attempt, "error", err)
 			return
 		case <-time.After(wait):
 		}

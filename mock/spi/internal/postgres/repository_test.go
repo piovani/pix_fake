@@ -64,6 +64,12 @@ func TestNotificationStore(t *testing.T) {
 	})
 }
 
+func TestChargeResponder(t *testing.T) {
+	chargetest.RunResponder(t, func(t *testing.T) chargetest.Backend {
+		return postgres.NewRepository(pgtest.NewPool(t))
+	})
+}
+
 func TestChargeStore(t *testing.T) {
 	chargetest.Run(t, func(t *testing.T) chargetest.Resetter {
 		return postgres.NewRepository(pgtest.NewPool(t))

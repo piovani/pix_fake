@@ -254,6 +254,15 @@ func TestConcludedWhenPaid(t *testing.T) {
 	if err := e.svc.OnSettled(ctx, paid); err != nil {
 		t.Fatal(err)
 	}
+	if got, _, _ := e.svc.Get(ctx, alfa, c.TxID); got.Status != charge.Active {
+		t.Fatalf("concluded by a payment that did not hold it: %+v", got)
+	}
+	if ok, err := e.store.ReserveCharge(ctx, alfa, c.TxID, "E1"); err != nil || !ok {
+		t.Fatalf("reserve: %v %v", ok, err)
+	}
+	if err := e.svc.OnSettled(ctx, paid); err != nil {
+		t.Fatal(err)
+	}
 	got, _, _ := e.svc.Get(ctx, alfa, c.TxID)
 	if got.Status != charge.Concluded || got.EndToEndID != "E1" || got.ConcludedAt.IsZero() {
 		t.Fatalf("after payment: %+v", got)
@@ -380,6 +389,9 @@ func TestResponder(t *testing.T) {
 		t.Fatal(err)
 	}
 	concluded, _ := e.create(t, charge.Input{Participant: alfa, Account: carlos, Key: key, AmountCents: 1050})
+	if _, err := e.store.ReserveCharge(ctx, alfa, concluded.TxID, "E1"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.store.ConcludeCharge(ctx, alfa, concluded.TxID, "E1", now); err != nil {
 		t.Fatal(err)
 	}

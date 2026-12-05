@@ -282,6 +282,57 @@ func TestOnSettledRetried(t *testing.T) {
 	}
 }
 
+func TestOnRejected(t *testing.T) {
+	tests := map[string]struct {
+		responder pix.Responder
+		run       func(e *env)
+		want      string
+	}{
+		"by the simulated bank": {
+			responder: responderFunc(func(pix.Payment) pix.Decision { return pix.Decision{ReasonCode: "AC06"} }),
+			run:       func(e *env) { e.sendOrder(order{}) },
+			want:      "AC06",
+		},
+		"by a real receiver": {
+			run: func(e *env) {
+				e.sendOrder(order{sender: alfa, payee: wallet})
+				e.send(wallet, statusFrom(t, wallet, e2eA, iso.StatusRejected, "AC07"))
+			},
+			want: "AC07",
+		},
+		"timed out": {
+			responder: responderFunc(func(pix.Payment) pix.Decision { return pix.Decision{NoAnswer: true} }),
+			run: func(e *env) {
+				e.sendOrder(order{})
+				e.advance(e.proc.Timeout + time.Second)
+				e.proc.ExpirePending(context.Background())
+			},
+			want: "AB03",
+		},
+		"settled": {run: func(e *env) { e.sendOrder(order{}) }},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, tt.responder)
+			var heard []pix.Payment
+			e.proc.OnRejected = func(_ context.Context, p pix.Payment) error {
+				heard = append(heard, p)
+				return nil
+			}
+			tt.run(e)
+			if tt.want == "" {
+				if len(heard) != 0 {
+					t.Fatalf("OnRejected heard a settled payment: %+v", heard)
+				}
+				return
+			}
+			if len(heard) != 1 || heard[0].EndToEndID != e2eA || heard[0].Status != pix.StatusRejected || heard[0].ReasonCode != tt.want {
+				t.Fatalf("OnRejected heard %+v; want %s", heard, tt.want)
+			}
+		})
+	}
+}
+
 func TestPayWaitsForReceiver(t *testing.T) {
 	e := newEnv(t, nil)
 	// Banco Alfa pays a wallet customer.
