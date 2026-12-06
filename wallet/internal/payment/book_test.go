@@ -97,7 +97,8 @@ func TestBookTransfer(t *testing.T) {
 	}
 	in := got.Payments[0]
 	if in.Direction != Inbound || in.Type != TypeBookTransfer || in.Status != Settled || in.AmountCents != 2590 || in.EndToEndID != r.EndToEndID ||
-		in.Message != "lunch" || in.Counterparty.Name != "Ana Souza" || in.Counterparty.TaxID != anaTaxID || in.FinishedAt.IsZero() || in.ID == p.ID {
+		in.Message != "lunch" || in.Counterparty.Name != "Ana Souza" || in.Counterparty.TaxID != anaTaxID || in.FinishedAt.IsZero() || in.ID == p.ID ||
+		in.ReceivedKey != r.Key {
 		t.Errorf("Bruno's payment = %+v", in)
 	}
 

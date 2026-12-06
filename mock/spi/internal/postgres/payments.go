@@ -12,7 +12,7 @@ import (
 
 var _ pix.PaymentStore = (*Repository)(nil)
 
-const paymentColumns = `id, kind, end_to_end_id, return_reason, status, reason_code, reason_detail, amount_cents, purpose, initiation, info, priority,
+const paymentColumns = `id, kind, end_to_end_id, return_reason, status, reason_code, reason_detail, amount_cents, purpose, initiation, tx_id, info, priority,
 	payer_ispb, payer_name, payer_tax_id, payer_branch, payer_account, payer_account_type,
 	payee_ispb, payee_tax_id, payee_branch, payee_account, payee_account_type, payee_key,
 	accepted_at, created_at, settled_at`
@@ -22,7 +22,7 @@ func scanPayment(row pgx.Row) (pix.Payment, error) {
 		p         pix.Payment
 		settledAt *time.Time
 	)
-	err := row.Scan(&p.ID, &p.Kind, &p.EndToEndID, &p.ReturnReason, &p.Status, &p.ReasonCode, &p.ReasonDetail, &p.AmountCents, &p.Purpose, &p.Initiation, &p.Info, &p.Priority,
+	err := row.Scan(&p.ID, &p.Kind, &p.EndToEndID, &p.ReturnReason, &p.Status, &p.ReasonCode, &p.ReasonDetail, &p.AmountCents, &p.Purpose, &p.Initiation, &p.TxID, &p.Info, &p.Priority,
 		&p.PayerISPB, &p.PayerName, &p.PayerTaxID, &p.PayerBranch, &p.PayerAccount, &p.PayerAccountType,
 		&p.PayeeISPB, &p.PayeeTaxID, &p.PayeeBranch, &p.PayeeAccount, &p.PayeeAccountType, &p.PayeeKey,
 		&p.AcceptedAt, &p.CreatedAt, &settledAt)
@@ -34,13 +34,13 @@ func scanPayment(row pgx.Row) (pix.Payment, error) {
 
 func (r *Repository) CreatePayment(ctx context.Context, p pix.Payment) (pix.Payment, bool, error) {
 	tag, err := r.pool.Exec(ctx, `
-		INSERT INTO payments (id, kind, end_to_end_id, return_reason, status, reason_code, reason_detail, amount_cents, purpose, initiation, info, priority,
+		INSERT INTO payments (id, kind, end_to_end_id, return_reason, status, reason_code, reason_detail, amount_cents, purpose, initiation, tx_id, info, priority,
 			payer_ispb, payer_name, payer_tax_id, payer_branch, payer_account, payer_account_type,
 			payee_ispb, payee_tax_id, payee_branch, payee_account, payee_account_type, payee_key,
 			accepted_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
 		ON CONFLICT (id) DO NOTHING`,
-		p.ID, p.Kind, p.EndToEndID, p.ReturnReason, p.Status, p.ReasonCode, p.ReasonDetail, p.AmountCents, p.Purpose, p.Initiation, p.Info, p.Priority,
+		p.ID, p.Kind, p.EndToEndID, p.ReturnReason, p.Status, p.ReasonCode, p.ReasonDetail, p.AmountCents, p.Purpose, p.Initiation, p.TxID, p.Info, p.Priority,
 		p.PayerISPB, p.PayerName, p.PayerTaxID, p.PayerBranch, p.PayerAccount, p.PayerAccountType,
 		p.PayeeISPB, p.PayeeTaxID, p.PayeeBranch, p.PayeeAccount, p.PayeeAccountType, p.PayeeKey,
 		p.AcceptedAt, p.CreatedAt)

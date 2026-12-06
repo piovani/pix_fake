@@ -4,6 +4,7 @@
 //	WALLET_E2E_GRPC_ADDR  the wallet API, such as localhost:9090
 //	WALLET_E2E_DICT_URL   the DICT, such as http://localhost:8080/api/v2
 //	WALLET_E2E_SPI_URL    the SPI, such as http://localhost:8081/api/v1 (optional: without it the test that makes the SPI fail is skipped)
+//	WALLET_E2E_PIX_API_URL  the wallet's API Pix, such as http://localhost:9091 (optional: without it the tests of charges are skipped)
 //	WALLET_E2E_BIN        where the built cmd/accounts, cmd/reports, cmd/keys and cmd/med are, as wallet-accounts, wallet-reports, wallet-keys and wallet-med (optional)
 //	WALLET_E2E_DATABASE_URL  the wallet's database, for those commands and to read report statuses (optional)
 //
@@ -43,6 +44,7 @@ type env struct {
 	accounts walletv1.AccountServiceClient
 	contests walletv1.ContestServiceClient
 	spi      string          // the SPI mock's control API, empty when not given
+	pixAPI   string          // the wallet's API Pix, empty when not given
 	bank     *pix.DictClient // Banco Alfa looking keys up, the way a payer's bank does
 	wallet   *pix.DictClient // the wallet's own participant, to change the DICT behind the wallet's back
 	control  string          // the DICT mock's control API
@@ -69,6 +71,7 @@ func setup(t *testing.T) env {
 		wallet:   pix.NewDictClient(dictURL, walletISPB),
 		control:  strings.TrimSuffix(dictURL, "/api/v2"),
 		spi:      strings.TrimSuffix(os.Getenv("WALLET_E2E_SPI_URL"), "/api/v1"),
+		pixAPI:   strings.TrimSuffix(os.Getenv("WALLET_E2E_PIX_API_URL"), "/"),
 	}
 	e.clearFaults(t)
 	t.Cleanup(func() { e.clearFaults(t) })

@@ -266,6 +266,56 @@ what each report blocks) are in the [DICT README](../mock/dict/README.md#med).
 To play the other bank, call the DICT with `X-Participant-ISPB: 99000002`, and have it return in the SPI with
 `POST /mock/inbound/returns` and `"reason": "FR01"`.
 
+## 7. QR codes (BR Code)
+
+A static QR code is text ([Manual de Padrões para Iniciação do Pix 2.10.0](../mock/spi/docs/Manual-de-Padroes-para-Iniciacao-do-Pix-2.10.0.pdf),
+section 2.6): EMV fields `ID` + two-digit length + value, the Pix key inside template `26` (GUI `br.gov.bcb.pix`),
+optional amount (`54`) and `txid` (`62`/`05`, up to 25 letters and digits, `***` for none), ending in a CRC16
+(`6304` + four hex digits). The same text is the "Pix Copia e Cola".
+
+- **Paying one.** Read the key, look it up in the DICT as in [section 1](#1-pay-a-key-of-another-bank), and send the
+  `pacs.008` with `formaDeIniciacao` `QRES`, the key in `CdtrAcct/Prxy`, the code's amount if it has one, and the `txid`
+  in `PmtId/TxId` unchanged (none when the code says `***`). A dynamic code (`QRDN`) needs a `TxId` of 26 to 35
+  characters; `MANU` and `DICT` must not have one. Otherwise `CH16`.
+- **Showing one.** Write the code with one of your customer's keys; the payment comes back with the `TxId`, which is how
+  your customer knows which sale it paid. To try it, have a simulated bank pay it:
+
+```sh
+curl -s -X POST localhost:8081/mock/inbound/payments -d '{"from":"99000002","to":"99000001","to_account":"00123456",
+  "amount":"3.10","key":"ana.souza@example.com","initiation":"QRES","tx_id":"venda42"}'
+```
+
+A code paid between two customers of yours is a book transfer, reported with `QRES`.
+
+**Dynamic codes** (`QRDN`) carry the URL of a charge instead of a key: the charge has an amount, a `txid` and a status,
+and is paid once. The location serves it as a JWS (`GET /qr/v2/{ispb}/cob/{token}` on the SPI mock, `RS256`, `kid` and
+`jku` in the header; the key is at `/qr/v2/{ispb}/jwks`). Verify the signature before paying, and take the `Chave`, the
+amount and the `TxId` from the payload, whatever the code says.
+
+- **Paying a simulated bank's charge.** Make one on the SPI mock, then pay its key with a `pacs.008` `QRDN`, the charge's
+  amount and its `TxId`, as above. The bank concludes the charge when the payment settles (`GET /mock/charges/{ispb}/{txid}`
+  shows it `CONCLUIDA`):
+
+```sh
+curl -s -X POST localhost:8081/mock/charges -d '{"participant":"99000002","account":"00456789","key":"+5521999990003","amount":"12.00"}'
+# tx_id, location and payload (the BR Code) in the answer
+```
+
+- **Charges with a due date** (`cobv`). With `due_date`, the mock makes one (see the [SPI mock README](../mock/spi/README.md));
+  its location is `/qr/v2/{ispb}/cobv/{token}` and takes `?DPP=YYYY-MM-DD&codMun=NNNNNNN`: the payload's `valor.final`,
+  with fine, interest, rebate and discount of that day, is the amount to pay, and the bank refuses any other (`INDT`).
+
+- **Paying the wallet's charge.** The wallet makes charges through its API Pix ([wallet README](../wallet/README.md#api-pix)),
+  with a `txid` and a location that its BR Code carries. A simulated bank pays one by its key and `txid`; the charge reads
+  `CONCLUIDA` on the wallet's API when the payment is received settled:
+
+```sh
+curl -s -X POST localhost:8081/mock/inbound/payments -d '{"from":"99000002","to":"99000001","to_account":"00123456",
+  "amount":"12.00","key":"52998224725","initiation":"QRDN","tx_id":"a1b2c3d4e5f6a7b8c9d0e1f2a3"}'
+```
+
+A charge of another customer of the wallet is a book transfer, reported with `QRDN`.
+
 ## Reading what the SPI sends
 
 Everything comes from one stream:
@@ -372,13 +422,17 @@ make reset                                                      # both mocks bac
 - A fault narrows by `method` and `path_prefix`; `count` limits how many requests it hits. `/mock` and `/healthz` are
   never affected.
 - `inbound/payments` also takes `payer_account`, and `to_tax_id`, `to_branch`, `to_type` for an account outside the
-  seed; `422` if the SPI refuses the order. `inbound/returns` takes `reason` `MD06` (default), `FR01` or `BE08`.
+  seed, and `initiation` (`QRES`, `QRDN`) with `tx_id` for a QR code; `422` if the SPI refuses the order. `inbound/returns` takes `reason` `MD06` (default), `FR01` or `BE08`.
 
 ## Differences from the real thing
 
-- No mTLS, certificates or signatures; `Sgntr` is left empty.
-- One port for the primary and secondary channels. Scheduled payments, Pix Saque/Troco, Pix Automático, QR code and NFC
-  initiation get `CH16`.
+- No mTLS or certificates; `Sgntr` is left empty. The QR code locations are signed (JWS, RS256) with no `x5t`: the key
+  comes from the `jku` alone, and locations are plain HTTP locally (`WALLET_QR_LOCATION_SCHEME`, `https` in the real
+  world).
+- The wallet's API Pix is a subset of the API Pix 2.10.0: `cob`, `cobv`, `loc` and `pix`, with no `lotecobv`, `rec`,
+  webhooks or devolução. Charges with a due date count business days Monday to Friday, with no holiday calendar. It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
+- One port for the primary and secondary channels. Scheduled payments, Pix Saque/Troco, Pix Automático, payment
+  initiation (`INIC`) and NFC get `CH16`.
 - The SPI settles for every participant on its own (no Conta PI balance, so no `AM04`), processes an order inside the
   request that sent it, and has no rate limit of its own.
 - The DICT has no claims. Its MED knows only the payments the SPI mock settled (or that `POST /mock/transactions` adds),

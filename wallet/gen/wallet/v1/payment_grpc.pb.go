@@ -19,11 +19,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	PaymentService_ResolveKey_FullMethodName    = "/wallet.v1.PaymentService/ResolveKey"
-	PaymentService_CreatePayment_FullMethodName = "/wallet.v1.PaymentService/CreatePayment"
-	PaymentService_GetPayment_FullMethodName    = "/wallet.v1.PaymentService/GetPayment"
-	PaymentService_ListPayments_FullMethodName  = "/wallet.v1.PaymentService/ListPayments"
-	PaymentService_ReturnPayment_FullMethodName = "/wallet.v1.PaymentService/ReturnPayment"
+	PaymentService_ResolveKey_FullMethodName         = "/wallet.v1.PaymentService/ResolveKey"
+	PaymentService_ResolveQRCode_FullMethodName      = "/wallet.v1.PaymentService/ResolveQRCode"
+	PaymentService_CreateStaticQRCode_FullMethodName = "/wallet.v1.PaymentService/CreateStaticQRCode"
+	PaymentService_CreatePayment_FullMethodName      = "/wallet.v1.PaymentService/CreatePayment"
+	PaymentService_GetPayment_FullMethodName         = "/wallet.v1.PaymentService/GetPayment"
+	PaymentService_ListPayments_FullMethodName       = "/wallet.v1.PaymentService/ListPayments"
+	PaymentService_ReturnPayment_FullMethodName      = "/wallet.v1.PaymentService/ReturnPayment"
 )
 
 // PaymentServiceClient is the client API for PaymentService service.
@@ -35,9 +37,21 @@ type PaymentServiceClient interface {
 	// ResolveKey looks the key up in the DICT, or in the wallet's records when it is the wallet's own (a book transfer).
 	// Errors: NOT_FOUND, UNAVAILABLE.
 	ResolveKey(ctx context.Context, in *ResolveKeyRequest, opts ...grpc.CallOption) (*ResolveKeyResponse, error)
+	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
+	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. A charge with a
+	// due date (cobv) is read for payment today, and its amount is valor.final, which the payer cannot change. Errors:
+	// INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
+	// removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain "pixfake.wallet"
+	// tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
+	// the location).
+	ResolveQRCode(ctx context.Context, in *ResolveQRCodeRequest, opts ...grpc.CallOption) (*ResolveQRCodeResponse, error)
+	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
+	// Errors: INVALID_ARGUMENT (the key is not of the account, or the fields do not fit in the code).
+	CreateStaticQRCode(ctx context.Context, in *CreateStaticQRCodeRequest, opts ...grpc.CallOption) (*CreateStaticQRCodeResponse, error)
 	// CreatePayment returns PENDING for a payment through the SPI and SETTLED for a book transfer. One resolution makes at
 	// most one payment. Errors: FAILED_PRECONDITION (insufficient funds), NOT_FOUND (unknown or expired resolution),
-	// ALREADY_EXISTS (the resolution was used with another amount).
+	// ALREADY_EXISTS (the resolution was used with another amount), INVALID_ARGUMENT (an amount other than the one a QR
+	// code sets).
 	CreatePayment(ctx context.Context, in *CreatePaymentRequest, opts ...grpc.CallOption) (*CreatePaymentResponse, error)
 	GetPayment(ctx context.Context, in *GetPaymentRequest, opts ...grpc.CallOption) (*GetPaymentResponse, error)
 	// ListPayments lists payments sent and received, newest first.
@@ -59,6 +73,26 @@ func (c *paymentServiceClient) ResolveKey(ctx context.Context, in *ResolveKeyReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ResolveKeyResponse)
 	err := c.cc.Invoke(ctx, PaymentService_ResolveKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paymentServiceClient) ResolveQRCode(ctx context.Context, in *ResolveQRCodeRequest, opts ...grpc.CallOption) (*ResolveQRCodeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResolveQRCodeResponse)
+	err := c.cc.Invoke(ctx, PaymentService_ResolveQRCode_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paymentServiceClient) CreateStaticQRCode(ctx context.Context, in *CreateStaticQRCodeRequest, opts ...grpc.CallOption) (*CreateStaticQRCodeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateStaticQRCodeResponse)
+	err := c.cc.Invoke(ctx, PaymentService_CreateStaticQRCode_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -114,9 +148,21 @@ type PaymentServiceServer interface {
 	// ResolveKey looks the key up in the DICT, or in the wallet's records when it is the wallet's own (a book transfer).
 	// Errors: NOT_FOUND, UNAVAILABLE.
 	ResolveKey(context.Context, *ResolveKeyRequest) (*ResolveKeyResponse, error)
+	// ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
+	// dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. A charge with a
+	// due date (cobv) is read for payment today, and its amount is valor.final, which the payer cannot change. Errors:
+	// INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
+	// removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain "pixfake.wallet"
+	// tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
+	// the location).
+	ResolveQRCode(context.Context, *ResolveQRCodeRequest) (*ResolveQRCodeResponse, error)
+	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
+	// Errors: INVALID_ARGUMENT (the key is not of the account, or the fields do not fit in the code).
+	CreateStaticQRCode(context.Context, *CreateStaticQRCodeRequest) (*CreateStaticQRCodeResponse, error)
 	// CreatePayment returns PENDING for a payment through the SPI and SETTLED for a book transfer. One resolution makes at
 	// most one payment. Errors: FAILED_PRECONDITION (insufficient funds), NOT_FOUND (unknown or expired resolution),
-	// ALREADY_EXISTS (the resolution was used with another amount).
+	// ALREADY_EXISTS (the resolution was used with another amount), INVALID_ARGUMENT (an amount other than the one a QR
+	// code sets).
 	CreatePayment(context.Context, *CreatePaymentRequest) (*CreatePaymentResponse, error)
 	GetPayment(context.Context, *GetPaymentRequest) (*GetPaymentResponse, error)
 	// ListPayments lists payments sent and received, newest first.
@@ -136,6 +182,12 @@ type UnimplementedPaymentServiceServer struct{}
 
 func (UnimplementedPaymentServiceServer) ResolveKey(context.Context, *ResolveKeyRequest) (*ResolveKeyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResolveKey not implemented")
+}
+func (UnimplementedPaymentServiceServer) ResolveQRCode(context.Context, *ResolveQRCodeRequest) (*ResolveQRCodeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResolveQRCode not implemented")
+}
+func (UnimplementedPaymentServiceServer) CreateStaticQRCode(context.Context, *CreateStaticQRCodeRequest) (*CreateStaticQRCodeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateStaticQRCode not implemented")
 }
 func (UnimplementedPaymentServiceServer) CreatePayment(context.Context, *CreatePaymentRequest) (*CreatePaymentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreatePayment not implemented")
@@ -184,6 +236,42 @@ func _PaymentService_ResolveKey_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(PaymentServiceServer).ResolveKey(ctx, req.(*ResolveKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PaymentService_ResolveQRCode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveQRCodeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaymentServiceServer).ResolveQRCode(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaymentService_ResolveQRCode_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaymentServiceServer).ResolveQRCode(ctx, req.(*ResolveQRCodeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PaymentService_CreateStaticQRCode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateStaticQRCodeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaymentServiceServer).CreateStaticQRCode(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaymentService_CreateStaticQRCode_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaymentServiceServer).CreateStaticQRCode(ctx, req.(*CreateStaticQRCodeRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -270,6 +358,14 @@ var PaymentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResolveKey",
 			Handler:    _PaymentService_ResolveKey_Handler,
+		},
+		{
+			MethodName: "ResolveQRCode",
+			Handler:    _PaymentService_ResolveQRCode_Handler,
+		},
+		{
+			MethodName: "CreateStaticQRCode",
+			Handler:    _PaymentService_CreateStaticQRCode_Handler,
 		},
 		{
 			MethodName: "CreatePayment",

@@ -21,7 +21,8 @@ make test-integration  # everything, on Postgres
 | `SPI_TIMEOUT` | `40s` | how long a payment waits for the receiver; shorten it to test `AB03` |
 | `SPI_RETENTION` | `168h` | read messages are deleted after this; unread ones stay |
 | `SPI_CONTROL` | on | `off` removes `/mock` |
-| `SPI_DICT_URL` | | the DICT mock told of every settled payment (`http://localhost:8080`); empty tells no one |
+| `SPI_DICT_URL` | | the DICT mock told of every settled payment and asked for the key of every charge (`http://localhost:8080`); empty does neither |
+| `SPI_PUBLIC_URL` | `http://localhost:8081` | where payers reach the simulated banks' QR code locations |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | telemetry; empty sends nothing |
 
 Metrics of its own: `spi.payments.finalized`, `spi.orders.refused`, `spi.dict.notifications`.
@@ -92,6 +93,46 @@ With `SPI_DICT_URL` set, every `pacs.008` that settles is sent to the DICT mock'
   refuses as invalid is logged and dropped.
 - Payments settled more than 90 days ago, returns and `trck.002` reports are not sent.
 
+## Dynamic QR codes of the simulated banks
+
+Not part of the SPI: in the real world each bank serves its own charges. Here the simulated banks do it on the SPI
+mock's port, so a wallet can pay a dynamic QR code (Manual de Padrões para Iniciação do Pix 2.10.0, section 2.7).
+
+- `POST /mock/charges` makes an immediate charge (`cob` of the API Pix 2.10.0) for an account of the seed:
+  `{"participant":"99000002","account":"00456789","key":"+5521999990003","amount":"12.00"}`, optionally `tx_id` (26 to 35
+  letters and digits; made up when left out), `editable` (the payer may change the amount; then `amount` may be left
+  out), `expiration` (seconds, default 86400) and `payer_request`. The answer has the `tx_id`, the `location` and the
+  `payload`: the BR Code to draw or paste.
+- With `due_date` (`YYYY-MM-DD`) it makes a charge with a due date (`cobv`, Anexo III of the manual) instead:
+  `debtor_name` and `debtor_tax_id` (CPF or CNPJ) are required, `validity_after_due` (calendar days, default 30) and the
+  terms `multa`, `juros`, `abatimento` and `desconto`, written as the API Pix's `CobVValor`
+  (`"multa":{"modalidade":2,"valorPerc":"2.00"}`), are optional; `editable` and `expiration` do not apply. Any due date
+  is taken, past ones included, so a late payment can be tried. The answer adds `due_date`, `terms` and `final_today`
+  (`valor.final` if paid today). The calculation is the wallet's (see the wallet's README, Pix Cobrança): business days
+  Monday to Friday, no holidays.
+- With `SPI_DICT_URL` set, the key must be registered in the DICT mock for that participant and account (read from its
+  `GET /mock/entries`), or the charge is refused with `422`: a payer resolves the key and would pay whoever holds it,
+  leaving the charge active. The DICT not answering is `503`. Without `SPI_DICT_URL` any key is taken.
+- `GET /qr/v2/{ispb}/cob/{token}` is the location: the charge's payload as a JWS (`application/jose`), `RS256` with `kid`
+  and `jku` in the header; `GET /qr/v2/{ispb}/jwks` has the bank's public key. Each bank gets a new key when the mock
+  starts. Unknown token: `404` `CobPayloadNaoEncontrado`.
+- `GET /qr/v2/{ispb}/cobv/{token}?DPP=YYYY-MM-DD&codMun=NNNNNNN` is the location of a cobv: its `CobVPayload`, with
+  `valor.final` (and the non-zero `multa`, `juros`, `abatimento`, `desconto`) for the payment date `DPP` (without it, the
+  due date while it has not passed, today after). A `DPP` before today or after the last day it can be paid, or a
+  `codMun` that is not 7 digits, is `400` `CobPayloadOperacaoInvalida`.
+- A `pacs.008` with `QRDN` and the charge's `TxId` that settles concludes it (`CONCLUIDA`, with the EndToEndId).
+  `GET /mock/charges/{ispb}/{txid}` reads it; `DELETE` removes an active one (`REMOVIDA_PELO_USUARIO_RECEBEDOR`):
+  `404` when it is unknown or no longer active, `409` while a payment of it is in flight.
+- The simulated bank checks the charge of a `QRDN` payment before the account, and rejects it with:
+  - `BE17`: no charge with that `TxId`, removed, expired (`expiration` seconds after it was made; a cobv, after its last
+    day in Brasília), or the payment's key or creditor account is not the charge's;
+  - `DUPL`: the charge was already concluded, or another payment of it is in flight (the bank holds the charge once it
+    passes these checks, until the payment settles, and releases it when the payment is rejected or times out);
+  - `INDT`: the amount differs from the charge's and the charge is not `editable`; for a cobv, the amount is not
+    `valor.final` of the day.
+
+  Otherwise it answers by account, as in [Seed data](#seed-data).
+
 ## Seed data
 
 Same accounts as the [DICT seed](../dict/README.md#seed-data) ([`internal/seed/data.go`](internal/seed/data.go)); a test
@@ -127,9 +168,10 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 | `GET /mock/payments[?status=&kind=&participant=&limit=]`, `/mock/payments/{id}` | payments and returns |
 | `GET /mock/reports/{id}` | a reported transaction |
 | `GET /mock/messages[?participant=&direction=in\|out&limit=]` | messages with their XML |
-| `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually) |
+| `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code |
 | `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `BE08` or `FR01`) |
-| `POST /mock/reset` | clears messages, payments, reports and faults |
+| `POST /mock/charges`, `GET`, `DELETE /mock/charges/{ispb}/{txid}` | charges of a dynamic QR code of a simulated bank (see above) |
+| `POST /mock/reset` | clears messages, payments, reports, charges and faults |
 | `POST /mock/faults`, `GET`, `DELETE /mock/faults[/{id}]` | `429`/`503` with `Retry-After`, or slow answers |
 
 The inbound endpoints build the message a real bank would send and push it through the normal path.
@@ -137,6 +179,8 @@ The inbound endpoints build the message a real bank would send and push it throu
 ## Simplifications
 
 - No mTLS or signatures; the `{ispb}` in the path is the only identification.
+- The QR code locations are served over plain HTTP, with no certificate: their JWS has no `x5t`, and the key comes from
+  the `jku` alone.
 - One port and one queue per participant (no primary/secondary split); parallel streams may see the same messages, so
   dedupe by `ResourceId`.
 - Orders are processed inside the sender's `POST`. No Conta PI balances (no `AM04`), no 6-stream limit, no rate limit
@@ -146,10 +190,12 @@ The inbound endpoints build the message a real bank would send and push it throu
 
 The SPI has no OpenAPI file: it's PDF manuals plus the message catalog (XSD), downloaded from bcb.gov.br on 2026-11-14
 and kept in [`docs/`](docs/): Interfaces 1.12, Fluxos 2.1, Tempos 7.0, and the catalog in
-[`docs/catalog/`](docs/catalog/README.md). SHA-256, to notice when Bacen replaces a file:
+[`docs/catalog/`](docs/catalog/README.md). The Manual de Padrões para Iniciação do Pix 2.10.0 (QR codes; Instrução
+Normativa BCB nº 769, of 2026-08-19) was downloaded on 2026-12-04. SHA-256, to notice when Bacen replaces a file:
 
 ```
 913d7f0a8274c1e86aa7b3990021a83fb5a20fb003c85414af71b42ecb779fa9  Manual-das-Interfaces-de-Comunicacao-1.12.pdf
 0c312291c48ab12d973f5ef62bdd83a6ade75b178daa7852650877740fe7ebca  Manual-de-Fluxos-Efetivacao-do-Pix.pdf
 edf73b0a457a18053496426a96673ad64ed6b97ef58e12c0366e097dd70f48b4  Manual-de-Tempos-do-Pix.pdf
+fd4422bac3bb3237d26decedc8725c08449aeb7729c243165fbe5832cb236b3d  Manual-de-Padroes-para-Iniciacao-do-Pix-2.10.0.pdf
 ```

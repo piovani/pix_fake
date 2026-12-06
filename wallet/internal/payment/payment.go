@@ -71,6 +71,13 @@ type Resolution struct {
 	ExpiresAt      time.Time
 	BookTransfer   bool
 	PayeeAccountID string
+	Initiation     string // DICT, QRES (static QR code) or QRDN (dynamic QR code)
+	TxID           string // the receiver's reconciliation id, from the QR code
+	AmountCents    int64  // set by the QR code; 0 lets the payer choose
+	// The signed charge read at the location of a dynamic QR code, kept to settle disputes with the receiver's PSP
+	// (manual, §2.7.1.1).
+	ChargeJWS      string
+	ChargeRevision int
 }
 
 type Payment struct {
@@ -87,6 +94,9 @@ type Payment struct {
 	RequestID         string
 	ReturnReason      string // of a return: MD06, BE08 or FR01
 	ReturnedCents     int64
+	Initiation        string // MANU, DICT, QRES or QRDN; empty for a return
+	TxID              string
+	ReceivedKey       string // of an inbound payment: the receiver's key it was sent to; empty when typed by account number
 	Counterparty      Payee
 	Message           string
 	RejectCode        string
@@ -153,12 +163,33 @@ type Store interface {
 	Close(ctx context.Context, id string, status Status, rejectCode, rejectReason string, at time.Time) (bool, error)
 	Unsent(ctx context.Context, before time.Time, limit int) ([]Payment, error)
 	List(ctx context.Context, q Query) ([]Payment, error)
+	Received(ctx context.Context, q ReceivedQuery) ([]Payment, int, error)
 
 	PendingBookTransfers(ctx context.Context, before time.Time, limit int) ([]Payment, error)
 	UnreportedBookTransfers(ctx context.Context, before time.Time, limit int) ([]Payment, error)
 	SetReport(ctx context.Context, id, status, reason string, at time.Time) error
 	RejectedReports(ctx context.Context, limit int) ([]Payment, error)
 	ResetReport(ctx context.Context, id string) (bool, error)
+}
+
+// ReceivedQuery selects the payments an account received (Pix and book transfers), oldest first.
+type ReceivedQuery struct {
+	AccountID string
+	From, To  time.Time // To excluded; zero means no bound
+	TxID      string
+	Statuses  []Status // empty means SETTLED
+
+	PayerTaxID    string // CPF or CNPJ of the payer
+	TxIDPresent   *bool
+	ReturnPresent *bool // whether a return of the payment was asked for, whatever became of it
+	Limit         int
+	Offset        int
+}
+
+// OwnCharges are the charges of the wallet's customers (API Pix), checked when a payment of one arrives.
+type OwnCharges interface {
+	// PaymentReason is the code a payment of the charge must be refused with; "" accepts it.
+	PaymentReason(ctx context.Context, accountID, txID string, amountCents int64) (string, error)
 }
 
 type Query struct {
@@ -180,19 +211,45 @@ type Service struct {
 	bank     Bank
 	store    Store
 	ispb     string
+	city     string // of the QR codes the wallet makes
+	codMun   string // of the wallet's payers, told to the receiver of a cobv
+	charges  Charges
+	own      OwnCharges
 	now      func() time.Time
 }
 
 func New(accounts Accounts, keys Keys, dict Directory, bank Bank, store Store, ispb string) *Service {
-	return &Service{accounts: accounts, keys: keys, dict: dict, bank: bank, store: store, ispb: ispb, now: time.Now}
+	return &Service{
+		accounts: accounts, keys: keys, dict: dict, bank: bank, store: store, ispb: ispb, city: DefaultCity,
+		codMun: pix.DefaultMunicipality, now: time.Now,
+	}
+}
+
+// WithCity sets the city written in the QR codes the wallet makes.
+func (s *Service) WithCity(city string) *Service {
+	if city != "" {
+		s.city = city
+	}
+	return s
+}
+
+// WithOwnCharges has the wallet refuse payments of its customers' charges that cannot be paid (QRDN only).
+func (s *Service) WithOwnCharges(c OwnCharges) *Service {
+	s.own = c
+	return s
 }
 
 // A key of another customer of the wallet never goes to the DICT.
 func (s *Service) ResolveKey(ctx context.Context, accountID, key string) (Resolution, error) {
-	if accountID == "" || key == "" {
+	return s.resolve(ctx, Resolution{AccountID: accountID, Key: key, Initiation: "DICT"})
+}
+
+// resolve completes res, which carries the account, the key and what a QR code fixes.
+func (s *Service) resolve(ctx context.Context, res Resolution) (Resolution, error) {
+	if res.AccountID == "" || res.Key == "" {
 		return Resolution{}, fmt.Errorf("%w: account and key required", ErrInvalid)
 	}
-	acct, err := s.accounts.Account(ctx, accountID)
+	acct, err := s.accounts.Account(ctx, res.AccountID)
 	if err != nil {
 		return Resolution{}, err
 	}
@@ -202,7 +259,8 @@ func (s *Service) ResolveKey(ctx context.Context, accountID, key string) (Resolu
 		return Resolution{}, err
 	}
 	tag(ctx, e2e, "")
-	res := Resolution{AccountID: acct.ID, Key: key, EndToEndID: e2e, ExpiresAt: now.Add(ResolutionTTL)}
+	key := res.Key
+	res.AccountID, res.EndToEndID, res.ExpiresAt = acct.ID, e2e, now.Add(ResolutionTTL)
 
 	owner, own, err := s.keys.AccountOf(ctx, key)
 	if err != nil {
@@ -273,6 +331,9 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 		return Payment{}, ErrResolutionNotFound
 	}
 	tag(ctx, res.EndToEndID, "")
+	if res.AmountCents > 0 && in.AmountCents != res.AmountCents {
+		return Payment{}, fmt.Errorf("%w: the QR code sets the amount to %d cents", ErrInvalid, res.AmountCents)
+	}
 	if existing, found, err := s.store.ByResolution(ctx, res.ID); err != nil {
 		return Payment{}, err
 	} else if found {
@@ -287,6 +348,9 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 		return Payment{}, err
 	}
 	if res.BookTransfer {
+		if err := s.checkOwnCharge(ctx, res, in.AmountCents); err != nil {
+			return Payment{}, err
+		}
 		return s.payInside(ctx, res, in)
 	}
 	// The reference is the EndToEndId, so reserving again for the same payment moves nothing.
@@ -305,7 +369,7 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 	stored, created, err := s.store.Insert(ctx, Payment{
 		AccountID: acct.ID, Direction: Outbound, Type: TypePix, Status: Pending, AmountCents: in.AmountCents,
 		EndToEndID: res.EndToEndID, ResolutionID: res.ID, ReservationID: rsv.ID, Counterparty: res.Payee,
-		Message: in.Message, CreatedAt: at,
+		Message: in.Message, Initiation: res.Initiation, TxID: res.TxID, CreatedAt: at,
 	})
 	if err != nil {
 		// Nothing was recorded, so the money must not stay held. If this fails too, repeating the call finishes it.
@@ -318,6 +382,28 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 		return s.repeat(ctx, stored, in) // another call for the same resolution won
 	}
 	return s.submit(ctx, stored)
+}
+
+// checkOwnCharge refuses a book transfer that pays a charge of the payee which cannot be paid, as the SPI path does.
+func (s *Service) checkOwnCharge(ctx context.Context, res Resolution, cents int64) error {
+	if s.own == nil || res.Initiation != InitiationDynamic {
+		return nil
+	}
+	reason, err := s.own.PaymentReason(ctx, res.PayeeAccountID, res.TxID, cents)
+	switch {
+	case err != nil:
+		return err
+	case reason == "":
+		return nil
+	case reason == "INDT":
+		return fmt.Errorf("%w: the payment does not match the charge", ErrInvalid)
+	case reason == "DUPL":
+		return fmt.Errorf("%w: refused by the receiver (%s)", ErrChargeConcluded, reason)
+	case reason == "BE17":
+		// The charge was read active moments ago, so the receiver withdrawing it is the likely cause.
+		return fmt.Errorf("%w: refused by the receiver (%s)", ErrChargeRemoved, reason)
+	}
+	return fmt.Errorf("%w: refused by the receiver (%s)", ErrChargeUnavailable, reason)
 }
 
 func (s *Service) repeat(ctx context.Context, p Payment, in PayInput) (Payment, error) {
@@ -387,6 +473,8 @@ func (s *Service) orderOf(ctx context.Context, p Payment) ([]byte, error) {
 			Account: p.Counterparty.AccountNumber, AccountType: p.Counterparty.AccountType,
 		},
 		Key:        p.Counterparty.Key,
+		Initiation: p.Initiation,
+		TxID:       p.TxID,
 		Message:    p.Message,
 		AcceptedAt: p.CreatedAt,
 	}, s.now())

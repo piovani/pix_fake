@@ -56,7 +56,7 @@ func TestPacs008BuildAndParse(t *testing.T) {
 		t.Fatalf("parse: %+v, %v", got, err)
 	}
 	want := testOrder()
-	want.MsgID, want.AcceptedAt = msgID, testNow
+	want.MsgID, want.AcceptedAt, want.Initiation = msgID, testNow, "DICT"
 	if got[0] != want {
 		t.Fatalf("round trip:\n got %+v\nwant %+v", got[0], want)
 	}
@@ -72,6 +72,22 @@ func TestPacs008Manual(t *testing.T) {
 	s := string(body)
 	if !strings.Contains(s, `<Prtry>MANU</Prtry>`) || strings.Contains(s, "Prxy") || strings.Contains(s, "RmtInf") {
 		t.Fatalf("manual payment:\n%s", s)
+	}
+}
+
+func TestPacs008QRCode(t *testing.T) {
+	o := testOrder()
+	o.Initiation, o.TxID = "QRES", "pedido42"
+	_, body, err := NewPacs008("99000001", o, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(body); !strings.Contains(s, `<TxId>pedido42</TxId>`) || !strings.Contains(s, `<Prtry>QRES</Prtry>`) {
+		t.Fatalf("QR code payment:\n%s", s)
+	}
+	got, err := ParsePacs008(body)
+	if err != nil || got[0].Initiation != "QRES" || got[0].TxID != "pedido42" {
+		t.Fatalf("parse: %+v, %v", got, err)
 	}
 }
 
