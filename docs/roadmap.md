@@ -19,6 +19,7 @@ flowchart LR
     P13 --> P14["14. Participants<br/>Later"]
     P14 --> P15["15. Production<br/>Later"]
     P15 --> P16["16. Open Finance / Internacional<br/>Later"]
+    P3 --> P17["17. Notification mock<br/>Later"]
 ```
 
 | Phase | What | Status |
@@ -39,6 +40,7 @@ flowchart LR
 | 14 | Multiple and indirect participants | Later |
 | 15 | Production readiness and platform | Later |
 | 16 | Open Finance (PISP) and Pix Internacional | Later |
+| 17 | Notification mock: the service the wallet notifies its users through | Later |
 
 ## Principles
 
@@ -217,6 +219,20 @@ On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
 
 - [ ] Open Finance payment initiation (PISP), the wallet as initiator
 - [ ] Pix Internacional (cross-border), once a spec is published
+
+## Phase 17: Notification mock (later)
+
+A microservice the wallet calls to notify its users: a Pix received, sent or returned, a contest that moved on, money
+blocked by the MED. It is a mock too: it stands in for a real provider (push, SMS, e-mail), keeps what it was asked to
+send, and lets the tests and the simulator read it. It depends only on the wallet, so it can come before the phases that
+are still open.
+
+- [ ] Decide its contract (there is no Bacen spec to follow) and the channels it simulates
+- [ ] `mock/notification`, like the other mocks: Go, `net/http`, PostgreSQL, a control API to read what was sent, and
+  failure simulation
+- [ ] Wallet side: notify on the events above, through an outbox, so a notification survives the service being down and
+  is sent once
+- [ ] End-to-end tests and the simulator
 
 ## Left out on purpose
 
