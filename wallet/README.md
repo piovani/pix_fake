@@ -3,7 +3,8 @@
 A digital wallet that is a Pix participant: accounts, a ledger, Pix keys, payments in and out, and the MED. The mocks in
 `../mock` stand in for Bacen; the wallet talks to them over HTTP/XML only and never imports their code, so pointing it
 at the real endpoints is a config change (`DICT_BASE_URL`, `SPI_BASE_URL`, `WALLET_ISPB`, and the contact the DICT asks of
-a funds recovery: `WALLET_MED_CONTACT_EMAIL`, `WALLET_MED_CONTACT_PHONE`).
+a funds recovery: `WALLET_MED_CONTACT_EMAIL`, `WALLET_MED_CONTACT_PHONE`). `WALLET_QR_CITY` is the city written in the
+QR codes it makes (default `SAO PAULO`).
 
 Go, gRPC, pgx, golang-migrate, OpenTelemetry. One module, two processes: the API (`cmd/api`) and the worker
 (`cmd/worker`), which reads the SPI stream and runs the periodic jobs. Its own PostgreSQL on `:5434`.
@@ -23,8 +24,13 @@ cmd/med                ops: analyse the MED reports against the wallet's custome
 internal/ledger        accounts, balance with reservations and blocks, movement log
 internal/pixkey        the wallet's keys, registered in the DICT
 internal/payment       payment flows and their status
+internal/brcode        the BR Code of Pix QR codes (EMV, CRC16)
 internal/med           the MED, as the payer's and as the payee's participant
-internal/pix           DICT and SPI clients, ISO 20022 messages
+internal/schedule      scheduled payments (Pix Agendado) and the occurrences other products schedule
+internal/pix           DICT and SPI clients, ISO 20022 messages, the location reader of dynamic QR codes
+internal/cob           immediate charges (cob), charges with a due date (cobv) and their locations, as the receiver's PSP
+internal/pixapi        HTTP: the API Pix (/api/v2) and the locations (/qr/v2)
+internal/jws           the signed payload of a dynamic QR code (JWS, RS256)
 internal/grpcapi       gRPC adapter, no business rules
 internal/platform      config, db, telemetry
 ```
@@ -35,7 +41,7 @@ Modules only use each other's exported API, never each other's tables.
 
 ```sh
 make up                  # repo root: both mocks + the wallet's database, migrated and seeded
-go run ./cmd/api         # gRPC on :9090
+go run ./cmd/api         # gRPC on :9090, the API Pix and the QR code locations on :9091
 go run ./cmd/worker      # without it, payments stay PENDING
 make proto               # after changing a .proto
 ```
@@ -50,11 +56,12 @@ turns it off.
 |---------|-------|
 | `AccountService` | `GetBalance`, `GetStatement` |
 | `KeyService` | `RegisterKey`, `ListKeys`, `RemoveKey` |
-| `PaymentService` | `ResolveKey`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
+| `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
+| `ScheduleService` | `SchedulePayment`, `ListScheduledPayments`, `GetScheduledPayment`, `CancelScheduledPayment` |
 
-Paying is two calls: `ResolveKey` shows who owns the key, `CreatePayment` pays the `resolution_id`. Money is in
-centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).
+Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `CreatePayment` pays the
+`resolution_id`. Money is in centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).
 
 ## Flows
 
@@ -67,6 +74,13 @@ centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).
   (`trck.002`); a refused report shows up in `cmd/reports list` and can be resent.
 - **Receiving.** The worker answers each `pacs.008`: `AC03` unknown account, `BE01` wrong tax id, `AC14` wrong account
   type, `AC06`/`AC07` blocked/closed, `AM02` above the receive limit. It credits only on `ACCC`.
+- **QR codes** (static, [Manual de Padrões para Iniciação do Pix 2.10.0](../mock/spi/docs/Manual-de-Padroes-para-Iniciacao-do-Pix-2.10.0.pdf),
+  section 2.6). `CreateStaticQRCode` writes the BR Code for a key of the account, with an optional amount, `tx_id` and
+  free text; nothing is stored. `ResolveQRCode` reads one (the "Pix Copia e Cola" text) and resolves its key: the
+  payment must have the code's amount, if it sets one, and goes as `QRES` with the `tx_id` in the `pacs.008`. A code of
+  another customer of the wallet makes a book transfer, reported as `QRES`. Received payments keep their `initiation`
+  and `tx_id`, so the receiver can reconcile them. Composite codes and Pix Saque are refused (`UNIMPLEMENTED`).
+  Dynamic codes are read at their location, see [API Pix](#api-pix).
 - **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left). A
   `pacs.004` from another bank credits the payer on `ACCC`.
 - **Statement.** `GetStatement` is the money that moved; `ListPayments` is every payment with its status.
@@ -77,6 +91,194 @@ centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).
 
 **Worker jobs**, every 5 s: resend what the SPI didn't take, finish interrupted book transfers, send reports, release
 reservations no payment points to (after 10 min), and follow the MED.
+
+## API Pix
+
+The wallet is the receiver's PSP of dynamic QR codes: `cmd/api` serves a subset of the API Pix 2.10.0 on `WALLET_HTTP_ADDR`,
+and the locations payers read the charges at. The spec is Bacen's OpenAPI of the API Pix 2.10.0, kept unchanged in
+[`docs/api-pix/`](docs/api-pix/). SHA-256, to notice when Bacen replaces it:
+
+```
+5c39d711674551c2ce2ced9263724d58237ea84cf9594950a5c479a96e354310  openapi-2.10.0.yaml
+```
+
+| Route | |
+|-------|-|
+| `PUT /api/v2/cob/{txid}`, `POST /api/v2/cob` | create an immediate charge |
+| `GET /api/v2/cob/{txid}` | read it; `?revisao=N` reads it as revision N left it |
+| `GET /api/v2/cob` | list charges: `inicio`, `fim`, `cpf` or `cnpj` (of the `devedor`), `locationPresente`, `status`, `paginacao` |
+| `PATCH /api/v2/cob/{txid}` | revise an active charge not yet paid (`loc` included), or remove it (`status` `REMOVIDA_PELO_USUARIO_RECEBEDOR`) |
+| `PUT /api/v2/cobv/{txid}`, `PATCH`, `GET` | a charge with a due date, see [Pix Cobrança](#pix-cobrança-cobv) |
+| `GET /api/v2/cobv` | list charges with a due date, with the parameters of `GET /cob` |
+| `POST /api/v2/loc`, `GET /api/v2/loc/{id}` | locations (`tipoCob` `cob` or `cobv`) |
+| `GET /api/v2/loc` | list locations: `inicio`, `fim`, `txIdPresente`, `tipoCob`, `paginacao` |
+| `DELETE /api/v2/loc/{id}/txid` | unbind the location from its charge |
+| `GET /api/v2/pix`, `GET /api/v2/pix/{e2eid}` | Pix received; the list takes `inicio`, `fim`, `txid`, `txIdPresente`, `cpf` or `cnpj` (of the payer), `devolucaoPresente`, `paginacao` |
+| `GET /qr/v2/cob/{token}` | the location: the charge's payload, signed |
+| `GET /qr/v2/cobv/{token}` | the location of a cobv: its payload for the payment date `DPP`, signed |
+| `GET /qr/v2/jwks` | the key that verifies the payload |
+
+Every `/api/v2` route takes the account's ID in the `X-Account-Id` header, a stand-in for OAuth 2.0 over mTLS: without it the
+answer is `403` `AcessoNegado`. The locations take no account.
+
+A charge's location is `{WALLET_PUBLIC_HOST}/qr/v2/cob/{token}`, without the protocol, as the BR Code carries it. Payers
+read it over `WALLET_QR_LOCATION_SCHEME`. The payload is a compact JWS (RFC 7515) signed with RS256. Its header has `kid`
+and `jku` (`{WALLET_QR_LOCATION_SCHEME}://{WALLET_PUBLIC_HOST}/qr/v2/jwks`) and no `x5t`, as there are no certificates; the
+verifier requires the `jku` on the location's host. The RSA key comes from `WALLET_QR_SIGNING_KEY_FILE`, and its `kid` is
+the key's RFC 7638 thumbprint, so every instance that loads the same file publishes the same `kid`. Without the file the
+API makes a 2048-bit key when it starts: a restart changes the key and its `kid`, and two instances behind one host would
+each sign with a key the other's JWKS does not have.
+
+A charge is `ATIVA` until a settled payment received with its txid arrives: it then reads `CONCLUIDA`. The wallet keeps no
+status of its own; it reads the payments. Expiry is `calendario.criacao` plus `calendario.expiracao` (default 86400 s).
+An active charge not yet paid becomes `REMOVIDA_PELO_PSP`, without a new `revisao`, when it is read after its `chave` left
+the account (deleted or claimed by another) or the account stopped being active (blocked or closed).
+
+```sh
+curl -s -X PUT localhost:9091/api/v2/cob/a1b2c3d4e5f6a7b8c9d0e1f2a3 \
+  -H 'X-Account-Id: 0a1b2c3d-0001-4000-8000-000000000001' \
+  -H 'Content-Type: application/json' \
+  -d '{"calendario": {"expiracao": 3600}, "valor": {"original": "12.00"},
+       "chave": "52998224725", "solicitacaoPagador": "Pedido 42"}'
+```
+
+The answer is `201` with the charge, its `location` and the `pixCopiaECola` to show. The `chave` must be a key of the
+account.
+
+Lists take `inicio` and `fim` (RFC 3339, `fim` excluded) and `paginacao.paginaAtual` (from 0) and
+`paginacao.itensPorPagina` (1 to 1000, default 100), and answer oldest first with `parametros.paginacao` filled. Charges are
+listed by `calendario.criacao`, locations by `criacao`, Pix by `horario`.
+
+Every PUT, POST and PATCH of a charge keeps its revision in `charge_revisions`; charges made before that table have only
+the revision they were at. A past revision is read as it was stored, without `pix`. `DELETE /api/v2/loc/{id}/txid` leaves
+the charge without `loc`, `location` and `pixCopiaECola`, and the location free for another charge; payers who read it get
+`404`. A `PATCH` with `loc.id` binds the charge to a free location of the account and counts a revision.
+
+The `chave` of a Pix received is the key the payer sent it to (`payments.received_key`), absent when the payment was typed
+by account number. `devolucaoPresente` counts every return asked for, whatever became of it.
+
+Simplifications against the real API:
+
+- No `lotecobv`, `rec`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` and no
+  `componentesValor` in the Pix object.
+- `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
+  is listed appears under `status=ATIVA`, with its new status.
+- Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`.
+- `X-Account-Id` instead of OAuth 2.0 and mTLS.
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_HTTP_ADDR` | `:9091` | where the API Pix and the locations listen |
+| `WALLET_PUBLIC_HOST` | `localhost:9091` | the host payers reach the locations at; the BR Codes carry it |
+| `WALLET_QR_LOCATION_SCHEME` | `http` | how the locations are read and the `jku` is written: `http` for the local mocks, `https` in production |
+| `WALLET_QR_SIGNING_KEY_FILE` | empty | PEM file (PKCS#1 or PKCS#8) with the RSA key, at least 2048 bits, that signs the payloads; empty makes an ephemeral key, fine for a single instance |
+
+### Paying dynamic QR codes
+
+`ResolveQRCode` reads a dynamic BR Code's URL and fetches the location (5 s timeout), then checks the signature: RS256, the
+key of the header's `kid` in the JWKS at its `jku`, which must be on the location's host. The payload's `chave`,
+`valor.original` and `txid` prevail over the code's. With `modalidadeAlteracao` 1 the payer may change the amount, and the
+payload's amount is then a suggestion. The payment goes as `QRDN` with the charge's txid. The response's
+`charge_expires_at` says when the charge stops taking payments, for the confirmation screen; it is unset for a static code.
+
+Errors:
+
+- `FAILED_PRECONDITION`: the charge is paid (`CONCLUIDA`) or removed, or expired, or the location does not know it. A
+  `google.rpc.ErrorInfo` detail of domain `pixfake.wallet` tells which, so the app can say, for one, that the charge was
+  removed (manual, §6.5.2): reason `CHARGE_CONCLUDED`, `CHARGE_REMOVED` (`REMOVIDA_PELO_USUARIO_RECEBEDOR` or
+  `REMOVIDA_PELO_PSP`), `CHARGE_EXPIRED` or `CHARGE_NOT_FOUND`.
+- `INVALID_ARGUMENT`: a bad signature or payload, a txid that is not 26 to 35 letters and digits, or a zero charge the
+  payer cannot change.
+- `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`).
+- `UNAVAILABLE`: the location cannot be reached.
+
+### Pix Cobrança (cobv)
+
+A charge with a due date (Manual de Padrões para Iniciação do Pix 2.10.0, Anexo III; `CobVSolicitada` of the API Pix) has
+`calendario.dataDeVencimento`, `calendario.validadeAposVencimento` (calendar days it can still be paid after it, default
+30), a `devedor` with `nome` and a `cpf` or `cnpj` (required; `email`, `logradouro`, `cidade`, `uf`, `cep` optional), and
+`valor.original` with optional `multa` (modalidade 1 fixed, 2 percent), `juros` (1 to 8: amount or percent a day, month
+or year, in calendar or business days), `abatimento` (1, 2) and `desconto` (1, 2 up to fixed dates, `descontoDataFixa`
+with up to 3; 3 to 6 per day paid early). It shares the txid with the immediate charges of the holder, is listed and read
+only under `/cobv`, and takes only `cobv` locations: `{WALLET_PUBLIC_HOST}/qr/v2/cobv/{token}`. `PATCH` replaces each
+term it brings (`multa`, `juros`...) and keeps the others.
+
+```sh
+curl -s -X PUT localhost:9091/api/v2/cobv/a1b2c3d4e5f6a7b8c9d0e1f2a4 \
+  -H 'X-Account-Id: 0a1b2c3d-0001-4000-8000-000000000001' \
+  -H 'Content-Type: application/json' \
+  -d '{"calendario": {"dataDeVencimento": "2026-12-20", "validadeAposVencimento": 10},
+       "devedor": {"cpf": "12345678909", "nome": "Carlos Mendes"},
+       "valor": {"original": "100.00", "multa": {"modalidade": 2, "valorPerc": "2.00"},
+                 "juros": {"modalidade": 2, "valorPerc": "0.03"}},
+       "chave": "52998224725"}'
+```
+
+The location answers `GET ...?DPP=YYYY-MM-DD&codMun=NNNNNNN` with the payload (`CobVPayload`) computed for that payment
+date: `valor.final = original - abatimento - desconto + juros + multa`, every component truncated to the cent and those
+that are zero left out, `recebedor` with the holder's name, CPF or CNPJ and the wallet's city. Without `DPP` it is the due
+date while it has not passed, and today after. A `DPP` that is not a date, is before today or after the last day the
+charge can be paid, or a `codMun` that is not 7 digits starting with a state, is `400` `CobPayloadOperacaoInvalida`.
+
+The calculation:
+
+- **Business days are Monday to Friday.** The wallet keeps no calendar of holidays, national, state or municipal, so
+  `codMun` only has its format checked. A due date, a validity end and a discount date on a weekend move to Monday.
+- **The last day** is the due date moved to a business day, plus `validadeAposVencimento`, moved again (the examples of
+  the API Pix).
+- **Late** means after the due date moved to a business day: `multa` once, `juros` per calendar day (modalidades 1 to
+  4) or business day (5 to 8) since. Interest is simple: the factor `rate x days / n` (n = 1, 30, 360 or 1, 21, 252) is
+  truncated to 6 decimals, then applied to `original - abatimento`. Percentages of `multa` and `desconto` apply to the
+  same base.
+- **Discounts** 1 and 2 take the first `descontoDataFixa` the payment date is on or before; 3 to 6 count the days paid
+  early, calendar days to the due date as written, business days to the one moved. A discount never takes `final` under
+  0.01.
+
+On receiving a pacs.008 `QRDN` of a cobv, the wallet refuses it with `BE17` after the last day (in Brasília), `DUPL` when
+paid already, and `INDT` when the amount is not `valor.final` of the day of receipt. A settled payment concludes it, as
+with `cob`.
+
+Paying one (`ResolveQRCode` of a `/cobv/` location) reads it for today in Brasília (`DPP`) and `codMun`
+`WALLET_PAYER_MUNICIPALITY`, checks the signature, and refuses a charge past its last day (`FAILED_PRECONDITION`,
+`CHARGE_EXPIRED`; also when the location answers `400`). The response carries `due_date` and `due_amount` (original,
+rebate, discount, interest, fine, final) to show; `amount_cents` is `valor.final`, which the payment must have.
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_PAYER_MUNICIPALITY` | `3550308` (São Paulo) | the IBGE code the wallet tells a receiver its payers are in (`codMun`); the wallet keeps no addresses |
+| `WALLET_COBV_ALLOW_PAST_DUE` | `false` | for tests only: a cobv may be made with a due date already gone, which the API Pix refuses, to see the fine and the interest (`make e2e` does so) |
+
+## Pix Agendado
+
+`SchedulePayment` schedules payments from an account to a Pix key: once, or weekly or monthly, with a number of payments
+(up to 60) or an end date. Dates are civil dates (`YYYY-MM-DD`) in Brasília (`America/Sao_Paulo`), tomorrow at the
+earliest; a monthly payment on a day the month lacks falls on its last day (31 January, 28 February, 31 March). Nothing
+is reserved when scheduling.
+
+- **The key is resolved on the day**, not when scheduling, as the banks do: the payment goes to whoever holds the key
+  that day, through the same path as `CreatePayment` (resolve, then pay the resolution).
+- **The worker** looks every `WALLET_SCHEDULE_EVERY` and executes the occurrences whose date is today or past, from
+  `WALLET_SCHEDULE_RUN_AT`. One left behind (the worker was down) is executed at the next look.
+- **One occurrence, one payment**, even with several workers: a run claims the occurrence for 2 minutes and records the
+  resolution before paying; one resolution makes at most one payment, so a run cut short is finished by the next with
+  the same payment.
+- **Failures are final.** No balance (`INSUFFICIENT_FUNDS`), a key that no longer exists (`KEY_NOT_FOUND`), a blocked
+  account (`ACCOUNT_NOT_ACTIVE`) or a key of the payer (`INVALID`) end the occurrence `FAILED`; it is not tried again
+  the next day, and the next occurrences of the series go on. An unexpected error (the DICT unavailable) is retried a
+  minute later, up to 20 tries, then `FAILED` with `ERROR`.
+- **`EXECUTED` means the payment was made**: its outcome (settled, or rejected by the other bank) is the payment's, read
+  with `GetPayment` and the occurrence's `payment_id`.
+- **Cancelling.** `CancelScheduledPayment` cancels one occurrence, or every occurrence still scheduled. An occurrence
+  whose execution has started (the key was resolved) can no longer be cancelled.
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_SCHEDULE_EVERY` | `1m` | how often the worker looks for due payments |
+| `WALLET_SCHEDULE_RUN_AT` | `06:00` | from what time of day (Brasília) the payments of the day are executed |
+| `WALLET_SCHEDULE_ALLOW_TODAY` | `false` | for tests only: today's date is taken, and with `RUN_AT` `00:00` the worker executes it at its next look (`make e2e` does so) |
+
+Other products schedule through the same module (`schedule.CreateSeries`, `AddOccurrence`): a series of their own kind
+whose occurrences they add, executed by the `schedule.Executor` they register in the worker.
 
 ## MED
 

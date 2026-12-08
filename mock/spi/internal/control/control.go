@@ -43,6 +43,8 @@ type Control struct {
 	Participants pix.Participants
 	Faults       *fault.Set
 	Now          func() time.Time
+	// Charges serves /mock/charges (the simulated banks' dynamic QR codes), when set.
+	Charges http.Handler
 }
 
 // New creates the control API. faults is the set the API consults; when nil the control API gets one of its own.
@@ -68,6 +70,10 @@ func (c *Control) Handler() http.Handler {
 	mux.HandleFunc("POST /mock/faults", c.addFault)
 	mux.HandleFunc("DELETE /mock/faults", c.clearFaults)
 	mux.HandleFunc("DELETE /mock/faults/{id}", c.removeFault)
+	if c.Charges != nil {
+		mux.Handle("/mock/charges", c.Charges)
+		mux.Handle("/mock/charges/", c.Charges)
+	}
 	mux.HandleFunc("/mock/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no such control endpoint: "+r.URL.Path)
 	})
@@ -136,6 +142,7 @@ type paymentView struct {
 	ReturnReason string     `json:"return_reason,omitempty"`
 	Amount       string     `json:"amount"`
 	Initiation   string     `json:"initiation,omitempty"`
+	TxID         string     `json:"tx_id,omitempty"`
 	Info         string     `json:"info,omitempty"`
 	Payer        partyView  `json:"payer"`
 	Payee        partyView  `json:"payee"`
@@ -146,7 +153,7 @@ type paymentView struct {
 func viewOf(p pix.Payment) paymentView {
 	v := paymentView{
 		ID: p.ID, Kind: p.Kind, EndToEndID: p.EndToEndID, Status: p.Status, ReasonCode: p.ReasonCode, ReasonDetail: p.ReasonDetail,
-		ReturnReason: p.ReturnReason, Amount: money(p.AmountCents), Initiation: p.Initiation, Info: p.Info, CreatedAt: p.CreatedAt,
+		ReturnReason: p.ReturnReason, Amount: money(p.AmountCents), Initiation: p.Initiation, TxID: p.TxID, Info: p.Info, CreatedAt: p.CreatedAt,
 		Payer: partyView{p.PayerISPB, p.PayerTaxID, p.PayerName, p.PayerBranch, p.PayerAccount, p.PayerAccountType, ""},
 		Payee: partyView{p.PayeeISPB, p.PayeeTaxID, "", p.PayeeBranch, p.PayeeAccount, p.PayeeAccountType, p.PayeeKey},
 	}
@@ -314,8 +321,11 @@ type inboundPayment struct {
 	ToBranch     string `json:"to_branch,omitempty"`
 	ToType       string `json:"to_type,omitempty"`
 	Key          string `json:"key,omitempty"` // the Pix key that was used, if any
-	Amount       string `json:"amount"`
-	EndToEndID   string `json:"end_to_end_id,omitempty"`
+	// Initiation is QRES or QRDN for a payment of a QR code; default: DICT with a key, MANU without.
+	Initiation string `json:"initiation,omitempty"`
+	TxID       string `json:"tx_id,omitempty"` // the QR code's txid
+	Amount     string `json:"amount"`
+	EndToEndID string `json:"end_to_end_id,omitempty"`
 }
 
 func (c *Control) inboundPayment(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +351,17 @@ func (c *Control) inboundPayment(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, "end_to_end_id is not a valid EndToEndId")
 		return
 	}
+	switch {
+	case req.Initiation != "" && req.Initiation != "QRES" && req.Initiation != "QRDN":
+		fail(w, http.StatusUnprocessableEntity, "initiation must be QRES or QRDN; leave it out for DICT or MANU")
+		return
+	case req.Initiation != "" && req.Key == "":
+		fail(w, http.StatusUnprocessableEntity, "a payment of a QR code needs the key")
+		return
+	case req.Initiation == "" && req.TxID != "":
+		fail(w, http.StatusUnprocessableEntity, "tx_id goes only with initiation QRES or QRDN")
+		return
+	}
 
 	payer, err := c.payerAccount(r, req.From, req.PayerAccount)
 	if err != nil {
@@ -364,6 +385,9 @@ func (c *Control) inboundPayment(w http.ResponseWriter, r *http.Request) {
 	tx := iso.NewCreditTransfer(e2e, req.Amount, iso.FormatTime(now))
 	tx.SetDebtor(payer.HolderName, payer.HolderTaxID, req.From, payer.Branch, payer.Number, payer.Type)
 	tx.SetCreditor(taxID, req.To, branch, req.ToAccount, accType, req.Key)
+	if req.Initiation != "" {
+		tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = req.Initiation, req.TxID
+	}
 	msgID := "M" + req.From + randomText(23)
 	body, err := iso.NewPacs008(req.From, pix.SPIISPB, msgID, iso.FormatTime(now), "HIGH", "PAGPRI", tx).Marshal()
 	if err != nil {

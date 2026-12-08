@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"pixfake/mock/spi/internal/charge/chargetest"
 	"pixfake/mock/spi/internal/pix"
 	"pixfake/mock/spi/internal/pix/pixtest"
 	"pixfake/mock/spi/internal/postgres"
@@ -59,6 +60,18 @@ func TestInspector(t *testing.T) {
 
 func TestNotificationStore(t *testing.T) {
 	pixtest.RunNotifications(t, func(t *testing.T) pixtest.NotificationBackend {
+		return postgres.NewRepository(pgtest.NewPool(t))
+	})
+}
+
+func TestChargeResponder(t *testing.T) {
+	chargetest.RunResponder(t, func(t *testing.T) chargetest.Backend {
+		return postgres.NewRepository(pgtest.NewPool(t))
+	})
+}
+
+func TestChargeStore(t *testing.T) {
+	chargetest.Run(t, func(t *testing.T) chargetest.Resetter {
 		return postgres.NewRepository(pgtest.NewPool(t))
 	})
 }

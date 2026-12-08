@@ -52,8 +52,11 @@ type PaymentOrder struct {
 	Payer       Party
 	Receiver    Party
 	Key         string // the Pix key; empty for a payment typed by account number
-	Message     string // free text between users
-	AcceptedAt  time.Time
+	// Initiation is QRES or QRDN for a payment of a QR code; empty means DICT with a key and MANU without.
+	Initiation string
+	TxID       string // the receiver's reconciliation id, from the QR code
+	Message    string // free text between users
+	AcceptedAt time.Time
 }
 
 func NewPacs008(ispb string, o PaymentOrder, now time.Time) (msgID string, body []byte, err error) {
@@ -84,11 +87,8 @@ func NewPacs008(ispb string, o PaymentOrder, now time.Time) (msgID string, body 
 		CreditorAcct: bankAccount(o.Receiver, o.Key),
 		Purpose:      purposeXML{Code: "IPAY"},
 	}
-	tx.PmtID.EndToEnd = o.EndToEndID
-	tx.Mandate.Tp.LclInstrm.Prtry = "MANU"
-	if o.Key != "" {
-		tx.Mandate.Tp.LclInstrm.Prtry = "DICT"
-	}
+	tx.PmtID.EndToEnd, tx.PmtID.TxID = o.EndToEndID, o.TxID
+	tx.Mandate.Tp.LclInstrm.Prtry = o.initiation()
 	if o.Message != "" {
 		tx.Remittance = &remittanceXML{Text: o.Message}
 	}
@@ -104,6 +104,16 @@ func NewPacs008(ispb string, o PaymentOrder, now time.Time) (msgID string, body 
 
 	body, err = marshalMessage(m)
 	return msgID, body, err
+}
+
+func (o PaymentOrder) initiation() string {
+	switch {
+	case o.Initiation != "":
+		return o.Initiation
+	case o.Key != "":
+		return "DICT"
+	}
+	return "MANU"
 }
 
 func ParsePacs008(body []byte) ([]PaymentOrder, error) {
@@ -136,6 +146,7 @@ func ParsePacs008(body []byte) ([]PaymentOrder, error) {
 		if tx.CreditorAcct.Prxy != nil {
 			o.Key = tx.CreditorAcct.Prxy.ID
 		}
+		o.Initiation, o.TxID = tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID
 		if tx.Remittance != nil {
 			o.Message = tx.Remittance.Text
 		}

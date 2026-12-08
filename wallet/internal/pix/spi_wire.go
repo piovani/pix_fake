@@ -110,6 +110,7 @@ type remittanceXML struct {
 type creditTransferXML struct {
 	PmtID struct {
 		EndToEnd string `xml:"EndToEndId"`
+		TxID     string `xml:"TxId,omitempty"`
 	} `xml:"PmtId"`
 	Amount     amountXML `xml:"IntrBkSttlmAmt"`
 	AcceptedAt string    `xml:"AccptncDtTm"`

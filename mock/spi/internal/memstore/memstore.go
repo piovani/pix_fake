@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"pixfake/mock/spi/internal/charge"
 	"pixfake/mock/spi/internal/pix"
 	"pixfake/mock/spi/internal/spi"
 )
@@ -21,6 +22,7 @@ type Store struct {
 	accounts map[string]pix.Account
 	reported map[string]pix.ReportedTransaction
 	notified map[string]bool
+	charges  map[[2]string]charge.Charge
 }
 
 func New() *Store {
@@ -340,5 +342,104 @@ func (s *Store) Reset(_ context.Context) error {
 	s.payments = nil
 	s.reported = nil
 	s.notified = nil
+	s.charges = nil
 	return nil
+}
+
+// --- Charges ---
+
+var _ charge.Store = (*Store)(nil)
+
+func (s *Store) CreateCharge(_ context.Context, c charge.Charge) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.charges == nil {
+		s.charges = map[[2]string]charge.Charge{}
+	}
+	id := [2]string{c.Participant, c.TxID}
+	if _, ok := s.charges[id]; ok {
+		return charge.ErrExists
+	}
+	s.charges[id] = c
+	return nil
+}
+
+func (s *Store) ChargeByToken(_ context.Context, token string) (charge.Charge, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.charges {
+		if c.Token == token {
+			return c, nil
+		}
+	}
+	return charge.Charge{}, charge.ErrNotFound
+}
+
+func (s *Store) Charge(_ context.Context, participant, txID string) (charge.Charge, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.charges[[2]string{participant, txID}]
+	if !ok {
+		return charge.Charge{}, charge.ErrNotFound
+	}
+	return c, nil
+}
+
+func (s *Store) ReserveCharge(_ context.Context, participant, txID, endToEndID string) (bool, error) {
+	return s.setCharge(participant, txID, func(c *charge.Charge) bool {
+		if c.ReservedBy != "" && c.ReservedBy != endToEndID {
+			return false
+		}
+		c.ReservedBy = endToEndID
+		return true
+	}), nil
+}
+
+func (s *Store) ReleaseCharge(_ context.Context, participant, txID, endToEndID string) error {
+	s.setCharge(participant, txID, func(c *charge.Charge) bool {
+		if c.ReservedBy != endToEndID {
+			return false
+		}
+		c.ReservedBy = ""
+		return true
+	})
+	return nil
+}
+
+func (s *Store) ConcludeCharge(_ context.Context, participant, txID, endToEndID string, at time.Time) (bool, error) {
+	return s.setCharge(participant, txID, func(c *charge.Charge) bool {
+		if c.ReservedBy != endToEndID {
+			return false
+		}
+		c.Status, c.EndToEndID, c.ConcludedAt, c.ReservedBy = charge.Concluded, endToEndID, at, ""
+		return true
+	}), nil
+}
+
+func (s *Store) RemoveCharge(_ context.Context, participant, txID string) (bool, error) {
+	var held bool
+	removed := s.setCharge(participant, txID, func(c *charge.Charge) bool {
+		if held = c.ReservedBy != ""; held {
+			return false
+		}
+		c.Status = charge.Removed
+		return true
+	})
+	if held {
+		return false, charge.ErrInProgress
+	}
+	return removed, nil
+}
+
+// setCharge applies change to an active charge under the lock; change says whether it changed anything.
+func (s *Store) setCharge(participant, txID string, change func(*charge.Charge) bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := [2]string{participant, txID}
+	c, ok := s.charges[id]
+	if !ok || c.Status != charge.Active || !change(&c) {
+		return false
+	}
+	s.charges[id] = c
+	return true
 }

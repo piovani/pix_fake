@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os/exec"
 	"strings"
 	"time"
@@ -59,6 +60,10 @@ func (s *sim) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/wallet/accounts/{id}/limit", s.walletSetLimit)
 	m.HandleFunc("POST /api/wallet/pay", s.walletPay)
 	m.HandleFunc("POST /api/wallet/return", s.walletReturn)
+	m.HandleFunc("POST /api/wallet/accounts/{id}/qr", s.walletStaticQR)
+	m.HandleFunc("POST /api/wallet/accounts/{id}/cob", s.walletCreateCob)
+	m.HandleFunc("GET /api/wallet/accounts/{id}/cob/{txid}", s.walletGetCob)
+	m.HandleFunc("POST /api/wallet/pay-qr", s.walletPayQR)
 	m.HandleFunc("GET /api/wallet/reports", s.walletReports)
 	m.HandleFunc("POST /api/wallet/reports/{id}/resend", s.walletResendReport)
 
@@ -366,6 +371,144 @@ func (s *sim) walletReturn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, pj(res.Payment))
+}
+
+// --- QR codes ---
+
+func (s *sim) walletStaticQR(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Key         string `json:"key"`
+		AmountCents int64  `json:"amount_cents"`
+		TxID        string `json:"tx_id"`
+		Info        string `json:"info"`
+	}
+	if err := decode(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	res, err := s.payments.CreateStaticQRCode(ctx, &walletv1.CreateStaticQRCodeRequest{
+		AccountId: r.PathValue("id"), Key: in.Key, AmountCents: in.AmountCents, TxId: in.TxID, Info: in.Info})
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"payload": res.Payload})
+}
+
+type cobInput struct {
+	TxID         string `json:"tx_id"`
+	Key          string `json:"key"`
+	AmountCents  int64  `json:"amount_cents"`
+	Editable     bool   `json:"editable"`
+	Expiration   int64  `json:"expiration"`
+	PayerRequest string `json:"payer_request"`
+}
+
+// cobBody writes a charge as the API Pix takes it.
+func cobBody(in cobInput) map[string]any {
+	valor := map[string]any{"original": fmt.Sprintf("%d.%02d", in.AmountCents/100, in.AmountCents%100)}
+	if in.Editable {
+		valor["modalidadeAlteracao"] = 1
+	}
+	body := map[string]any{"chave": in.Key, "valor": valor}
+	if in.Expiration > 0 {
+		body["calendario"] = map[string]any{"expiracao": in.Expiration}
+	}
+	if in.PayerRequest != "" {
+		body["solicitacaoPagador"] = in.PayerRequest
+	}
+	return body
+}
+
+// The charges are made through the wallet's API Pix, over HTTP, as a receiver's system would.
+func (s *sim) walletCreateCob(w http.ResponseWriter, r *http.Request) {
+	var in cobInput
+	if err := decode(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if in.AmountCents < 0 {
+		fail(w, http.StatusBadRequest, fmt.Errorf("negative amount"))
+		return
+	}
+	body, _ := json.Marshal(cobBody(in))
+	method, url := http.MethodPost, s.cfg.PixAPI+"/api/v2/cob"
+	if in.TxID != "" {
+		method, url = http.MethodPut, url+"/"+neturl.PathEscape(in.TxID)
+	}
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	code, out, err := s.call(ctx, method, url, body, map[string]string{"Content-Type": "application/json", "X-Account-Id": r.PathValue("id")})
+	s.pixAnswer(ctx, w, code, out, err)
+}
+
+func (s *sim) walletGetCob(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	code, out, err := s.call(ctx, http.MethodGet, s.cfg.PixAPI+"/api/v2/cob/"+neturl.PathEscape(r.PathValue("txid")), nil,
+		map[string]string{"X-Account-Id": r.PathValue("id")})
+	s.pixAnswer(ctx, w, code, out, err)
+}
+
+// pixAnswer passes the API Pix's charge on, and turns its problem (RFC 7807) into the page's error.
+func (s *sim) pixAnswer(ctx context.Context, w http.ResponseWriter, code int, body []byte, err error) {
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	if code >= 300 {
+		var p struct {
+			Type   string `json:"type"`
+			Title  string `json:"title"`
+			Detail string `json:"detail"`
+		}
+		_ = json.Unmarshal(body, &p)
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": fmt.Sprintf("API Pix %d %s: %s", code, p.Title, p.Detail), "body": string(body)})
+		return
+	}
+	var c struct {
+		TxID string `json:"txid"`
+	}
+	if json.Unmarshal(body, &c) == nil && c.TxID != "" {
+		tag(ctx, attribute.String("pix.tx_id", c.TxID))
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
+// walletPayQR pays a "Pix Copia e Cola": ResolveQRCode, then CreatePayment with the code's amount unless one is given.
+func (s *sim) walletPayQR(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		AccountID   string `json:"account_id"`
+		Payload     string `json:"payload"`
+		AmountCents int64  `json:"amount_cents"`
+		Message     string `json:"message"`
+	}
+	if err := decode(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	res, err := s.payments.ResolveQRCode(ctx, &walletv1.ResolveQRCodeRequest{AccountId: in.AccountID, Payload: strings.TrimSpace(in.Payload)})
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	amount := in.AmountCents
+	if amount == 0 {
+		amount = res.AmountCents
+	}
+	p, err := s.payments.CreatePayment(ctx, &walletv1.CreatePaymentRequest{ResolutionId: res.ResolutionId, AmountCents: amount, Message: in.Message})
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": status.Code(err).String() + ": " + status.Convert(err).Message(), "qr": pj(res)})
+		return
+	}
+	tag(ctx, attribute.String("pix.end_to_end_id", p.Payment.EndToEndId))
+	writeJSON(w, http.StatusOK, map[string]any{"qr": pj(res), "payment": pj(p.Payment)})
 }
 
 // The wallet has no gRPC call for operations, so the simulator runs its operations commands, as an operator would.

@@ -102,6 +102,62 @@ sequenceDiagram
     S-->>W: camt.025 ACPT or RJCT
 ```
 
+## Scheduled payments (Pix Agendado)
+
+Scheduling stores the dates; the key is resolved on the day of each payment, so it reaches whoever holds the key then.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant W as Wallet
+    participant K as Worker
+    participant D as DICT
+    participant S as SPI
+
+    U->>W: SchedulePayment(key, R$ 50,00, monthly, 3 times)
+    W->>W: store 3 occurrences (SCHEDULED)
+    Note over K: on the date, from 06:00 (Brasília)
+    K->>K: claim the occurrence
+    K->>D: GET /entries/{Key}
+    K->>K: record the resolution
+    K->>S: pacs.008 (as CreatePayment)
+    K->>K: EXECUTED, with the payment
+    S-->>K: pacs.002 ACSC
+```
+
+No balance or a key gone ends the occurrence `FAILED`, with no new try the next day.
+
+## Charges with a due date (Pix Cobrança, cobv)
+
+The receiver's PSP computes the amount for the day of payment: fine, interest, rebate and discount come from the charge's
+terms, and the payer pays `valor.final` as it is. Both sides check it: the payer's PSP asks for today, the receiver's
+compares the pacs.008 with its own calculation for the day it arrives.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Ana (payer)
+    participant W as Wallet (Ana's PSP)
+    participant R as Receiver's PSP (API Pix, location)
+    participant S as SPI
+
+    Note over R: PUT /cobv/{txid}: due date, multa, juros...
+    A->>W: ResolveQRCode(BR Code with .../cobv/{token})
+    W->>R: GET /qr/v2/cobv/{token}?DPP=today&codMun=3550308
+    R-->>W: JWS: valor.original, multa, juros, final
+    W-->>A: due_date, due_amount, amount = final
+    A->>W: CreatePayment(final)
+    W->>S: pacs.008 QRDN, txid, final
+    S->>R: pacs.008
+    R->>R: final of today? (INDT if not, BE17 past the last day)
+    R->>S: pacs.002 ACSP
+    S-->>W: pacs.002 ACSC
+    Note over R: the cobv reads CONCLUIDA
+```
+
+Business days are Monday to Friday: no holiday calendar, so `codMun` only has its format checked.
+
 ## Keys
 
 - **Registering:** `POST /entries` with a `RequestId` (UUID v4) the wallet creates, so a retry after a timeout doesn't

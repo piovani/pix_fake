@@ -14,7 +14,8 @@ type Config struct {
 	Timeout     time.Duration // SPI_TIMEOUT: how long a payment waits for the receiving participant
 	Retention   time.Duration // SPI_RETENTION: how long read messages are kept before they are deleted
 	Control     bool          // SPI_CONTROL: serve the control API under /mock (on unless set to "off")
-	DICTURL     string        // SPI_DICT_URL: the DICT mock told of every settled payment (MED); empty tells no one
+	DICTURL     string        // SPI_DICT_URL: the DICT mock told of every settled payment (MED) and asked for charge keys; empty: neither
+	PublicURL   string        // SPI_PUBLIC_URL: where payers reach the simulated banks' QR code locations
 }
 
 func Load() Config {
@@ -26,6 +27,7 @@ func Load() Config {
 		Control:     os.Getenv("SPI_CONTROL") != "off",
 		DICTURL:     os.Getenv("SPI_DICT_URL"),
 		Addr:        getenv("SPI_ADDR", ":8081"),
+		PublicURL:   getenv("SPI_PUBLIC_URL", "http://localhost:8081"),
 		DatabaseURL: getenv("SPI_DATABASE_URL", "postgres://spi:spi@localhost:5433/spi?sslmode=disable"),
 	}
 }

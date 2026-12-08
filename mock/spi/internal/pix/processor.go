@@ -24,6 +24,11 @@ import (
 type Processor struct {
 	// Timeout is how long a payment may wait for the receiving participant. The Pix limit is 40 seconds.
 	Timeout time.Duration
+	// OnSettled, when set, hears of every payment that settles (the simulated banks conclude their charges).
+	OnSettled func(context.Context, Payment) error
+	// OnRejected, when set, hears of every payment that ends rejected, timeouts included (the simulated banks release
+	// the charge the payment held).
+	OnRejected func(context.Context, Payment) error
 
 	svc          *spi.Service
 	payments     PaymentStore
@@ -140,6 +145,7 @@ func (p *Processor) newPayment(tx iso.CreditTransfer) Payment {
 		AmountCents:      cents,
 		Purpose:          tx.Purpose.Cd,
 		Initiation:       tx.Mandate.Tp.LclInstrm.Prtry,
+		TxID:             tx.PmtID.TxID,
 		Priority:         "PAGPRI",
 		PayerISPB:        tx.DebtorAgent.ISPB(),
 		PayerName:        tx.Debtor.Name,
@@ -238,8 +244,45 @@ func (p *Processor) finalize(ctx context.Context, id string, d Decision) {
 	countFinalized(ctx, pay, status, d.ReasonCode)
 	if d.Accept {
 		p.sendSettled(ctx, pay)
+		p.afterFinal(ctx, pay, "after settlement", p.OnSettled)
 	} else {
 		p.sendRejection(ctx, pay.PayerISPB, pay.ID, pay.EndToEndID, d.ReasonCode, d.Detail)
+		p.afterFinal(ctx, pay, "after rejection", p.OnRejected)
+	}
+}
+
+const (
+	hookAttempts = 3
+	hookBackoff  = 50 * time.Millisecond
+)
+
+// afterFinal retries hook (OnSettled or OnRejected): a charge left ATIVA after being paid would accept a second payment,
+// and one left held after its payment failed could not be paid at all. Both hooks are idempotent, so retrying is safe.
+// The payment is already final, so the caller's cancellation must not stop the hook.
+func (p *Processor) afterFinal(ctx context.Context, pay Payment, what string, hook func(context.Context, Payment) error) {
+	if hook == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	wait := hookBackoff
+	for attempt := 1; ; attempt++ {
+		err := hook(ctx, pay)
+		if err == nil {
+			return
+		}
+		if attempt == hookAttempts {
+			p.log.ErrorContext(ctx, what, "id", pay.ID, "attempts", attempt, "error", err)
+			return
+		}
+		p.log.WarnContext(ctx, what+", retrying", "id", pay.ID, "attempt", attempt, "error", err)
+		select {
+		case <-ctx.Done():
+			p.log.ErrorContext(ctx, what, "id", pay.ID, "attempts", attempt, "error", err)
+			return
+		case <-time.After(wait):
+		}
+		wait *= 2
 	}
 }
 

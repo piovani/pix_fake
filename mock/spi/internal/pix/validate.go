@@ -37,6 +37,8 @@ var (
 	branchPattern   = regexp.MustCompile(`^[0-9]{1,4}$`)
 	amountPattern   = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,2})?$`)
 	msgIDPattern    = regexp.MustCompile(`^M[0-9A-Z]{8}[a-zA-Z0-9]{23}$`)
+	staticTxID      = regexp.MustCompile(`^[a-zA-Z0-9]{1,25}$`)
+	dynamicTxID     = regexp.MustCompile(`^[a-zA-Z0-9]{26,35}$`)
 )
 
 // ValidEndToEndID reports whether s has the EndToEndId shape: E + ISPB (8) + yyyyMMddHHmm (12) + 11 alphanumeric.
@@ -120,17 +122,8 @@ func checkPayment(tx iso.CreditTransfer) *rejection {
 		return reject(reasonInvalidContent, "ChrgBr must be SLEV")
 	}
 
-	switch tx.Mandate.Tp.LclInstrm.Prtry {
-	case "MANU":
-		if tx.CreditorAcct.Key() != "" {
-			return reject(reasonInvalidContent, "Prxy must be absent when the initiation is MANU")
-		}
-	case "DICT":
-		if tx.CreditorAcct.Key() == "" {
-			return reject(reasonInvalidContent, "Prxy is required when the initiation is DICT")
-		}
-	default:
-		return reject(reasonInvalidContent, "only MANU and DICT initiation are supported")
+	if rj := checkInitiation(tx); rj != nil {
+		return rj
 	}
 	if tx.Purpose.Cd != "IPAY" {
 		return reject(reasonInvalidContent, "only purpose IPAY is supported")
@@ -140,6 +133,32 @@ func checkPayment(tx iso.CreditTransfer) *rejection {
 	}
 	if tx.RmtInf != nil && len(tx.RmtInf.Ustrd) > 140 {
 		return reject(reasonInvalidContent, "remittance information is longer than 140 characters")
+	}
+	return nil
+}
+
+// checkInitiation checks the initiation form against the Pix key and the TxId it requires.
+func checkInitiation(tx iso.CreditTransfer) *rejection {
+	form, key, txID := tx.Mandate.Tp.LclInstrm.Prtry, tx.CreditorAcct.Key(), tx.PmtID.TxID
+	switch form {
+	case "MANU":
+		if key != "" {
+			return reject(reasonInvalidContent, "Prxy must be absent when the initiation is MANU")
+		}
+	case "DICT", "QRES", "QRDN":
+		if key == "" {
+			return reject(reasonInvalidContent, "Prxy is required when the initiation is %s", form)
+		}
+	default:
+		return reject(reasonInvalidContent, "only MANU, DICT, QRES and QRDN initiation are supported")
+	}
+	switch {
+	case (form == "MANU" || form == "DICT") && txID != "":
+		return reject(reasonInvalidContent, "TxId must be absent when the initiation is %s", form)
+	case form == "QRES" && txID != "" && !staticTxID.MatchString(txID):
+		return reject(reasonInvalidContent, "TxId of a static QR code has up to 25 alphanumeric characters")
+	case form == "QRDN" && !dynamicTxID.MatchString(txID):
+		return reject(reasonInvalidContent, "TxId of a dynamic QR code is required, with 26 to 35 alphanumeric characters")
 	}
 	return nil
 }
