@@ -114,6 +114,9 @@ func NewPacs008(ispb string, o PaymentOrder, now time.Time) (msgID string, body 
 	g.GrpHdr.SttlmInf.Method = "CLRG"
 	g.GrpHdr.PmtTpInf.Priority = "HIGH"
 	g.GrpHdr.PmtTpInf.SvcLvl.Prtry = "PAGPRI"
+	if o.Initiation == InitiationAutomatic {
+		g.GrpHdr.PmtTpInf.Priority, g.GrpHdr.PmtTpInf.SvcLvl.Prtry = "NORM", "PAGAGD"
+	}
 	g.CdtTrfTxInf = []creditTransferXML{tx}
 
 	body, err = marshalMessage(m)

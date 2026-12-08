@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"pixfake/mock/spi/internal/automatic/automatictest"
 	"pixfake/mock/spi/internal/charge/chargetest"
 	"pixfake/mock/spi/internal/pix"
 	"pixfake/mock/spi/internal/pix/pixtest"
@@ -72,6 +73,12 @@ func TestChargeResponder(t *testing.T) {
 
 func TestChargeStore(t *testing.T) {
 	chargetest.Run(t, func(t *testing.T) chargetest.Resetter {
+		return postgres.NewRepository(pgtest.NewPool(t))
+	})
+}
+
+func TestAutomaticStore(t *testing.T) {
+	automatictest.Run(t, func(t *testing.T) automatictest.Resetter {
 		return postgres.NewRepository(pgtest.NewPool(t))
 	})
 }

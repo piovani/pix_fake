@@ -152,6 +152,7 @@ type Bank interface {
 type Store interface {
 	SaveResolution(ctx context.Context, r Resolution) (Resolution, error)
 	Resolution(ctx context.Context, id string) (Resolution, bool, error)
+	ResolutionByEndToEnd(ctx context.Context, endToEndID string) (Resolution, bool, error)
 
 	Insert(ctx context.Context, p Payment) (stored Payment, created bool, err error)
 	Discard(ctx context.Context, id string) error
@@ -220,6 +221,7 @@ type Service struct {
 	codMun   string // of the wallet's payers, told to the receiver of a cobv
 	charges  Charges
 	own      OwnCharges
+	others   MessageHandler
 	now      func() time.Time
 
 	withdrawalDay, withdrawalNight int64 // most cash of a Pix Saque or Troco, in cents

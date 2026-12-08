@@ -217,7 +217,8 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 | `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code |
 | `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `BE08` or `FR01`) |
 | `POST /mock/charges`, `GET`, `DELETE /mock/charges/{ispb}/{txid}` | charges of a dynamic QR code of a simulated bank (see above) |
-| `POST /mock/reset` | clears messages, payments, reports, charges and faults |
+| `POST`, `GET`, `DELETE /mock/automatic/recurrences[/{id}]`, `POST .../{id}/instructions`, `GET /mock/automatic/instructions/{e2e}` | the simulated banks as receivers of the Pix Automático (see above) |
+| `POST /mock/reset` | clears messages, payments, reports, charges, recurrences and faults |
 | `POST /mock/faults`, `GET`, `DELETE /mock/faults[/{id}]` | `429`/`503` with `Retry-After`, or slow answers |
 
 The inbound endpoints build the message a real bank would send and push it through the normal path.

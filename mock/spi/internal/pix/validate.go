@@ -71,8 +71,10 @@ func groupCheck(m *iso.Pacs008, sender string) *rejection {
 	if g.SttlmInf.Method != "CLRG" {
 		return reject(reasonInvalidContent, "SttlmMtd must be CLRG")
 	}
-	if g.PmtTpInf.Priority != "HIGH" || g.PmtTpInf.SvcLvl.Proprietary != "PAGPRI" {
-		return reject(reasonInvalidContent, "only HIGH priority and PAGPRI are supported")
+	// NORM and PAGAGD carry the payments of a Pix Automático.
+	if level := g.PmtTpInf.SvcLvl.Proprietary; !(g.PmtTpInf.Priority == "HIGH" && level == "PAGPRI") &&
+		!(g.PmtTpInf.Priority == "NORM" && level == "PAGAGD") {
+		return reject(reasonInvalidContent, "only HIGH priority with PAGPRI and NORM with PAGAGD are supported")
 	}
 	if m.AppHdr.Fr.ISPB() != sender {
 		return reject(reasonWrongAgent, "AppHdr sender does not match the participant that sent the message")
@@ -152,8 +154,12 @@ func checkInitiation(tx iso.CreditTransfer) *rejection {
 		if key == "" {
 			return reject(reasonInvalidContent, "Prxy is required when the initiation is %s", form)
 		}
+	case "AUTO":
+		if key != "" || !dynamicTxID.MatchString(txID) {
+			return reject(reasonInvalidContent, "a Pix Automático payment has no Prxy and the TxId of its instruction (26 to 35 characters)")
+		}
 	default:
-		return reject(reasonInvalidContent, "only MANU, DICT, QRES and QRDN initiation are supported")
+		return reject(reasonInvalidContent, "only MANU, DICT, QRES, QRDN and AUTO initiation are supported")
 	}
 	switch {
 	case (form == "MANU" || form == "DICT") && txID != "":
