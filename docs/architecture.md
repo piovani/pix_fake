@@ -158,6 +158,75 @@ sequenceDiagram
 
 Business days are Monday to Friday: no holiday calendar, so `codMun` only has its format checked.
 
+## Pix Saque and Pix Troco
+
+An agent (a store, or the facilitator itself) hands the payer cash and is paid by a dynamic QR code whose `cob` has
+`valor.retirada`: a saque has `original` 0, a troco the purchase. The payer's PSP limits the cash (R$ 500 by day, R$ 100
+from 20:00 to 06:00) and writes the purpose and the amounts in the pacs.008; the facilitator's PSP checks them against
+the charge.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Ana (payer)
+    participant W as Wallet (Ana's PSP)
+    participant R as Facilitator's PSP (API Pix, location)
+    participant S as SPI
+
+    Note over R: PUT /cob/{txid}: original 30.00, retirada.troco 50.00, AGTEC
+    A->>W: ResolveQRCode(BR Code)
+    W->>R: GET /qr/v2/cob/{token}
+    R-->>W: JWS: valor.original, valor.retirada
+    W-->>A: withdrawal: TROCO, cash 50.00, purchase 30.00
+    A->>W: CreatePayment(80.00)
+    W->>W: cash within the limit?
+    W->>S: pacs.008 Purp GSCB, Strd: AGTEC, Issr, VLCP 30.00 + VLDN 50.00
+    S->>S: FF07 / AM12 / MD01
+    S->>R: pacs.008
+    R->>R: as the charge? (INDT if not)
+    R->>S: pacs.002 ACSP
+    S-->>W: pacs.002 ACSC
+    Note over R: the agent hands Ana 50.00
+```
+
+A saque goes the same way with `Purp` `OTHR` and only `VLDN`. When Bruno, a customer of the wallet, is the agent and Ana
+pays him, it is a book transfer and the wallet checks the charge itself.
+
+## Pix Automático (the wallet as the payer's PSP)
+
+A company's PSP asks for an authorization once; then each charge comes days before its date and is scheduled, so the
+payment needs no action from the customer.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Ana (payer)
+    participant W as Wallet (Ana's PSP)
+    participant K as Worker
+    participant S as SPI
+    participant R as Receiver's PSP
+
+    R->>S: pain.009 (recurrence, SC...)
+    S->>K: pain.009
+    K->>S: pain.012 PDNG
+    A->>W: AcceptAuthorization(max)
+    W->>S: pain.012 CFDB (AUT1, codMun)
+    S->>R: pain.012 CFDB
+    R->>S: pain.012 CFDB (MndtRef = the wallet's)
+    S->>K: pain.012
+    R->>S: pain.013 (txid, EndToEndId, due date)
+    S->>K: pain.013
+    K->>K: check against the authorization, schedule
+    K->>S: pain.014 ACSP
+    Note over K: on the due date
+    K->>S: pacs.008 AUTO, NORM/PAGAGD
+    S->>R: pacs.008
+    R->>S: pacs.002 ACSP
+    S-->>K: pacs.002 ACSC
+```
+
+A charge the authorization does not allow is answered `pain.014` `RJCT`; either side cancels with a `pain.011`.
+
 ## Keys
 
 - **Registering:** `POST /entries` with a `RequestId` (UUID v4) the wallet creates, so a retry after a timeout doesn't

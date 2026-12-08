@@ -92,7 +92,10 @@ func (p *Processor) checkTransaction(tx iso.CreditTransfer, sender string) *reje
 	if rj := checkParties(tx); rj != nil {
 		return rj
 	}
-	return p.checkParticipants(tx, sender)
+	if rj := p.checkParticipants(tx, sender); rj != nil {
+		return rj
+	}
+	return p.checkFacilitator(tx)
 }
 
 // checkEndToEnd checks the identifier and that its date is close to now.
@@ -125,11 +128,11 @@ func checkPayment(tx iso.CreditTransfer) *rejection {
 	if rj := checkInitiation(tx); rj != nil {
 		return rj
 	}
-	if tx.Purpose.Cd != "IPAY" {
-		return reject(reasonInvalidContent, "only purpose IPAY is supported")
+	if rj := checkPurpose(tx); rj != nil {
+		return rj
 	}
-	if tx.InitgPty != nil || tx.Tax != nil || (tx.RmtInf != nil && tx.RmtInf.Strd != nil) {
-		return reject(reasonInvalidContent, "InitgPty, Tax and structured remittance are not supported")
+	if tx.InitgPty != nil || tx.Tax != nil {
+		return reject(reasonInvalidContent, "InitgPty and Tax are not supported")
 	}
 	if tx.RmtInf != nil && len(tx.RmtInf.Ustrd) > 140 {
 		return reject(reasonInvalidContent, "remittance information is longer than 140 characters")

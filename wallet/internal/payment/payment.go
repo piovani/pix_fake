@@ -78,6 +78,9 @@ type Resolution struct {
 	// (manual, §2.7.1.1).
 	ChargeJWS      string
 	ChargeRevision int
+	// Of a Pix Saque or Troco: what the charge fixes, with CashCents 0 when CashEditable lets the payer choose it.
+	Withdrawal   *pix.Withdrawal
+	CashEditable bool
 }
 
 type Payment struct {
@@ -96,7 +99,8 @@ type Payment struct {
 	ReturnedCents     int64
 	Initiation        string // MANU, DICT, QRES or QRDN; empty for a return
 	TxID              string
-	ReceivedKey       string // of an inbound payment: the receiver's key it was sent to; empty when typed by account number
+	ReceivedKey       string          // of an inbound payment: the receiver's key it was sent to; empty when typed by account number
+	Withdrawal        *pix.Withdrawal // of a Pix Saque or Troco (purpose OTHR or GSCB); nil for any other
 	Counterparty      Payee
 	Message           string
 	RejectCode        string
@@ -188,8 +192,9 @@ type ReceivedQuery struct {
 
 // OwnCharges are the charges of the wallet's customers (API Pix), checked when a payment of one arrives.
 type OwnCharges interface {
-	// PaymentReason is the code a payment of the charge must be refused with; "" accepts it.
-	PaymentReason(ctx context.Context, accountID, txID string, amountCents int64) (string, error)
+	// PaymentReason is the code a payment of the charge must be refused with; "" accepts it. w is the payment's Pix
+	// Saque or Troco, nil for none.
+	PaymentReason(ctx context.Context, accountID, txID string, amountCents int64, w *pix.Withdrawal) (string, error)
 }
 
 type Query struct {
@@ -216,12 +221,15 @@ type Service struct {
 	charges  Charges
 	own      OwnCharges
 	now      func() time.Time
+
+	withdrawalDay, withdrawalNight int64 // most cash of a Pix Saque or Troco, in cents
 }
 
 func New(accounts Accounts, keys Keys, dict Directory, bank Bank, store Store, ispb string) *Service {
 	return &Service{
 		accounts: accounts, keys: keys, dict: dict, bank: bank, store: store, ispb: ispb, city: DefaultCity,
-		codMun: pix.DefaultMunicipality, now: time.Now,
+		codMun: pix.DefaultMunicipality, now: time.Now, withdrawalDay: DefaultWithdrawalDayLimit,
+		withdrawalNight: DefaultWithdrawalNightLimit,
 	}
 }
 
@@ -334,6 +342,9 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 	if res.AmountCents > 0 && in.AmountCents != res.AmountCents {
 		return Payment{}, fmt.Errorf("%w: the QR code sets the amount to %d cents", ErrInvalid, res.AmountCents)
 	}
+	if res.Withdrawal, err = s.withdrawalOf(res, in.AmountCents); err != nil {
+		return Payment{}, err
+	}
 	if existing, found, err := s.store.ByResolution(ctx, res.ID); err != nil {
 		return Payment{}, err
 	} else if found {
@@ -369,7 +380,7 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 	stored, created, err := s.store.Insert(ctx, Payment{
 		AccountID: acct.ID, Direction: Outbound, Type: TypePix, Status: Pending, AmountCents: in.AmountCents,
 		EndToEndID: res.EndToEndID, ResolutionID: res.ID, ReservationID: rsv.ID, Counterparty: res.Payee,
-		Message: in.Message, Initiation: res.Initiation, TxID: res.TxID, CreatedAt: at,
+		Message: in.Message, Initiation: res.Initiation, TxID: res.TxID, CreatedAt: at, Withdrawal: res.Withdrawal,
 	})
 	if err != nil {
 		// Nothing was recorded, so the money must not stay held. If this fails too, repeating the call finishes it.
@@ -389,7 +400,7 @@ func (s *Service) checkOwnCharge(ctx context.Context, res Resolution, cents int6
 	if s.own == nil || res.Initiation != InitiationDynamic {
 		return nil
 	}
-	reason, err := s.own.PaymentReason(ctx, res.PayeeAccountID, res.TxID, cents)
+	reason, err := s.own.PaymentReason(ctx, res.PayeeAccountID, res.TxID, cents, res.Withdrawal)
 	switch {
 	case err != nil:
 		return err
@@ -477,6 +488,7 @@ func (s *Service) orderOf(ctx context.Context, p Payment) ([]byte, error) {
 		TxID:       p.TxID,
 		Message:    p.Message,
 		AcceptedAt: p.CreatedAt,
+		Withdrawal: p.Withdrawal,
 	}, s.now())
 	return body, err
 }

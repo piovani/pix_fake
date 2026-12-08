@@ -14,11 +14,13 @@ service PaymentService {
 
   // ResolveQRCode reads a BR Code (the QR code's text, or "Pix Copia e Cola") and resolves its key as ResolveKey does. A
   // dynamic code is read at its location, signature checked; its amount and txid prevail over the code's. A charge with a
-  // due date (cobv) is read for payment today, and its amount is valor.final, which the payer cannot change. Errors:
-  // INVALID_ARGUMENT (not a valid BR Code, or a charge badly signed or formed), FAILED_PRECONDITION (the charge was paid,
-  // removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain "pixfake.wallet"
-  // tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND), UNIMPLEMENTED (composite QR codes, Pix Saque and Troco), NOT_FOUND, UNAVAILABLE (the DICT or
-  // the location).
+  // due date (cobv) is read for payment today, and its amount is valor.final, which the payer cannot change. A charge
+  // of a Pix Saque or Troco comes with withdrawal. Errors: INVALID_ARGUMENT (not a valid BR Code, a charge badly signed
+  // or formed, or the cash of a Pix Saque or Troco above the wallet's limit for the time of day), FAILED_PRECONDITION
+  // (the charge was paid, removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain
+  // "pixfake.wallet" tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND),
+  // UNIMPLEMENTED (composite QR codes, and a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
+  // location).
   rpc ResolveQRCode(ResolveQRCodeRequest) returns (ResolveQRCodeResponse);
 
   // CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
@@ -28,7 +30,8 @@ service PaymentService {
   // CreatePayment returns PENDING for a payment through the SPI and SETTLED for a book transfer. One resolution makes at
   // most one payment. Errors: FAILED_PRECONDITION (insufficient funds), NOT_FOUND (unknown or expired resolution),
   // ALREADY_EXISTS (the resolution was used with another amount), INVALID_ARGUMENT (an amount other than the one a QR
-  // code sets).
+  // code sets; of a Pix Saque or Troco whose cash the payer chooses, an amount that leaves no cash above the purchase, or
+  // cash above the wallet's limit).
   rpc CreatePayment(CreatePaymentRequest) returns (CreatePaymentResponse);
 
   rpc GetPayment(GetPaymentRequest) returns (GetPaymentResponse);
@@ -93,6 +96,30 @@ message ResolveQRCodeResponse {
   // Of a charge with a due date: how the receiver reached amount_cents for payment today. Show the payer the components
   // that are not zero.
   DueAmount due_amount = 11;
+  // Of a Pix Saque or Troco. amount_cents is purchase plus cash; when the payer chooses the cash (cash_editable),
+  // amount_cents is 0 and the payment's amount is the purchase plus the cash typed.
+  Withdrawal withdrawal = 12;
+}
+
+enum WithdrawalKind {
+  WITHDRAWAL_KIND_UNSPECIFIED = 0;
+  WITHDRAWAL_KIND_SAQUE = 1; // cash only (purpose OTHR)
+  WITHDRAWAL_KIND_TROCO = 2; // a purchase with cash back (purpose GSCB)
+}
+
+// Pix Saque or Pix Troco: cash handed to the payer by an agent of a withdrawal service facilitator.
+message Withdrawal {
+  WithdrawalKind kind = 1;
+  // The cash; 0 in a resolution when cash_editable.
+  int64 cash_cents = 2;
+  // The purchase, of a troco; 0 in a saque.
+  int64 purchase_cents = 3;
+  bool cash_editable = 4;
+  // The agent's modality: AGTEC (a store), AGTOT (another company or a banking correspondent) or AGPSS (the
+  // facilitator itself).
+  string agent_mode = 5;
+  // ISPB of the withdrawal service facilitator.
+  string facilitator = 6;
 }
 
 // The amount of a charge with a due date on the day of payment: final = original - rebate - discount + interest + fine.
@@ -190,6 +217,8 @@ message Payment {
   string initiation = 16;
   // The receiver's reconciliation id of a payment of a QR code.
   string tx_id = 17;
+  // Of a Pix Saque or Troco, sent or received.
+  Withdrawal withdrawal = 18;
 }
 
 enum PaymentDirection {

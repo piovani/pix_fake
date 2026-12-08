@@ -148,7 +148,7 @@ func TestCreateDuePastDue(t *testing.T) {
 	if _, err := f.svc.CreateDue(context.Background(), anaID, txID, in); err != nil {
 		t.Fatalf("past due allowed for tests: %v", err)
 	}
-	if code, err := f.svc.PaymentReason(context.Background(), anaID, txID, 10230); err != nil || code != "" {
+	if code, err := f.svc.PaymentReason(context.Background(), anaID, txID, 10230, nil); err != nil || code != "" {
 		t.Fatalf("late payment: %q, %v", code, err) // 2% fine and 3 days of interest
 	}
 }
@@ -352,7 +352,7 @@ func TestDuePaymentReason(t *testing.T) {
 				f.clock = tt.clock
 			}
 			f.payments.paid = tt.paid
-			got, err := f.svc.PaymentReason(ctx, anaID, txID, tt.cents)
+			got, err := f.svc.PaymentReason(ctx, anaID, txID, tt.cents, nil)
 			if err != nil || got != tt.want {
 				t.Fatalf("PaymentReason = %q, %v; want %q", got, err, tt.want)
 			}
