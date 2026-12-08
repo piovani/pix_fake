@@ -66,6 +66,10 @@ func (s *paymentService) ResolveQRCode(ctx context.Context, req *walletv1.Resolv
 			FineCents: d.Fine, FinalCents: d.Final,
 		}
 	}
+	if r.Withdrawal != nil {
+		out.Withdrawal = toProtoWithdrawal(*r.Withdrawal)
+		out.Withdrawal.CashEditable = r.CashEditable
+	}
 	return out, nil
 }
 
@@ -230,5 +234,18 @@ func toProtoPayment(p payment.Payment) *walletv1.Payment {
 	if !p.FinishedAt.IsZero() {
 		out.FinishedAt = timestamppb.New(p.FinishedAt)
 	}
+	if p.Withdrawal != nil {
+		out.Withdrawal = toProtoWithdrawal(*p.Withdrawal)
+	}
 	return out
+}
+
+func toProtoWithdrawal(w pix.Withdrawal) *walletv1.Withdrawal {
+	kind := walletv1.WithdrawalKind_WITHDRAWAL_KIND_SAQUE
+	if w.Change() {
+		kind = walletv1.WithdrawalKind_WITHDRAWAL_KIND_TROCO
+	}
+	return &walletv1.Withdrawal{
+		Kind: kind, CashCents: w.CashCents, PurchaseCents: w.PurchaseCents, AgentMode: w.AgentMode, Facilitator: w.Facilitator,
+	}
 }

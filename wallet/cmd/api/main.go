@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 
+	"pixfake/wallet/internal/automatic"
 	"pixfake/wallet/internal/cob"
 	"pixfake/wallet/internal/grpcapi"
 	"pixfake/wallet/internal/jws"
@@ -75,14 +76,15 @@ func main() {
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
 	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), payment.NewPostgres(pool), cfg.ISPB).WithCity(cfg.QRCity).
-		WithCharges(pix.NewLocationClient(cfg.QRLocationScheme)).WithMunicipality(cfg.PayerMunicipality)
+		WithCharges(pix.NewLocationClient(cfg.QRLocationScheme)).WithMunicipality(cfg.PayerMunicipality).
+		WithWithdrawalLimits(cfg.WithdrawalDayLimitCents, cfg.WithdrawalNightLimitCents)
 	signer, err := newSigner(cfg.QRSigningKeyFile, cfg.QRLocationScheme+"://"+cfg.PublicHost+"/qr/v2/jwks")
 	if err != nil {
 		slog.Error("signing key", "file", cfg.QRSigningKeyFile, "err", err)
 		os.Exit(1)
 	}
 	charges := cob.New(accounts, keys, payments, cob.NewPostgres(pool), signer, cfg.PublicHost, cfg.QRCity).
-		WithPastDue(cfg.CobVAllowPastDue)
+		WithPastDue(cfg.CobVAllowPastDue).WithISPB(cfg.ISPB)
 	payments.WithOwnCharges(charges)
 	web := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).Handler(), ReadHeaderTimeout: 5 * time.Second,
@@ -96,7 +98,10 @@ func main() {
 
 	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()))
 	grpcapi.RegisterContests(srv, med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone}))
-	grpcapi.RegisterSchedules(srv, schedule.New(accounts, schedule.NewPostgres(pool)).WithAllowToday(cfg.ScheduleAllowToday))
+	schedules := schedule.New(accounts, schedule.NewPostgres(pool)).WithAllowToday(cfg.ScheduleAllowToday)
+	grpcapi.RegisterSchedules(srv, schedules)
+	grpcapi.RegisterAutomatic(srv, automatic.New(accounts, schedules, payments, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB),
+		automatic.NewPostgres(pool), cfg.ISPB).WithCity(cfg.PayerMunicipality))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

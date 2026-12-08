@@ -60,7 +60,10 @@ type Payment struct {
 	PayeeAccountType string
 	PayeeKey         string
 
-	Priority   string // PAGPRI
+	// Withdrawal is the Pix Saque or Troco of a payment (Purpose OTHR or GSCB), read from the order; it is not stored.
+	Withdrawal *Withdrawal
+
+	Priority   string // PAGPRI, or PAGAGD in a Pix Automático
 	AcceptedAt time.Time
 	CreatedAt  time.Time
 	SettledAt  time.Time // zero until settled

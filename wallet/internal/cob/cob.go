@@ -82,6 +82,9 @@ type Charge struct {
 	ValidityAfterDue int       // calendar days it can still be paid after DueDate
 	Terms            pix.DueTerms
 
+	// Of a Pix Saque or Troco (valor.retirada), an immediate charge only.
+	Withdrawal *pix.Retirada
+
 	Paid []payment.Payment // settled payments received with the txid, filled on read
 }
 
@@ -135,7 +138,8 @@ type Service struct {
 	host     string // where locations are served, without the scheme
 	city     string // written in the BR Code
 	now      func() time.Time
-	pastDue  bool // a cobv may be due before the day it is made: only for tests
+	pastDue  bool   // a cobv may be due before the day it is made: only for tests
+	ispb     string // the wallet's, the facilitator of its customers' Pix Saque and Troco
 }
 
 // New serves locations at host ("pix.wallet.example" or "localhost:9091"), signed by signer.
@@ -224,6 +228,7 @@ type Input struct {
 	Info         []pix.InfoAdicional
 	Debtor       *pix.Devedor
 	LocationID   int64
+	Withdrawal   *pix.Retirada
 }
 
 // Create makes a charge; an empty txID has the wallet make one (POST /cob).
@@ -240,7 +245,7 @@ func (s *Service) Create(ctx context.Context, accountID, txID string, in Input) 
 	c := Charge{
 		Kind: KindCob, AccountID: accountID, TxID: txID, Status: pix.CobActive, Key: in.Key, AmountCents: in.AmountCents,
 		Editable: in.Editable, Expiration: in.Expiration, PayerRequest: in.PayerRequest, Info: in.Info, Debtor: in.Debtor,
-		CreatedAt: s.now().UTC().Truncate(time.Millisecond),
+		CreatedAt: s.now().UTC().Truncate(time.Millisecond), Withdrawal: in.Withdrawal,
 	}
 	return s.insert(ctx, c, in.LocationID)
 }
@@ -294,6 +299,7 @@ type Revision struct {
 	Info         *[]pix.InfoAdicional
 	Debtor       **pix.Devedor
 	LocationID   *int64
+	Withdrawal   **pix.Retirada
 }
 
 // Revise changes an active charge that was not paid, and counts a revision.
@@ -312,6 +318,7 @@ func (s *Service) Revise(ctx context.Context, accountID, txID string, r Revision
 	set(&c.PayerRequest, r.PayerRequest)
 	set(&c.Info, r.Info)
 	set(&c.Debtor, r.Debtor)
+	set(&c.Withdrawal, r.Withdrawal)
 	return s.update(ctx, c, r.Remove, r.LocationID)
 }
 
@@ -535,10 +542,11 @@ func (s *Service) removeIfOrphan(ctx context.Context, c Charge) (Charge, error) 
 	return c, nil
 }
 
-// PaymentReason tells whether a payment of amountCents may pay the charge, for payment.OwnCharges: BE17 when the
-// charge does not exist, was removed or expired; DUPL when a payment of it was already received, pending included, since
-// the credit waits for the settlement; INDT when the amount differs from a fixed one; "" accepts it.
-func (s *Service) PaymentReason(ctx context.Context, accountID, txID string, amountCents int64) (string, error) {
+// PaymentReason tells whether a payment of amountCents, with the Pix Saque or Troco w (nil for none), may pay the
+// charge, for payment.OwnCharges: BE17 when the charge does not exist, was removed or expired; DUPL when a payment of it
+// was already received, pending included, since the credit waits for the settlement; INDT when the amount differs from a
+// fixed one, or the saque or troco from the charge's; "" accepts it.
+func (s *Service) PaymentReason(ctx context.Context, accountID, txID string, amountCents int64, w *pix.Withdrawal) (string, error) {
 	c, found, err := s.store.Charge(ctx, accountID, txID)
 	if err != nil {
 		return "", err
@@ -554,6 +562,9 @@ func (s *Service) PaymentReason(ctx context.Context, accountID, txID string, amo
 	}
 	if n > 0 {
 		return "DUPL", nil
+	}
+	if reason := withdrawalReason(c, amountCents, w); reason != "" || c.Withdrawal != nil {
+		return reason, nil
 	}
 	if c.Kind == KindCobV && amountCents != c.Terms.Amount(c.AmountCents, c.DueDate, pix.Today(s.now())).Final {
 		return "INDT", nil
@@ -601,6 +612,7 @@ func (s *Service) payloadOf(c Charge) pix.CobPayload {
 	if c.Editable {
 		p.Valor.ModalidadeAlteracao = 1
 	}
+	p.Valor.Retirada = c.Withdrawal
 	p.Chave, p.TxID, p.SolicitacaoPagador, p.InfoAdicionais, p.Status = c.Key, c.TxID, c.PayerRequest, c.Info, c.Status
 	return p
 }
@@ -615,10 +627,17 @@ func (s *Service) check(ctx context.Context, c Charge) error {
 			return err
 		}
 	}
+	saque := false
+	if c.Withdrawal != nil {
+		if err := s.checkWithdrawal(c); err != nil {
+			return err
+		}
+		saque = c.Withdrawal.Saque != nil
+	}
 	switch {
 	case c.Key == "" || len(c.Key) > maxKey:
 		return fmt.Errorf("%w: chave required, up to %d characters", ErrInvalid, maxKey)
-	case c.AmountCents < 0 || c.AmountCents > 999_999_999_999 || (c.AmountCents == 0 && !c.Editable):
+	case c.AmountCents < 0 || c.AmountCents > 999_999_999_999 || (c.AmountCents == 0 && !c.Editable && !saque):
 		return fmt.Errorf("%w: valor.original must be above zero unless modalidadeAlteracao is 1", ErrInvalid)
 	case c.Kind == KindCob && c.Expiration <= 0:
 		return fmt.Errorf("%w: calendario.expiracao in seconds, above zero", ErrInvalid)

@@ -27,6 +27,7 @@ internal/payment       payment flows and their status
 internal/brcode        the BR Code of Pix QR codes (EMV, CRC16)
 internal/med           the MED, as the payer's and as the payee's participant
 internal/schedule      scheduled payments (Pix Agendado) and the occurrences other products schedule
+internal/automatic     Pix Automático as the payer's PSP: authorizations, charges (pain.009 to pain.014)
 internal/pix           DICT and SPI clients, ISO 20022 messages, the location reader of dynamic QR codes
 internal/cob           immediate charges (cob), charges with a due date (cobv) and their locations, as the receiver's PSP
 internal/pixapi        HTTP: the API Pix (/api/v2) and the locations (/qr/v2)
@@ -59,6 +60,7 @@ turns it off.
 | `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
 | `ScheduleService` | `SchedulePayment`, `ListScheduledPayments`, `GetScheduledPayment`, `CancelScheduledPayment` |
+| `AutomaticService` | `ListAuthorizations`, `GetAuthorization`, `AcceptAuthorization`, `RejectAuthorization`, `CancelAuthorization` |
 
 Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `CreatePayment` pays the
 `resolution_id`. Money is in centavos. Idempotency keys come from the client (`resolution_id`, `request_id`).
@@ -79,7 +81,8 @@ Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `
   free text; nothing is stored. `ResolveQRCode` reads one (the "Pix Copia e Cola" text) and resolves its key: the
   payment must have the code's amount, if it sets one, and goes as `QRES` with the `tx_id` in the `pacs.008`. A code of
   another customer of the wallet makes a book transfer, reported as `QRES`. Received payments keep their `initiation`
-  and `tx_id`, so the receiver can reconcile them. Composite codes and Pix Saque are refused (`UNIMPLEMENTED`).
+  and `tx_id`, so the receiver can reconcile them. Composite codes and the Pix Saque of a static code (`fss`) are refused
+  (`UNIMPLEMENTED`); Pix Saque and Troco go by dynamic code, see [Pix Saque and Pix Troco](#pix-saque-and-pix-troco).
   Dynamic codes are read at their location, see [API Pix](#api-pix).
 - **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left). A
   `pacs.004` from another bank credits the payer on `ACCC`.
@@ -159,8 +162,9 @@ by account number. `devolucaoPresente` counts every return asked for, whatever b
 
 Simplifications against the real API:
 
-- No `lotecobv`, `rec`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` and no
-  `componentesValor` in the Pix object.
+- No `lotecobv`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` in the Pix object; no receiver
+  side of Pix Automático (`/rec`, `/solicrec`, `/cobr`, see [Pix Automático](#pix-automático)); and `componentesValor` only
+  for a Pix Saque or Troco.
 - `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
   is listed appears under `status=ATIVA`, with its new status.
 - Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`.
@@ -189,7 +193,6 @@ Errors:
   `REMOVIDA_PELO_PSP`), `CHARGE_EXPIRED` or `CHARGE_NOT_FOUND`.
 - `INVALID_ARGUMENT`: a bad signature or payload, a txid that is not 26 to 35 letters and digits, or a zero charge the
   payer cannot change.
-- `UNIMPLEMENTED`: Pix Saque and Pix Troco (`retirada`).
 - `UNAVAILABLE`: the location cannot be reached.
 
 ### Pix Cobrança (cobv)
@@ -248,6 +251,40 @@ rebate, discount, interest, fine, final) to show; `amount_cents` is `valor.final
 | `WALLET_PAYER_MUNICIPALITY` | `3550308` (São Paulo) | the IBGE code the wallet tells a receiver its payers are in (`codMun`); the wallet keeps no addresses |
 | `WALLET_COBV_ALLOW_PAST_DUE` | `false` | for tests only: a cobv may be made with a due date already gone, which the API Pix refuses, to see the fine and the interest (`make e2e` does so) |
 
+### Pix Saque and Pix Troco
+
+Cash handed to the payer by an agent (a store, `AGTEC`; another company or a banking correspondent, `AGTOT`; or the
+facilitator itself, `AGPSS`) of a withdrawal service facilitator, paid by a dynamic QR code whose immediate charge has
+`valor.retirada` (Manual de Padrões para Iniciação do Pix 2.10.0, sections 2.7.1.1 and 3.2.2):
+
+- **Saque**: `valor.original` `0.00` and the cash in `retirada.saque`.
+- **Troco**: the purchase in `valor.original`, above zero, and the cash in `retirada.troco` (agent `AGTEC` or `AGTOT`).
+- Never both. `valor.modalidadeAlteracao` is 0; the cash may be left to the payer with `retirada.(saque|troco).modalidadeAlteracao`
+  1 (its `valor` then a suggestion, or `0.00`). `modalidadeAgente` and `prestadorDoServicoDeSaque` (an ISPB) are required.
+
+**As the payer's PSP.** `ResolveQRCode` returns `withdrawal` (kind `SAQUE` or `TROCO`, `cash_cents`, `purchase_cents`,
+`cash_editable`, `agent_mode`, `facilitator`); `amount_cents` is purchase plus cash, or, when the payer chooses the cash,
+the suggestion with `amount_editable`. `CreatePayment` takes the total: the cash is what it leaves above the purchase, and
+must be above zero. The `pacs.008` goes with `Purp` `OTHR` (saque) or `GSCB` (troco), and in `RmtInf/Strd` the agent's
+modality (`AGPSS` written `AGFSS`, as the catalog asks), the facilitator in `Issr`, and the amounts by reason: `VLDN` the
+cash, `VLCP` the purchase (troco only), adding up to `IntrBkSttlmAmt`. The cash is limited per transaction, by day and
+from 20:00 to 06:00 in Brasília; above the limit both calls are `INVALID_ARGUMENT`. The payment keeps its `withdrawal`
+(`payments.withdrawal`), sent or received.
+
+**As the agent's PSP.** A customer of the wallet makes the charge in the API Pix (`PUT /cob/{txid}` with
+`valor.retirada`); the facilitator must be the wallet (`WALLET_ISPB`), which pays the agent back. A `PATCH` may replace
+`valor.retirada`. On receipt the wallet refuses with `INDT` a payment whose purpose, agent, facilitator, purchase or cash
+differs from the charge (or a plain payment of it, or a saque or troco of a plain charge). `GET /pix` shows the received
+ones' `componentesValor` (`original` the purchase, and `saque` or `troco`).
+
+Not done: the static code's Pix Saque (`fss`), returns with reason `SL02`, and the operational cost reimbursement
+between the facilitator and the payer's PSP, outside the SPI.
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_WITHDRAWAL_DAY_LIMIT_CENTS` | `50000` | the most cash of a Pix Saque or Troco from 06:00 to 20:00 in Brasília (R$ 500, the regulation's ceiling) |
+| `WALLET_WITHDRAWAL_NIGHT_LIMIT_CENTS` | `10000` | from 20:00 to 06:00 (R$ 100) |
+
 ## Pix Agendado
 
 `SchedulePayment` schedules payments from an account to a Pix key: once, or weekly or monthly, with a number of payments
@@ -279,6 +316,47 @@ is reserved when scheduling.
 
 Other products schedule through the same module (`schedule.CreateSeries`, `AddOccurrence`): a series of their own kind
 whose occurrences they add, executed by the `schedule.Executor` they register in the worker.
+
+## Pix Automático
+
+The wallet is the **payer's PSP** of the Pix Automático (Manual de Fluxos, section 5; catalog `spi.5.13.2`): a company's
+PSP asks one of the wallet's customers to authorize a recurrence of charges, then sends each charge, and the wallet pays
+it on its date. The wallet does not act as the receiver's PSP (no `/rec`, `/solicrec`, `/cobr` in its API Pix). Only
+Jornada 1 is built: the request comes by message, not by a QR code.
+
+- **The request** (`pain.009`) is checked against the account (`AC01` unknown, `AC04` closed, `AC06` blocked, `SA01`
+  salary account, `AP02` another CPF/CNPJ, `AM05` a recurrence already requested) and stored `PENDING`; the wallet
+  acknowledges it at once (`pain.012` `PDNG`). It expires at the `EXPR` the receiver set (`EXPIRED`).
+- **The customer decides** with `AcceptAuthorization`, optionally with a maximum per charge (only when the amount varies,
+  and at least the receiver's minimum), or `RejectAuthorization` (`AP14`, or `AP13` when the customer does not know the
+  receiver). Accepting sends the confirmation (`pain.012` `CFDB` with `AUT1` and the municipality,
+  `WALLET_PAYER_MUNICIPALITY`) and opens the scheduled series (kind `AUTOMATIC`) its charges go into; the receiver's
+  confirmation of it is shown as `confirmed_at`. A refusal by the receiver (`AP07`) ends it `REJECTED`.
+- **Each charge** (`pain.013`) is checked against the authorization and answered with a `pain.014`: scheduled (`ACSP`)
+  for its date, or refused with `MIDI` (unknown), `MSUC` (not active), `DENC`/`CRNC` (another payer or receiver),
+  `AC05`/`AC06` (account closed or blocked), `AM09` (not the fixed amount), `AM02` (over the customer's maximum),
+  `DTED` (outside the recurrence's dates), `FCD1`/`FCD2` (more than 10, or less than 2, days ahead). A new try after the
+  due date (`NTAG`) needs a recurrence that allows it (`IRNT`), a charge sent before (`NITX`) not paid (`NIPA`) nor still
+  scheduled (`NIEC`), within 7 days of its due date (`DTNT`) and at most 3 of them (`QUNT`). The same `pain.013` again gets
+  the same answer.
+- **On the date** the worker pays it like a scheduled payment: a `pacs.008` with `NORM`, `PAGAGD`, initiation `AUTO`, the
+  `EndToEndId` and `txid` of the charge and its message, to the account it names (a book transfer when the receiver is a
+  customer of the wallet). With the balance short it tries again `WALLET_AUTOMATIC_RETRIES` times,
+  `WALLET_AUTOMATIC_RETRY_EVERY` apart, while the date lasts; then the charge ends `FAILED` (`INSUFFICIENT_FUNDS`), and
+  a day gone by is `PAST_DUE`: a new try is the receiver's to send. The charge reads `PAID` once its payment settles.
+- **Cancelling.** `CancelAuthorization` sends a `pain.011` (`SLDB`) and drops the charges not yet paid; one already sent
+  to the SPI is followed to its end. The receiver may cancel too (`pain.011`): the wallet does the same and answers
+  `CCLD` (`MD01` when it has no such authorization, `AP09` for an unknown request).
+
+| Variable | Default | |
+|----------|---------|-|
+| `WALLET_AUTOMATIC_RETRIES` | `3` | tries of a charge on its date while the balance is short |
+| `WALLET_AUTOMATIC_RETRY_EVERY` | `2h` | how far apart |
+| `WALLET_SCHEDULE_ALLOW_TODAY` | `false` | for tests only: also takes charges due today or tomorrow (`FCD2` asks for two days) |
+
+Not built: the journeys of a QR code (2 to 4) and their first payment, a resend on the due date after a settlement
+error (`RIFL` is checked but there is no `camt.055`/`camt.029`), one charge per cycle (a second charge of the same cycle
+is taken), business days (the dates are taken as sent) and notifying the customer.
 
 ## MED
 

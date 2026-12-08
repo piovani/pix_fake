@@ -4,6 +4,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -40,6 +41,13 @@ type Config struct {
 	// and interest of a late payment.
 	PayerMunicipality string
 	CobVAllowPastDue  bool
+	// Pix Saque and Pix Troco: the most cash, in cents, a payment may give by day and from 20:00 to 06:00 in Brasília
+	// (the regulation's ceilings are R$ 500 and R$ 100).
+	WithdrawalDayLimitCents   int64
+	WithdrawalNightLimitCents int64
+	// Pix Automático: how many times a charge is tried on its due date while the balance is short, and how far apart.
+	AutomaticRetries    int
+	AutomaticRetryEvery time.Duration
 }
 
 // Load reads the environment, with the defaults of the local environment started by `make up`.
@@ -66,6 +74,12 @@ func Load() Config {
 
 		PayerMunicipality: env("WALLET_PAYER_MUNICIPALITY", "3550308"),
 		CobVAllowPastDue:  os.Getenv("WALLET_COBV_ALLOW_PAST_DUE") == "true",
+
+		WithdrawalDayLimitCents:   int64(count("WALLET_WITHDRAWAL_DAY_LIMIT_CENTS", 50000)),
+		WithdrawalNightLimitCents: int64(count("WALLET_WITHDRAWAL_NIGHT_LIMIT_CENTS", 10000)),
+
+		AutomaticRetries:    count("WALLET_AUTOMATIC_RETRIES", 3),
+		AutomaticRetryEvery: duration("WALLET_AUTOMATIC_RETRY_EVERY", 2*time.Hour),
 	}
 }
 
@@ -83,4 +97,13 @@ func duration(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return d
+}
+
+// count falls back on an unset, unreadable or non-positive value.
+func count(key string, fallback int) int {
+	n, err := strconv.Atoi(os.Getenv(key))
+	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
 }

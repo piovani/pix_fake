@@ -431,8 +431,9 @@ make reset                                                      # both mocks bac
   world).
 - The wallet's API Pix is a subset of the API Pix 2.10.0: `cob`, `cobv`, `loc` and `pix`, with no `lotecobv`, `rec`,
   webhooks or devolução. Charges with a due date count business days Monday to Friday, with no holiday calendar. It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
-- One port for the primary and secondary channels. Scheduled payments, Pix Saque/Troco, Pix Automático, payment
-  initiation (`INIC`) and NFC get `CH16`.
+- One port for the primary and secondary channels. Scheduled payments, returns of Pix Saque/Troco (`SL02`), payment
+  initiation (`INIC`) and NFC get `CH16`. Pix Automático is routed between the participants, and the simulated banks
+  answer as receivers ([SPI README](../mock/spi/README.md#pix-automático)).
 - The SPI settles for every participant on its own (no Conta PI balance, so no `AM04`), processes an order inside the
   request that sent it, and has no rate limit of its own.
 - The DICT has no claims. Its MED knows only the payments the SPI mock settled (or that `POST /mock/transactions` adds),

@@ -99,12 +99,16 @@ func insertCharge(ctx context.Context, db querier, c Charge) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	withdrawal, err := marshalWithdrawal(c)
+	if err != nil {
+		return false, err
+	}
 	_, err = db.Exec(ctx, `
 		INSERT INTO charges (account_id, tx_id, location_id, revision, status, key, amount_cents, editable, expiration,
-			payer_request, info, debtor, created_at, kind, due_date, validity_after_due, due_terms)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+			payer_request, info, debtor, created_at, kind, due_date, validity_after_due, due_terms, withdrawal)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		c.AccountID, c.TxID, locationID(c), c.Revision, c.Status, c.Key, c.AmountCents, c.Editable, c.Expiration,
-		c.PayerRequest, info, debtor, c.CreatedAt, kindOf(c.Kind), dueDate(c), c.ValidityAfterDue, terms)
+		c.PayerRequest, info, debtor, c.CreatedAt, kindOf(c.Kind), dueDate(c), c.ValidityAfterDue, terms, withdrawal)
 	if isCode(err, "23505") {
 		return false, nil
 	}
@@ -119,12 +123,16 @@ func insertRevision(ctx context.Context, db querier, c Charge, at time.Time) err
 	if err != nil {
 		return err
 	}
+	withdrawal, err := marshalWithdrawal(c)
+	if err != nil {
+		return err
+	}
 	_, err = db.Exec(ctx, `
 		INSERT INTO charge_revisions (account_id, tx_id, revision, status, location_id, key, amount_cents, editable, expiration,
-			payer_request, info, debtor, revised_at, due_date, validity_after_due, due_terms)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			payer_request, info, debtor, revised_at, due_date, validity_after_due, due_terms, withdrawal)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
 		c.AccountID, c.TxID, c.Revision, c.Status, locationID(c), c.Key, c.AmountCents, c.Editable, c.Expiration,
-		c.PayerRequest, info, debtor, at, dueDate(c), c.ValidityAfterDue, terms)
+		c.PayerRequest, info, debtor, at, dueDate(c), c.ValidityAfterDue, terms, withdrawal)
 	return err
 }
 
@@ -137,18 +145,24 @@ func locationID(c Charge) *int64 {
 
 const chargeColumns = `c.account_id, c.tx_id, c.revision, c.status, c.key, c.amount_cents, c.editable, c.expiration,
 	c.payer_request, c.info, c.debtor, c.created_at, l.id, l.token, l.created_at, c.kind, c.due_date, c.validity_after_due,
-	c.due_terms`
+	c.due_terms, c.withdrawal`
 
 func scanCharge(row pgx.Row) (Charge, error) {
 	var c Charge
-	var info, debtor, terms []byte
+	var info, debtor, terms, withdrawal []byte
 	var locID *int64
 	var token *string
 	var locCreated, due *time.Time
 	if err := row.Scan(&c.AccountID, &c.TxID, &c.Revision, &c.Status, &c.Key, &c.AmountCents, &c.Editable, &c.Expiration,
 		&c.PayerRequest, &info, &debtor, &c.CreatedAt, &locID, &token, &locCreated, &c.Kind, &due, &c.ValidityAfterDue,
-		&terms); err != nil {
+		&terms, &withdrawal); err != nil {
 		return Charge{}, err
+	}
+	if withdrawal != nil {
+		c.Withdrawal = &pix.Retirada{}
+		if err := json.Unmarshal(withdrawal, c.Withdrawal); err != nil {
+			return Charge{}, err
+		}
 	}
 	if locID != nil {
 		c.Location = Location{ID: *locID, Token: *token, AccountID: c.AccountID, TxID: c.TxID, CreatedAt: *locCreated, Kind: c.Kind}
@@ -186,7 +200,7 @@ func (p *Postgres) ChargeRevision(ctx context.Context, accountID, txID string, r
 	c, err := scanCharge(p.pool.QueryRow(ctx, `
 		SELECT c.account_id, c.tx_id, c.revision, c.status, c.key, c.amount_cents, c.editable, c.expiration, c.payer_request,
 			c.info, c.debtor, created.created_at, l.id, l.token, l.created_at, created.kind, c.due_date, c.validity_after_due,
-			c.due_terms
+			c.due_terms, c.withdrawal
 		FROM charge_revisions c
 		LEFT JOIN charge_locations l ON l.id = c.location_id
 		JOIN charges created ON created.account_id = c.account_id AND created.tx_id = c.tx_id
@@ -284,15 +298,19 @@ func (p *Postgres) UpdateCharge(ctx context.Context, c Charge) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	withdrawal, err := marshalWithdrawal(c)
+	if err != nil {
+		return false, err
+	}
 	updated := false
 	err = db.InTx(ctx, p.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			UPDATE charges SET revision = $3, status = $4, key = $5, amount_cents = $6, editable = $7, expiration = $8,
 				payer_request = $9, info = $10, debtor = $11, location_id = $12, due_date = $13, validity_after_due = $14,
-				due_terms = $15
+				due_terms = $15, withdrawal = $16
 			WHERE account_id = $1 AND tx_id = $2 AND revision = $3 - 1`,
 			c.AccountID, c.TxID, c.Revision, c.Status, c.Key, c.AmountCents, c.Editable, c.Expiration, c.PayerRequest, info,
-			debtor, locationID(c), dueDate(c), c.ValidityAfterDue, terms)
+			debtor, locationID(c), dueDate(c), c.ValidityAfterDue, terms, withdrawal)
 		if err != nil || tag.RowsAffected() != 1 {
 			return err
 		}
@@ -326,6 +344,14 @@ func marshalExtra(c Charge) (info, debtor, terms []byte, err error) {
 	}
 	terms, err = json.Marshal(c.Terms)
 	return info, debtor, terms, err
+}
+
+// marshalWithdrawal is the valor.retirada of c, nil (NULL) when it has none.
+func marshalWithdrawal(c Charge) ([]byte, error) {
+	if c.Withdrawal == nil {
+		return nil, nil
+	}
+	return json.Marshal(c.Withdrawal)
 }
 
 func kindOf(kind string) string {

@@ -122,14 +122,20 @@ type creditTransferXML struct {
 			} `xml:"LclInstrm"`
 		} `xml:"Tp"`
 	} `xml:"MndtRltdInf"`
-	Debtor       debtorXML      `xml:"Dbtr"`
-	DebtorAcct   bankAccountXML `xml:"DbtrAcct"`
-	DebtorAgt    agentXML       `xml:"DbtrAgt"`
-	CreditorAgt  agentXML       `xml:"CdtrAgt"`
-	Creditor     creditorXML    `xml:"Cdtr"`
-	CreditorAcct bankAccountXML `xml:"CdtrAcct"`
-	Purpose      purposeXML     `xml:"Purp"`
-	Remittance   *remittanceXML `xml:"RmtInf,omitempty"`
+	Debtor       debtorXML           `xml:"Dbtr"`
+	DebtorAcct   bankAccountXML      `xml:"DbtrAcct"`
+	DebtorAgt    agentXML            `xml:"DbtrAgt"`
+	CreditorAgt  agentXML            `xml:"CdtrAgt"`
+	Creditor     creditorXML         `xml:"Cdtr"`
+	CreditorAcct bankAccountXML      `xml:"CdtrAcct"`
+	Purpose      purposeXML          `xml:"Purp"`
+	Remittance   *orderRemittanceXML `xml:"RmtInf,omitempty"`
+}
+
+// orderRemittanceXML is RmtInf of a pacs.008: the free text, and the structured block of a Pix Saque or Troco.
+type orderRemittanceXML struct {
+	Text string         `xml:"Ustrd,omitempty"`
+	Strd *structuredXML `xml:"Strd,omitempty"`
 }
 
 type pacs008XML struct {

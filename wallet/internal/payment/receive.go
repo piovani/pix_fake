@@ -30,7 +30,7 @@ func (s *Service) OnPaymentOrder(ctx context.Context, o pix.PaymentOrder) error 
 	stored, created, err := s.store.Insert(ctx, Payment{
 		AccountID: acct.ID, Direction: Inbound, Type: TypePix, Status: Pending, AmountCents: o.AmountCents,
 		EndToEndID: o.EndToEndID, Counterparty: payerOf(o), Message: o.Message, Initiation: o.Initiation, TxID: o.TxID,
-		ReceivedKey: o.Key, CreatedAt: s.now(),
+		ReceivedKey: o.Key, CreatedAt: s.now(), Withdrawal: o.Withdrawal,
 	})
 	if err != nil {
 		return err
@@ -75,7 +75,7 @@ func (s *Service) chargeReason(ctx context.Context, accountID string, o pix.Paym
 	if _, found, err := s.store.ByEndToEnd(ctx, o.EndToEndID, Inbound); err != nil || found {
 		return "", err
 	}
-	return s.own.PaymentReason(ctx, accountID, o.TxID, o.AmountCents)
+	return s.own.PaymentReason(ctx, accountID, o.TxID, o.AmountCents, o.Withdrawal)
 }
 
 func payerOf(o pix.PaymentOrder) Payee {

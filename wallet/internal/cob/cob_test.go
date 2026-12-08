@@ -451,7 +451,7 @@ func TestRemovedByPSP(t *testing.T) {
 			if _, err := f.svc.Revise(ctx, anaID, txID, Revision{Remove: true}); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("Revise a removed charge: %v", err)
 			}
-			if reason, err := f.svc.PaymentReason(ctx, anaID, txID, 1250); err != nil || reason != "BE17" {
+			if reason, err := f.svc.PaymentReason(ctx, anaID, txID, 1250, nil); err != nil || reason != "BE17" {
 				t.Fatalf("PaymentReason = %q, %v", reason, err)
 			}
 		})
@@ -554,7 +554,7 @@ func TestPaymentReason(t *testing.T) {
 			if tt.cents != 0 {
 				cents = tt.cents
 			}
-			got, err := f.svc.PaymentReason(ctx, account, txid, cents)
+			got, err := f.svc.PaymentReason(ctx, account, txid, cents, nil)
 			if err != nil || got != tt.want {
 				t.Fatalf("PaymentReason = %q, %v; want %q", got, err, tt.want)
 			}

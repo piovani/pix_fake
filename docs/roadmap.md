@@ -8,7 +8,7 @@ flowchart LR
     P2 --> P3["3. Wallet<br/>Done"]
     P3 --> P4["4. MED<br/>Done"]
     P4 --> P5["5. Pix Offline<br/>Later"]
-    P5 --> P6["6. More Pix products<br/>In progress"]
+    P5 --> P6["6. More Pix products<br/>Done"]
     P6 --> P7["7. Security testing<br/>Planned"]
     P7 --> P8["8. Real security<br/>Planned"]
     P8 --> P9["9. Key claims<br/>Planned"]
@@ -28,7 +28,7 @@ flowchart LR
 | 3 | Wallet, its Pix integration and key reconciliation | Done |
 | 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
-| 6 | More Pix products: BR Code, charges, Pix Automático... | In progress (static and dynamic QR codes done) |
+| 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático on the payer side only) |
 | 7 | Security testing: attack plan against the wallet and mocks | Planned |
 | 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Planned |
 | 9 | Key claims and portability in the DICT | Planned |
@@ -103,10 +103,17 @@ published yet (checked 2026-11-23), so this phase waits for one.
 - [x] Static QR codes (BR Code): the wallet makes and pays them; the SPI mock takes `QRES` and `QRDN` with the `TxId`
 - [x] Dynamic QR codes: the wallet's API Pix (`/cob`, `/loc`, `/pix`) and its locations, signed (JWS); the SPI mock's
   simulated banks make charges too
-- [ ] Pix charges
-- [ ] Pix Automático
-- [ ] Scheduled payments
-- [ ] Pix Saque and Pix Troco
+- [x] Pix charges with a due date (`cobv`): fine, interest, rebate and discount; made and paid by the wallet and the
+  simulated banks
+- [x] Scheduled payments (Pix Agendado), single and recurring
+- [x] Pix Saque and Pix Troco, by dynamic QR code: the wallet pays and can be the agent
+- [x] Pix Automático, with the wallet as the payer's participant: authorizations, payment instructions (`pain.009` to
+  `pain.014`), cancellations; the simulated banks are the receivers
+- [x] Fixes from the review of the QR codes (charge races, JWS checks, persistent signing key, API Pix lists and
+  revisions, QR flows in the simulator)
+
+Left for phase 10: the wallet as the receiver of Pix Automático. Not done: Pix Saque by static code, QR journeys of
+Pix Automático, and a holiday calendar (business days are Monday to Friday).
 
 ## Phase 7: Security testing (planned)
 
@@ -154,13 +161,14 @@ transitions, visible only to donor and claimer.
 
 ## Phase 10: API Pix completion (planned)
 
-Fill the gaps of the wallet's API Pix: today it has `/cob`, `/cobv`, `/loc` and `/pix` (read only). The two
-missing pieces of the real contract are webhooks and devolutions.
+Fill the gaps of the wallet's API Pix: today it has `/cob`, `/cobv`, `/loc` and `/pix` (read only). The main
+missing pieces of the real contract are webhooks, devolutions and the receiver's side of Pix Automático.
 
 - [ ] Webhooks: `PUT`/`GET`/`DELETE /api/v2/webhook/{chave}`, with delivery and retries
 - [ ] Push to the receiver when a `cob`/`cobv` is paid (the notification the webhook carries)
 - [ ] Devolutions through the API Pix: `PUT /api/v2/pix/{e2eid}/devolucao/{id}` and its `GET`
-- [ ] Closing e2e test for both
+- [ ] Pix Automático as the receiver's participant: `/rec`, `/solicrec` and `/cobr`
+- [ ] Closing e2e test for them
 
 ## Phase 11: Simulator / control dashboard refresh (planned)
 

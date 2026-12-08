@@ -508,7 +508,7 @@ func TestOrderRejected(t *testing.T) {
 		{"payer participant not the sender", order{payer: alfa}, "AGNT"},
 		{"sender in the header is not the sender", order{mutate: func(m *iso.Pacs008) { m.AppHdr.Fr = iso.NewParty(alfa) }}, "AGNT"},
 		{"count does not match", order{mutate: func(m *iso.Pacs008) { m.Document.FIToFICstmrCdtTrf.GrpHdr.NbOfTxs = "2" }}, "AM18"},
-		{"purpose not supported", order{purpose: "OTHR"}, "CH16"},
+		{"purpose not supported", order{purpose: "REFU"}, "CH16"},
 		{"normal priority", order{mutate: func(m *iso.Pacs008) { m.Document.FIToFICstmrCdtTrf.GrpHdr.PmtTpInf.Priority = "NORM" }}, "CH16"},
 		{"scheduled", order{mutate: func(m *iso.Pacs008) { m.Document.FIToFICstmrCdtTrf.GrpHdr.PmtTpInf.SvcLvl.Proprietary = "PAGAGD" }}, "CH16"},
 		{"DICT without key", order{mutateTx: func(tx *iso.CreditTransfer) { tx.Mandate.Tp.LclInstrm.Prtry = "DICT" }}, "CH16"},
