@@ -37,6 +37,8 @@ func (s *Service) Execute(ctx context.Context, run schedule.Run) (string, error)
 			return "", err
 		}
 		switch {
+		case in.Status == Dropped:
+			return "", schedule.Fail(in.Reason)
 		case m.Status != Active:
 			return "", s.fail(ctx, in, ReasonMandateCancelled)
 		case s.today().After(in.Date):

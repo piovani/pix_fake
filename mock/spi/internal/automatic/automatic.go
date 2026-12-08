@@ -94,6 +94,13 @@ type Instruction struct {
 	Reason      string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+
+	// the last cancellation of this charge, empty when none
+	CancellationID        string
+	CancellationBy        string // PAYER or RECEIVER
+	CancellationReason    string
+	CancellationStatus    string
+	CancellationRejection string // camt.029 code
 }
 
 type Store interface {
@@ -131,7 +138,7 @@ func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
 var _ spi.Handler = (*Service)(nil)
 
-// Handle forwards a pain message a participant sent to the other side. The SPI reads only what it needs to route it:
+// Handle forwards a pain message, or the camt.055 or camt.029 of a charge, a participant sent to the other side. The SPI reads only what it needs to route it:
 // the business rules are the participants'.
 func (s *Service) Handle(ctx context.Context, sender string, m spi.Message) {
 	hdr, err := iso.Header(m.Body)
@@ -182,6 +189,18 @@ func destination(def, sender string, body []byte) (string, error) {
 		return "", errors.New("the sender is neither participant of the recurrence")
 	}
 	switch def {
+	case iso.Camt055ID:
+		m, err := iso.ParseCamt055(body)
+		if err != nil {
+			return "", err
+		}
+		return assigned(sender, m.Assignment())
+	case iso.Camt029ID:
+		m, err := iso.ParseCamt029(body)
+		if err != nil {
+			return "", err
+		}
+		return assigned(sender, m.Assignment())
 	case iso.Pain009ID:
 		m, err := iso.ParsePain009(body)
 		if err != nil || len(m.Mandates()) == 0 {
@@ -224,6 +243,13 @@ func destination(def, sender string, body []byte) (string, error) {
 		return m.Statuses()[0].TxInfAndSts.OrgnlTxRef.CdtrAgt.ISPB(), nil
 	}
 	return "", errors.New(def + " is not a Pix Automático message")
+}
+
+func assigned(sender string, a iso.Assignment) (string, error) {
+	if a.From() != sender {
+		return "", errors.New("the assigner is not the participant that sent the message")
+	}
+	return a.To(), nil
 }
 
 // send has the simulated bank send body to the SPI, as a real participant would: it goes through the normal path.

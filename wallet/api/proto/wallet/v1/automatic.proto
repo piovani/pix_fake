@@ -10,7 +10,8 @@ option go_package = "pixfake/wallet/gen/wallet/v1;walletv1";
 // recurrence of charges (pain.009); the request shows up here as PENDING until the customer accepts or rejects it, or it
 // expires. Once ACTIVE, each charge the company's PSP sends (pain.013) is checked against the authorization and
 // scheduled for its due date, or refused; the worker pays it on that date, trying again along the day while the
-// balance is short. The customer can cancel an authorization at any time; the charges not yet paid are dropped.
+// balance is short. The customer can cancel an authorization at any time, dropping the charges not yet paid, or one
+// charge up to the day before its date; the receiver's PSP may also cancel one of its charges.
 //
 // Dates are civil dates (YYYY-MM-DD) in Brasília (America/Sao_Paulo).
 service AutomaticService {
@@ -29,6 +30,10 @@ service AutomaticService {
 
   // CancelAuthorization cancels an active authorization. Errors: NOT_FOUND, FAILED_PRECONDITION.
   rpc CancelAuthorization(CancelAuthorizationRequest) returns (CancelAuthorizationResponse);
+
+  // CancelCharge cancels one scheduled charge, keeping the authorization. Only up to the day before its date, and not
+  // a new try after the due date (NTAG). Errors: NOT_FOUND, FAILED_PRECONDITION (not scheduled, or too late).
+  rpc CancelCharge(CancelChargeRequest) returns (CancelChargeResponse);
 }
 
 message ListAuthorizationsRequest {
@@ -79,6 +84,16 @@ message CancelAuthorizationRequest {
 
 message CancelAuthorizationResponse {
   Authorization authorization = 1;
+}
+
+message CancelChargeRequest {
+  string account_id = 1;
+  string authorization_id = 2;
+  string end_to_end_id = 3;
+}
+
+message CancelChargeResponse {
+  AutomaticCharge charge = 1;
 }
 
 enum AuthorizationStatus {
@@ -143,7 +158,8 @@ message AutomaticCharge {
   string purpose = 5;
   string message = 6;
   AutomaticChargeStatus status = 7;
-  // A refusal's pain.014 code (AM02, MSUC...), or why it was not paid (INSUFFICIENT_FUNDS, PAST_DUE, a rejection code).
+  // A refusal's pain.014 code (AM02, MSUC...), why it was not paid (INSUFFICIENT_FUNDS, PAST_DUE, a rejection code), or
+  // why it was cancelled (MANDATE_CANCELLED, SLBD by the customer, SLCR and others by the receiver).
   string reason = 8;
   // The payment made on the date; its outcome is read with PaymentService.GetPayment.
   string payment_id = 9;

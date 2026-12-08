@@ -362,7 +362,14 @@ Jornada 1 is built: the request comes by message, not by a QR code.
   a day gone by is `PAST_DUE`: a new try is the receiver's to send. The charge reads `PAID` once its payment settles.
 - **Cancelling.** `CancelAuthorization` sends a `pain.011` (`SLDB`) and drops the charges not yet paid; one already sent
   to the SPI is followed to its end. The receiver may cancel too (`pain.011`): the wallet does the same and answers
-  `CCLD` (`MD01` when it has no such authorization, `AP09` for an unknown request).
+  `CCLD` (`MD01` when it has no such authorization, `AP09` for an unknown request). The receiver's PSP is also told of
+  each charge dropped with its authorization (`camt.055` `CCLD`).
+- **Cancelling one charge** (`camt.055`, answered with a `camt.029`), keeping the authorization:
+  - `CancelCharge`, by the customer, up to the day before the due date and never a new try after it (`NTAG`): the
+    payment is cancelled at once and the receiver's PSP informed (`SLBD`).
+  - The receiver's PSP asks (`SLCR`...): taken up to 22:00 (Brasília) of the day before the due date (`FBRD` after
+    that). Otherwise refused with `FF08` (unknown charge), `CRNC` (another receiver's PSP), `CH16` (another `txid`) or
+    `PRJL` (paid or already sent). The same `camt.055` again gets the same answer.
 
 | Variable | Default | |
 |----------|---------|-|
@@ -371,7 +378,7 @@ Jornada 1 is built: the request comes by message, not by a QR code.
 | `WALLET_SCHEDULE_ALLOW_TODAY` | `false` | for tests only: also takes charges due today or tomorrow (`FCD2` asks for two days) |
 
 Not built: the journeys of a QR code (2 to 4) and their first payment, a resend on the due date after a settlement
-error (`RIFL` is checked but there is no `camt.055`/`camt.029`), one charge per cycle (a second charge of the same cycle
+error (`RIFL` is checked but the wallet sends no `camt.055` `FAIL` first), one charge per cycle (a second charge of the same cycle
 is taken), business days (the dates are taken as sent) and notifying the customer.
 
 ## MED

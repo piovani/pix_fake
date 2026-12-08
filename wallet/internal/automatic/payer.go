@@ -299,17 +299,18 @@ func (s *Service) cancel(ctx context.Context, id, reason, by string) (Mandate, e
 		if in.Status != Scheduled || in.PaymentID != "" {
 			continue // a payment already made is followed to its end
 		}
-		if _, err := s.store.UpdateInstruction(ctx, in.EndToEndID, func(i *Instruction) bool {
-			if i.Status != Scheduled || i.PaymentID != "" {
-				return false
+		if _, asked, err := s.payerCancellation(ctx, in.EndToEndID); err != nil {
+			return m, err
+		} else if !asked {
+			if _, err := s.newPayerCancellation(ctx, m, in, CancelMandateEnded); err != nil {
+				return m, err
 			}
-			i.Status, i.Reason, i.UpdatedAt = Dropped, "MANDATE_CANCELLED", s.now()
-			return true
-		}); err != nil {
+		}
+		if _, err := s.drop(ctx, in.EndToEndID, ReasonMandateCancelled); err != nil {
 			return m, err
 		}
 	}
-	return m, nil
+	return m, s.informMandateEnded(ctx, list)
 }
 
 // OnCancellation handles the receiver's PSP cancelling an authorization or a pending request (pain.011): the wallet

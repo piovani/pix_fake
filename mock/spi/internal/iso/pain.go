@@ -548,6 +548,18 @@ func Readdress(body []byte, from, to string) ([]byte, error) {
 	}
 	var v interface{ Marshal() ([]byte, error) }
 	switch hdr.MsgDefIdr {
+	case Camt055ID:
+		m, err := ParseCamt055(body)
+		if err != nil {
+			return nil, err
+		}
+		m.AppHdr.Fr, m.AppHdr.To, v = NewParty(from), NewParty(to), m
+	case Camt029ID:
+		m, err := ParseCamt029(body)
+		if err != nil {
+			return nil, err
+		}
+		m.AppHdr.Fr, m.AppHdr.To, v = NewParty(from), NewParty(to), m
 	case Pain009ID:
 		m, err := ParsePain009(body)
 		if err != nil {

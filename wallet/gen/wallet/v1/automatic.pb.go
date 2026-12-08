@@ -637,6 +637,110 @@ func (x *CancelAuthorizationResponse) GetAuthorization() *Authorization {
 	return nil
 }
 
+type CancelChargeRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AccountId       string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	AuthorizationId string                 `protobuf:"bytes,2,opt,name=authorization_id,json=authorizationId,proto3" json:"authorization_id,omitempty"`
+	EndToEndId      string                 `protobuf:"bytes,3,opt,name=end_to_end_id,json=endToEndId,proto3" json:"end_to_end_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CancelChargeRequest) Reset() {
+	*x = CancelChargeRequest{}
+	mi := &file_wallet_v1_automatic_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelChargeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelChargeRequest) ProtoMessage() {}
+
+func (x *CancelChargeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wallet_v1_automatic_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelChargeRequest.ProtoReflect.Descriptor instead.
+func (*CancelChargeRequest) Descriptor() ([]byte, []int) {
+	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *CancelChargeRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *CancelChargeRequest) GetAuthorizationId() string {
+	if x != nil {
+		return x.AuthorizationId
+	}
+	return ""
+}
+
+func (x *CancelChargeRequest) GetEndToEndId() string {
+	if x != nil {
+		return x.EndToEndId
+	}
+	return ""
+}
+
+type CancelChargeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Charge        *AutomaticCharge       `protobuf:"bytes,1,opt,name=charge,proto3" json:"charge,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelChargeResponse) Reset() {
+	*x = CancelChargeResponse{}
+	mi := &file_wallet_v1_automatic_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelChargeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelChargeResponse) ProtoMessage() {}
+
+func (x *CancelChargeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wallet_v1_automatic_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelChargeResponse.ProtoReflect.Descriptor instead.
+func (*CancelChargeResponse) Descriptor() ([]byte, []int) {
+	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *CancelChargeResponse) GetCharge() *AutomaticCharge {
+	if x != nil {
+		return x.Charge
+	}
+	return nil
+}
+
 type Authorization struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The idRecorrencia.
@@ -676,7 +780,7 @@ type Authorization struct {
 
 func (x *Authorization) Reset() {
 	*x = Authorization{}
-	mi := &file_wallet_v1_automatic_proto_msgTypes[10]
+	mi := &file_wallet_v1_automatic_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -688,7 +792,7 @@ func (x *Authorization) String() string {
 func (*Authorization) ProtoMessage() {}
 
 func (x *Authorization) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_automatic_proto_msgTypes[10]
+	mi := &file_wallet_v1_automatic_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -701,7 +805,7 @@ func (x *Authorization) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Authorization.ProtoReflect.Descriptor instead.
 func (*Authorization) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{10}
+	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Authorization) GetId() string {
@@ -862,7 +966,8 @@ type AutomaticCharge struct {
 	Purpose string                `protobuf:"bytes,5,opt,name=purpose,proto3" json:"purpose,omitempty"`
 	Message string                `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
 	Status  AutomaticChargeStatus `protobuf:"varint,7,opt,name=status,proto3,enum=wallet.v1.AutomaticChargeStatus" json:"status,omitempty"`
-	// A refusal's pain.014 code (AM02, MSUC...), or why it was not paid (INSUFFICIENT_FUNDS, PAST_DUE, a rejection code).
+	// A refusal's pain.014 code (AM02, MSUC...), why it was not paid (INSUFFICIENT_FUNDS, PAST_DUE, a rejection code), or
+	// why it was cancelled (MANDATE_CANCELLED, SLBD by the customer, SLCR and others by the receiver).
 	Reason string `protobuf:"bytes,8,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The payment made on the date; its outcome is read with PaymentService.GetPayment.
 	PaymentId     string                 `protobuf:"bytes,9,opt,name=payment_id,json=paymentId,proto3" json:"payment_id,omitempty"`
@@ -874,7 +979,7 @@ type AutomaticCharge struct {
 
 func (x *AutomaticCharge) Reset() {
 	*x = AutomaticCharge{}
-	mi := &file_wallet_v1_automatic_proto_msgTypes[11]
+	mi := &file_wallet_v1_automatic_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -886,7 +991,7 @@ func (x *AutomaticCharge) String() string {
 func (*AutomaticCharge) ProtoMessage() {}
 
 func (x *AutomaticCharge) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_automatic_proto_msgTypes[11]
+	mi := &file_wallet_v1_automatic_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -899,7 +1004,7 @@ func (x *AutomaticCharge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AutomaticCharge.ProtoReflect.Descriptor instead.
 func (*AutomaticCharge) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{11}
+	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AutomaticCharge) GetEndToEndId() string {
@@ -1015,7 +1120,15 @@ const file_wallet_v1_automatic_proto_rawDesc = "" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12)\n" +
 	"\x10authorization_id\x18\x02 \x01(\tR\x0fauthorizationId\"]\n" +
 	"\x1bCancelAuthorizationResponse\x12>\n" +
-	"\rauthorization\x18\x01 \x01(\v2\x18.wallet.v1.AuthorizationR\rauthorization\"\xe3\x06\n" +
+	"\rauthorization\x18\x01 \x01(\v2\x18.wallet.v1.AuthorizationR\rauthorization\"\x82\x01\n" +
+	"\x13CancelChargeRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12)\n" +
+	"\x10authorization_id\x18\x02 \x01(\tR\x0fauthorizationId\x12!\n" +
+	"\rend_to_end_id\x18\x03 \x01(\tR\n" +
+	"endToEndId\"J\n" +
+	"\x14CancelChargeResponse\x122\n" +
+	"\x06charge\x18\x01 \x01(\v2\x1a.wallet.v1.AutomaticChargeR\x06charge\"\xe3\x06\n" +
 	"\rAuthorization\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1075,13 +1188,14 @@ const file_wallet_v1_automatic_proto_rawDesc = "" +
 	"\x1fAUTOMATIC_CHARGE_STATUS_REFUSED\x10\x02\x12 \n" +
 	"\x1cAUTOMATIC_CHARGE_STATUS_PAID\x10\x03\x12\"\n" +
 	"\x1eAUTOMATIC_CHARGE_STATUS_FAILED\x10\x04\x12%\n" +
-	"!AUTOMATIC_CHARGE_STATUS_CANCELLED\x10\x052\x84\x04\n" +
+	"!AUTOMATIC_CHARGE_STATUS_CANCELLED\x10\x052\xd5\x04\n" +
 	"\x10AutomaticService\x12a\n" +
 	"\x12ListAuthorizations\x12$.wallet.v1.ListAuthorizationsRequest\x1a%.wallet.v1.ListAuthorizationsResponse\x12[\n" +
 	"\x10GetAuthorization\x12\".wallet.v1.GetAuthorizationRequest\x1a#.wallet.v1.GetAuthorizationResponse\x12d\n" +
 	"\x13AcceptAuthorization\x12%.wallet.v1.AcceptAuthorizationRequest\x1a&.wallet.v1.AcceptAuthorizationResponse\x12d\n" +
 	"\x13RejectAuthorization\x12%.wallet.v1.RejectAuthorizationRequest\x1a&.wallet.v1.RejectAuthorizationResponse\x12d\n" +
-	"\x13CancelAuthorization\x12%.wallet.v1.CancelAuthorizationRequest\x1a&.wallet.v1.CancelAuthorizationResponseB'Z%pixfake/wallet/gen/wallet/v1;walletv1b\x06proto3"
+	"\x13CancelAuthorization\x12%.wallet.v1.CancelAuthorizationRequest\x1a&.wallet.v1.CancelAuthorizationResponse\x12O\n" +
+	"\fCancelCharge\x12\x1e.wallet.v1.CancelChargeRequest\x1a\x1f.wallet.v1.CancelChargeResponseB'Z%pixfake/wallet/gen/wallet/v1;walletv1b\x06proto3"
 
 var (
 	file_wallet_v1_automatic_proto_rawDescOnce sync.Once
@@ -1096,7 +1210,7 @@ func file_wallet_v1_automatic_proto_rawDescGZIP() []byte {
 }
 
 var file_wallet_v1_automatic_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_wallet_v1_automatic_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_wallet_v1_automatic_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_wallet_v1_automatic_proto_goTypes = []any{
 	(AuthorizationStatus)(0),            // 0: wallet.v1.AuthorizationStatus
 	(AutomaticChargeStatus)(0),          // 1: wallet.v1.AutomaticChargeStatus
@@ -1110,40 +1224,45 @@ var file_wallet_v1_automatic_proto_goTypes = []any{
 	(*RejectAuthorizationResponse)(nil), // 9: wallet.v1.RejectAuthorizationResponse
 	(*CancelAuthorizationRequest)(nil),  // 10: wallet.v1.CancelAuthorizationRequest
 	(*CancelAuthorizationResponse)(nil), // 11: wallet.v1.CancelAuthorizationResponse
-	(*Authorization)(nil),               // 12: wallet.v1.Authorization
-	(*AutomaticCharge)(nil),             // 13: wallet.v1.AutomaticCharge
-	(*timestamppb.Timestamp)(nil),       // 14: google.protobuf.Timestamp
+	(*CancelChargeRequest)(nil),         // 12: wallet.v1.CancelChargeRequest
+	(*CancelChargeResponse)(nil),        // 13: wallet.v1.CancelChargeResponse
+	(*Authorization)(nil),               // 14: wallet.v1.Authorization
+	(*AutomaticCharge)(nil),             // 15: wallet.v1.AutomaticCharge
+	(*timestamppb.Timestamp)(nil),       // 16: google.protobuf.Timestamp
 }
 var file_wallet_v1_automatic_proto_depIdxs = []int32{
-	12, // 0: wallet.v1.ListAuthorizationsResponse.authorizations:type_name -> wallet.v1.Authorization
-	12, // 1: wallet.v1.GetAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
-	13, // 2: wallet.v1.GetAuthorizationResponse.charges:type_name -> wallet.v1.AutomaticCharge
-	12, // 3: wallet.v1.AcceptAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
-	12, // 4: wallet.v1.RejectAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
-	12, // 5: wallet.v1.CancelAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
-	0,  // 6: wallet.v1.Authorization.status:type_name -> wallet.v1.AuthorizationStatus
-	14, // 7: wallet.v1.Authorization.expires_at:type_name -> google.protobuf.Timestamp
-	14, // 8: wallet.v1.Authorization.confirmed_at:type_name -> google.protobuf.Timestamp
-	14, // 9: wallet.v1.Authorization.created_at:type_name -> google.protobuf.Timestamp
-	14, // 10: wallet.v1.Authorization.updated_at:type_name -> google.protobuf.Timestamp
-	1,  // 11: wallet.v1.AutomaticCharge.status:type_name -> wallet.v1.AutomaticChargeStatus
-	14, // 12: wallet.v1.AutomaticCharge.received_at:type_name -> google.protobuf.Timestamp
-	14, // 13: wallet.v1.AutomaticCharge.updated_at:type_name -> google.protobuf.Timestamp
-	2,  // 14: wallet.v1.AutomaticService.ListAuthorizations:input_type -> wallet.v1.ListAuthorizationsRequest
-	4,  // 15: wallet.v1.AutomaticService.GetAuthorization:input_type -> wallet.v1.GetAuthorizationRequest
-	6,  // 16: wallet.v1.AutomaticService.AcceptAuthorization:input_type -> wallet.v1.AcceptAuthorizationRequest
-	8,  // 17: wallet.v1.AutomaticService.RejectAuthorization:input_type -> wallet.v1.RejectAuthorizationRequest
-	10, // 18: wallet.v1.AutomaticService.CancelAuthorization:input_type -> wallet.v1.CancelAuthorizationRequest
-	3,  // 19: wallet.v1.AutomaticService.ListAuthorizations:output_type -> wallet.v1.ListAuthorizationsResponse
-	5,  // 20: wallet.v1.AutomaticService.GetAuthorization:output_type -> wallet.v1.GetAuthorizationResponse
-	7,  // 21: wallet.v1.AutomaticService.AcceptAuthorization:output_type -> wallet.v1.AcceptAuthorizationResponse
-	9,  // 22: wallet.v1.AutomaticService.RejectAuthorization:output_type -> wallet.v1.RejectAuthorizationResponse
-	11, // 23: wallet.v1.AutomaticService.CancelAuthorization:output_type -> wallet.v1.CancelAuthorizationResponse
-	19, // [19:24] is the sub-list for method output_type
-	14, // [14:19] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	14, // 0: wallet.v1.ListAuthorizationsResponse.authorizations:type_name -> wallet.v1.Authorization
+	14, // 1: wallet.v1.GetAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
+	15, // 2: wallet.v1.GetAuthorizationResponse.charges:type_name -> wallet.v1.AutomaticCharge
+	14, // 3: wallet.v1.AcceptAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
+	14, // 4: wallet.v1.RejectAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
+	14, // 5: wallet.v1.CancelAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
+	15, // 6: wallet.v1.CancelChargeResponse.charge:type_name -> wallet.v1.AutomaticCharge
+	0,  // 7: wallet.v1.Authorization.status:type_name -> wallet.v1.AuthorizationStatus
+	16, // 8: wallet.v1.Authorization.expires_at:type_name -> google.protobuf.Timestamp
+	16, // 9: wallet.v1.Authorization.confirmed_at:type_name -> google.protobuf.Timestamp
+	16, // 10: wallet.v1.Authorization.created_at:type_name -> google.protobuf.Timestamp
+	16, // 11: wallet.v1.Authorization.updated_at:type_name -> google.protobuf.Timestamp
+	1,  // 12: wallet.v1.AutomaticCharge.status:type_name -> wallet.v1.AutomaticChargeStatus
+	16, // 13: wallet.v1.AutomaticCharge.received_at:type_name -> google.protobuf.Timestamp
+	16, // 14: wallet.v1.AutomaticCharge.updated_at:type_name -> google.protobuf.Timestamp
+	2,  // 15: wallet.v1.AutomaticService.ListAuthorizations:input_type -> wallet.v1.ListAuthorizationsRequest
+	4,  // 16: wallet.v1.AutomaticService.GetAuthorization:input_type -> wallet.v1.GetAuthorizationRequest
+	6,  // 17: wallet.v1.AutomaticService.AcceptAuthorization:input_type -> wallet.v1.AcceptAuthorizationRequest
+	8,  // 18: wallet.v1.AutomaticService.RejectAuthorization:input_type -> wallet.v1.RejectAuthorizationRequest
+	10, // 19: wallet.v1.AutomaticService.CancelAuthorization:input_type -> wallet.v1.CancelAuthorizationRequest
+	12, // 20: wallet.v1.AutomaticService.CancelCharge:input_type -> wallet.v1.CancelChargeRequest
+	3,  // 21: wallet.v1.AutomaticService.ListAuthorizations:output_type -> wallet.v1.ListAuthorizationsResponse
+	5,  // 22: wallet.v1.AutomaticService.GetAuthorization:output_type -> wallet.v1.GetAuthorizationResponse
+	7,  // 23: wallet.v1.AutomaticService.AcceptAuthorization:output_type -> wallet.v1.AcceptAuthorizationResponse
+	9,  // 24: wallet.v1.AutomaticService.RejectAuthorization:output_type -> wallet.v1.RejectAuthorizationResponse
+	11, // 25: wallet.v1.AutomaticService.CancelAuthorization:output_type -> wallet.v1.CancelAuthorizationResponse
+	13, // 26: wallet.v1.AutomaticService.CancelCharge:output_type -> wallet.v1.CancelChargeResponse
+	21, // [21:27] is the sub-list for method output_type
+	15, // [15:21] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_wallet_v1_automatic_proto_init() }
@@ -1157,7 +1276,7 @@ func file_wallet_v1_automatic_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wallet_v1_automatic_proto_rawDesc), len(file_wallet_v1_automatic_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

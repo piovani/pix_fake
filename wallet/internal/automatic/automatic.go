@@ -5,7 +5,7 @@
 // wallet tells the receiver's PSP (pain.012 CFDB, or a refusal). Each charge then comes as a pain.013, which the wallet
 // checks against the authorization and schedules (pain.014 ACSP) or refuses (pain.014 RJCT). On the due date the
 // scheduled payments (package schedule) pay it with a pacs.008 AUTO, trying again along the day while the balance is
-// short. Either side may cancel the authorization (pain.011).
+// short. Either side may cancel the authorization (pain.011) or one charge (camt.055, see cancel.go).
 package automatic
 
 import (
@@ -26,6 +26,8 @@ var (
 	ErrNotFound = errors.New("automatic: authorization not found")
 	ErrStatus   = errors.New("automatic: not possible in the current status")
 	ErrExpired  = errors.New("automatic: the request expired")
+
+	ErrChargeNotFound = errors.New("automatic: charge not found")
 )
 
 // Kind is the kind of the scheduled series that pays the charges of an authorization.
@@ -115,6 +117,12 @@ type Store interface {
 	Instructions(ctx context.Context, mandateID string) ([]Instruction, error)
 	// Unfinished lists scheduled instructions that already have a payment, oldest first.
 	Unfinished(ctx context.Context, limit int) ([]Instruction, error)
+
+	CreateCancellation(ctx context.Context, c Cancellation) (stored Cancellation, created bool, err error)
+	Cancellation(ctx context.Context, id string) (Cancellation, bool, error)
+	// Cancellations lists those of a charge, oldest first.
+	Cancellations(ctx context.Context, endToEndID string) ([]Cancellation, error)
+	UpdateCancellation(ctx context.Context, id string, change func(*Cancellation) bool) (Cancellation, error)
 }
 
 type Accounts interface {
@@ -126,6 +134,7 @@ type Schedules interface {
 	CreateSeries(ctx context.Context, in schedule.SeriesInput) (schedule.Schedule, error)
 	AddOccurrence(ctx context.Context, in schedule.OccurrenceInput) (schedule.Occurrence, error)
 	Cancel(ctx context.Context, scheduleID string) (schedule.Schedule, error)
+	CancelOccurrence(ctx context.Context, occurrenceID string) (schedule.Schedule, error)
 }
 
 type Payments interface {
@@ -151,6 +160,7 @@ type Service struct {
 	allowToday bool
 	loc        *time.Location
 	now        func() time.Time
+	receiver   ChargeReceiver // nil: the wallet sends no charges
 }
 
 const (
@@ -223,7 +233,7 @@ func (s *Service) send(ctx context.Context, kind string, body []byte, err error)
 	return nil
 }
 
-// HandleMessage reads the pain.* of the stream (payment.MessageHandler). A message it cannot read is skipped.
+// HandleMessage reads the pain.*, camt.055 and camt.029 of the stream (payment.MessageHandler). A message it cannot read is skipped.
 func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message) (bool, error) {
 	var err error
 	switch kind {
@@ -263,6 +273,20 @@ func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message)
 				}
 			}
 		}
+	case pix.KindCamt055:
+		var r pix.CancellationRequest
+		if r, err = pix.ParseCamt055(m.Body); err == nil {
+			if err := s.OnCancellationRequest(ctx, r); err != nil {
+				return true, err
+			}
+		}
+	case pix.KindCamt029:
+		var r pix.CancellationAnswer
+		if r, err = pix.ParseCamt029(m.Body); err == nil {
+			if err := s.OnCancellationAnswer(ctx, r); err != nil {
+				return true, err
+			}
+		}
 	case pix.KindPain014:
 		// the wallet sends no pain.013: it is not a receiver of the Pix Automático
 		slog.WarnContext(ctx, "skip pain.014: the wallet sends no charges", "resource", m.ResourceID)
@@ -270,7 +294,7 @@ func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message)
 		return false, nil
 	}
 	if err != nil {
-		slog.ErrorContext(ctx, "skip bad pain message", "kind", kind, "resource", m.ResourceID, "err", err)
+		slog.ErrorContext(ctx, "skip bad Pix Automático message", "kind", kind, "resource", m.ResourceID, "err", err)
 	}
 	return true, nil
 }

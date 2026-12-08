@@ -30,7 +30,8 @@ func Run(t *testing.T, newStore func(t *testing.T) Resetter) {
 	in := automatic.Instruction{
 		EndToEndID: "E9900000320261210150012345678901", Participant: r.Participant, TxID: "abcdefghijklmnopqrstuvwxyz12",
 		MandateID: r.ID, Date: "2026-12-10", AmountCents: 4990, Purpose: "AGND", Message: "Dezembro", Status: automatic.InstructionSent,
-		CreatedAt: at, UpdatedAt: at,
+		CreatedAt: at, UpdatedAt: at, CancellationID: "CA9900000320261210abcdefghijk", CancellationBy: "RECEIVER",
+		CancellationReason: "SLCR", CancellationStatus: automatic.CancellationRejected, CancellationRejection: "FBRD",
 	}
 
 	t.Run("recurrences", func(t *testing.T) {

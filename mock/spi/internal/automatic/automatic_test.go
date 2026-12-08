@@ -465,7 +465,7 @@ func checkXSD(t *testing.T, body []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(hdr.MsgDefIdr, "pain.") {
+	if !strings.HasPrefix(hdr.MsgDefIdr, "pain.") && hdr.MsgDefIdr != iso.Camt055ID && hdr.MsgDefIdr != iso.Camt029ID {
 		return
 	}
 	file := filepath.Join(t.TempDir(), "msg.xml")

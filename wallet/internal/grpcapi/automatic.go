@@ -24,6 +24,7 @@ type Automatic interface {
 	Accept(ctx context.Context, accountID, id string, maxCents int64) (automatic.Mandate, error)
 	Reject(ctx context.Context, accountID, id string, unknownReceiver bool) (automatic.Mandate, error)
 	Cancel(ctx context.Context, accountID, id string) (automatic.Mandate, error)
+	CancelCharge(ctx context.Context, accountID, id, endToEndID string) (automatic.Instruction, error)
 }
 
 // RegisterAutomatic serves wallet.v1.AutomaticService on s.
@@ -88,6 +89,20 @@ func (s *automaticService) CancelAuthorization(ctx context.Context, req *walletv
 	return &walletv1.CancelAuthorizationResponse{Authorization: toProtoAuthorization(m)}, nil
 }
 
+func (s *automaticService) CancelCharge(ctx context.Context, req *walletv1.CancelChargeRequest) (*walletv1.CancelChargeResponse, error) {
+	in, err := s.automatic.CancelCharge(ctx, req.GetAccountId(), req.GetAuthorizationId(), req.GetEndToEndId())
+	switch {
+	case err == nil:
+		return &walletv1.CancelChargeResponse{Charge: toProtoCharge(in)}, nil
+	case errors.Is(err, automatic.ErrStatus), errors.Is(err, automatic.ErrDeadline):
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	case in.Status == automatic.Dropped:
+		slog.Warn("cancel charge", "end_to_end_id", in.EndToEndID, "err", err)
+		return nil, status.Error(codes.Unavailable, "recorded, but the SPI could not be told: repeat the call")
+	}
+	return nil, automaticError("cancel charge", err)
+}
+
 // sentOrFailed maps err; a decision recorded but whose message did not reach the SPI is UNAVAILABLE, and repeating the
 // call sends it again.
 func sentOrFailed(op string, m automatic.Mandate, err error) error {
@@ -110,6 +125,8 @@ func automaticError(op string, err error) error {
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, automatic.ErrNotFound):
 		return status.Error(codes.NotFound, "authorization not found")
+	case errors.Is(err, automatic.ErrChargeNotFound):
+		return status.Error(codes.NotFound, "charge not found")
 	case errors.Is(err, ledger.ErrAccountNotFound):
 		return status.Error(codes.NotFound, "account not found")
 	}

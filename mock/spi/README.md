@@ -36,7 +36,7 @@ Metrics of its own: `spi.payments.finalized`, `spi.orders.refused`, `spi.dict.no
 | `pacs.004` return | `MD06`, `SL02` (Pix Saque and Troco), and `BE08`/`FR01` of the MED; partial returns |
 | `trck.002` report / `camt.025` receipt | yes |
 | `admi.002` error notification | invalid XML, unsupported message, bad identifier |
-| `pain.009`, `pain.011`, `pain.012`, `pain.013`, `pain.014` (Pix Automático) | routed between the two participants; the simulated banks act as receivers (see below) |
+| `pain.009`, `pain.011`, `pain.012`, `pain.013`, `pain.014`, `camt.055`, `camt.029` (Pix Automático) | routed between the two participants; the simulated banks act as receivers (see below) |
 | `pibr.*`, `camt.0xx` queries, `reda.*`, cancellation | not built (`admi.002`) |
 
 A return `SL02` of a payment that is not a Pix Saque or Troco is refused with `SL02` by the original payer's participant.
@@ -151,7 +151,8 @@ participant to the other, rewriting the `AppHdr` (`Fr` the SPI, `To` the other p
 `pain.013` go to the payer's participant (`DbtrAgt`), a `pain.014` to the receiver's (`OrgnlTxRef/CdtrAgt`), a `pain.011`
 and a `pain.012` to the other agent of the recurrence. It checks only what it needs to route them; a sender that is not an
 agent of the recurrence, or a recurrence whose two agents are the same participant, gets an `admi.002`. The business
-rules are the participants'.
+rules are the participants'. The `camt.055` and `camt.029` that cancel one charge go from `Assgnr` (the sender) to
+`Assgne`; other uses of those two messages are not supported.
 
 The simulated banks play the **receiver's PSP** (Jornada 1), for a company of the seed (Mercadinho do Zé at Banco Beta):
 
@@ -178,7 +179,14 @@ The simulated banks play the **receiver's PSP** (Jornada 1), for a company of th
   `txid` as `TxId`. The bank checks it before the account, and rejects it with `UPAY` (no instruction with that
   `EndToEndId`, the recurrence not approved, or the instruction cancelled or refused) or `INDT` (`TxId`, amount, payer
   or creditor account other than the instruction's).
-- A simulated bank does not play the payer's PSP: it refuses a `pain.009` (`AP15`) and a `pain.013` (`MIDI`).
+- `DELETE /mock/automatic/instructions/{endToEndId}[?reason=]` asks the payer's participant to cancel a charge sent or
+  scheduled (`camt.055`, `SLCR` by default, or `ACCT`, `BLCK`, `OTHR`). The instruction's `cancellation` is `PENDING`
+  until the `camt.029`: `ACCEPTED` (the instruction goes `CANCELLED`) or `REJECTED` with its code. The bank does not
+  check the deadline (22:00 of the day before the due date): the payer's participant does.
+- A `camt.055` of the payer's participant cancels the instruction, whatever the date, and is answered `ACCR`, or `RJCR`
+  with `FF08` (unknown), `CH16` (another `txid`), `DENC` (another payer's participant) or `PRJL` (already paid).
+- A simulated bank does not play the payer's PSP: it refuses a `pain.009` (`AP15`), a `pain.013` (`MIDI`) and a
+  receiver's `camt.055` (`FF08`).
 
 ## Seed data
 
@@ -218,7 +226,7 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 | `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code; `withdrawal` makes it a Pix Saque, or a Troco with `purchase` (`agent_mode`, default `AGTEC`; `facilitator`, default `to`) |
 | `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `SL02`, `BE08` or `FR01`) |
 | `POST /mock/charges`, `GET`, `DELETE /mock/charges/{ispb}/{txid}` | charges of a dynamic QR code of a simulated bank (see above) |
-| `POST`, `GET`, `DELETE /mock/automatic/recurrences[/{id}]`, `POST .../{id}/instructions`, `GET /mock/automatic/instructions/{e2e}` | the simulated banks as receivers of the Pix Automático (see above) |
+| `POST`, `GET`, `DELETE /mock/automatic/recurrences[/{id}]`, `POST .../{id}/instructions`, `GET`, `DELETE /mock/automatic/instructions/{e2e}` | the simulated banks as receivers of the Pix Automático (see above) |
 | `POST /mock/reset` | clears messages, payments, reports, charges, recurrences and faults |
 | `POST /mock/faults`, `GET`, `DELETE /mock/faults[/{id}]` | `429`/`503` with `Retry-After`, or slow answers |
 
