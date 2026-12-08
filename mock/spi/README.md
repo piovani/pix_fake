@@ -223,6 +223,10 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 
 The inbound endpoints build the message a real bank would send and push it through the normal path.
 
+A fault rule hits the first matching request. Its `path_prefix` is matched against the path, so a rule with `/qr/` hits
+the simulated banks' QR code locations too (useful to test `UNAVAILABLE` on the payer side); a rule without a prefix
+hits them as well. `/mock/` and `/healthz` are never affected.
+
 ## Simplifications
 
 - No mTLS or signatures; the `{ispb}` in the path is the only identification.

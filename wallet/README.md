@@ -162,8 +162,9 @@ by account number. `devolucaoPresente` counts every return asked for, whatever b
 
 Simplifications against the real API:
 
-- No `lotecobv`, `rec`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` in the Pix object,
-  and `componentesValor` only for a Pix Saque or Troco.
+- No `lotecobv`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` in the Pix object; no receiver
+  side of Pix Automático (`/rec`, `/solicrec`, `/cobr`, see [Pix Automático](#pix-automático)); and `componentesValor` only
+  for a Pix Saque or Troco.
 - `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
   is listed appears under `status=ATIVA`, with its new status.
 - Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`.
