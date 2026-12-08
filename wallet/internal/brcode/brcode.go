@@ -33,6 +33,7 @@ const (
 var (
 	txIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
 	amountPattern = regexp.MustCompile(`^[0-9]{1,10}(\.[0-9]{1,2})?$`)
+	ispbPattern   = regexp.MustCompile(`^[0-9]{8}$`)
 )
 
 // Code is a static QR code (Key set) or a dynamic one (URL set, the location of the charge's payload).
@@ -40,6 +41,8 @@ type Code struct {
 	Key  string
 	Info string // infoAdicional, shown to the payer
 	URL  string // without the protocol
+	// FSS is the ISPB of the withdrawal service facilitator: a static code that has one is of a Pix Saque (section 2.6.1).
+	FSS string
 	// 0 lets the payer type it. In a dynamic code the payload's amount prevails.
 	AmountCents int64
 	// The receiver's reconciliation id; empty is "***". In a dynamic code the payload's txid prevails.
@@ -81,9 +84,12 @@ func Encode(c Code) (string, error) {
 		if c.Info != "" {
 			field(&account, "02", c.Info)
 		}
+		if c.FSS != "" {
+			field(&account, "03", c.FSS)
+		}
 	}
 	if account.Len() > maxTemplate {
-		return "", fmt.Errorf("%w: key and info do not fit in %d characters", ErrInvalid, maxTemplate)
+		return "", fmt.Errorf("%w: key, info and fss do not fit in %d characters", ErrInvalid, maxTemplate)
 	}
 
 	var b strings.Builder
@@ -113,10 +119,12 @@ func Encode(c Code) (string, error) {
 
 func (c Code) check() error {
 	switch {
-	case c.Dynamic() && (c.Key != "" || c.Info != ""):
+	case c.Dynamic() && (c.Key != "" || c.Info != "" || c.FSS != ""):
 		return fmt.Errorf("%w: a dynamic code carries the URL only", ErrInvalid)
 	case !c.Dynamic() && c.Key == "":
 		return fmt.Errorf("%w: key or URL required", ErrInvalid)
+	case c.FSS != "" && !ispbPattern.MatchString(c.FSS):
+		return fmt.Errorf("%w: fss is the ISPB of 8 digits", ErrInvalid)
 	case len(c.Key) > MaxKey:
 		return fmt.Errorf("%w: key over %d characters", ErrInvalid, MaxKey)
 	case len(c.URL) > MaxURL || strings.Contains(c.URL, "://"):
@@ -140,7 +148,7 @@ func (c Code) check() error {
 	return nil
 }
 
-// Parse reads a payload. Composite codes (recurrence) and Pix Saque are ErrUnsupported.
+// Parse reads a payload. Composite codes (recurrence) are ErrUnsupported.
 func Parse(payload string) (Code, error) {
 	payload = strings.TrimSpace(payload)
 	if !printable(payload) {
@@ -242,7 +250,7 @@ func (c *Code) account(v string) (bool, error) {
 		case "02":
 			c.Info = f.value
 		case "03":
-			return false, fmt.Errorf("%w: Pix Saque (fss)", ErrUnsupported)
+			c.FSS = f.value
 		case "25":
 			c.URL = f.value
 		}

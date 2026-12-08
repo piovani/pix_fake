@@ -76,6 +76,7 @@ func (s *paymentService) ResolveQRCode(ctx context.Context, req *walletv1.Resolv
 func (s *paymentService) CreateStaticQRCode(ctx context.Context, req *walletv1.CreateStaticQRCodeRequest) (*walletv1.CreateStaticQRCodeResponse, error) {
 	payload, err := s.payments.StaticQRCode(ctx, payment.StaticQRInput{
 		AccountID: req.GetAccountId(), Key: req.GetKey(), AmountCents: req.GetAmountCents(), TxID: req.GetTxId(), Info: req.GetInfo(),
+		Withdrawal: req.GetWithdrawal(),
 	})
 	if err != nil {
 		return nil, paymentError("create static qr code", err)

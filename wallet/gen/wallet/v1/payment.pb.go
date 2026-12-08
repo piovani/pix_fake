@@ -812,8 +812,11 @@ type CreateStaticQRCodeRequest struct {
 	AmountCents int64 `protobuf:"varint,3,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"`
 	// Up to 25 letters and digits; empty for none.
 	TxId string `protobuf:"bytes,4,opt,name=tx_id,json=txId,proto3" json:"tx_id,omitempty"`
-	// Free text shown to the payer. It shares 99 characters with the key.
-	Info          string `protobuf:"bytes,5,opt,name=info,proto3" json:"info,omitempty"`
+	// Free text shown to the payer. It shares 99 characters with the key (and with the facilitator of a Pix Saque).
+	Info string `protobuf:"bytes,5,opt,name=info,proto3" json:"info,omitempty"`
+	// A code of Pix Saque: the account is an agent (a store) of the wallet, the withdrawal service facilitator, and the
+	// amount is the cash. There is no static code of Pix Troco.
+	Withdrawal    bool `protobuf:"varint,6,opt,name=withdrawal,proto3" json:"withdrawal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -881,6 +884,13 @@ func (x *CreateStaticQRCodeRequest) GetInfo() string {
 		return x.Info
 	}
 	return ""
+}
+
+func (x *CreateStaticQRCodeRequest) GetWithdrawal() bool {
+	if x != nil {
+		return x.Withdrawal
+	}
+	return false
 }
 
 type CreateStaticQRCodeResponse struct {
@@ -1595,14 +1605,17 @@ const file_wallet_v1_payment_proto_rawDesc = "" +
 	"\n" +
 	"fine_cents\x18\x05 \x01(\x03R\tfineCents\x12\x1f\n" +
 	"\vfinal_cents\x18\x06 \x01(\x03R\n" +
-	"finalCents\"\x98\x01\n" +
+	"finalCents\"\xb8\x01\n" +
 	"\x19CreateStaticQRCodeRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12!\n" +
 	"\famount_cents\x18\x03 \x01(\x03R\vamountCents\x12\x13\n" +
 	"\x05tx_id\x18\x04 \x01(\tR\x04txId\x12\x12\n" +
-	"\x04info\x18\x05 \x01(\tR\x04info\"6\n" +
+	"\x04info\x18\x05 \x01(\tR\x04info\x12\x1e\n" +
+	"\n" +
+	"withdrawal\x18\x06 \x01(\bR\n" +
+	"withdrawal\"6\n" +
 	"\x1aCreateStaticQRCodeResponse\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\tR\apayload\"x\n" +
 	"\x14CreatePaymentRequest\x12#\n" +

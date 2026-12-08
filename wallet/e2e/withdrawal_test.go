@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	walletv1 "pixfake/wallet/gen/wallet/v1"
+	"pixfake/wallet/internal/brcode"
 	"pixfake/wallet/internal/seed"
 )
 
@@ -159,4 +160,92 @@ func TestChangeAtTheWalletsAgent(t *testing.T) {
 		got.ComponentesValor.Troco.ModalidadeAgente != "AGTEC" {
 		t.Fatalf("pix: %+v", got)
 	}
+}
+
+// Ana withdraws with static codes (fss): at a store of Banco Alfa, typing the cash, through the SPI; and at Bruno, an
+// agent of the wallet, whose code the wallet makes, by book transfer.
+func TestWithdrawByStaticQRCode(t *testing.T) {
+	e := needSPI(t)
+	code, err := brcode.Encode(brcode.Code{Key: carlosPhone, FSS: bankAlfa, Name: "Carlos Mendes", City: "Recife"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := e.resolveQR(t, code)
+	w := r.GetWithdrawal()
+	if r.BookTransfer || !r.AmountEditable || w.GetKind() != walletv1.WithdrawalKind_WITHDRAWAL_KIND_SAQUE || !w.GetCashEditable() ||
+		w.GetAgentMode() != "AGTEC" || w.GetFacilitator() != bankAlfa {
+		t.Fatalf("resolution: %v", r)
+	}
+	p, err := e.pay(t, r.ResolutionId, 4000, "")
+	if err != nil {
+		t.Fatalf("CreatePayment: %v", err)
+	}
+	done := e.waitFinished(t, p.Id, 60*time.Second)
+	if done.Status != walletv1.PaymentStatus_PAYMENT_STATUS_SETTLED || done.Initiation != "QRES" || done.GetWithdrawal().GetCashCents() != 4000 {
+		t.Fatalf("finished: %v", done)
+	}
+
+	made, err := e.payments.CreateStaticQRCode(ctx(t), &walletv1.CreateStaticQRCodeRequest{
+		AccountId: seed.BrunoID, Key: brunoPhone, AmountCents: 2000, Withdrawal: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateStaticQRCode: %v", err)
+	}
+	r = e.resolveQR(t, made.Payload)
+	if !r.BookTransfer || r.AmountCents != 2000 || r.GetWithdrawal().GetFacilitator() != walletISPB {
+		t.Fatalf("resolution at the wallet's agent: %v", r)
+	}
+	p, err = e.pay(t, r.ResolutionId, 2000, "")
+	if err != nil || p.Status != walletv1.PaymentStatus_PAYMENT_STATUS_SETTLED || p.GetWithdrawal().GetCashCents() != 2000 {
+		t.Fatalf("payment: %v, %v", p, err)
+	}
+}
+
+// Returns with reason SL02, both ways: Bruno, an agent of the wallet, returns a saque of a customer of Banco Alfa; Banco
+// Alfa returns one Ana made at its agent.
+func TestReturnOfWithdrawal(t *testing.T) {
+	e := needSPI(t)
+	id := e.bankPays(t, fmt.Sprintf(`{"from":%q,"to":%q,"to_account":"00234567","to_tax_id":"11144477735","to_type":"SVGS",
+		"amount":"30.00","key":%q,"initiation":"QRES","withdrawal":{}}`, bankAlfa, walletISPB, brunoPhone))
+	var received *walletv1.Payment
+	eventually(t, "Bruno receiving the saque", func() bool {
+		received = e.receivedBy(t, seed.BrunoID, id)
+		return received.GetStatus() == walletv1.PaymentStatus_PAYMENT_STATUS_SETTLED
+	})
+	if received.GetWithdrawal().GetCashCents() != 3000 {
+		t.Fatalf("received: %v", received)
+	}
+	res, err := e.payments.ReturnPayment(ctx(t), &walletv1.ReturnPaymentRequest{
+		PaymentId: received.Id, AmountCents: 3000, RequestId: requestID(t),
+	})
+	if err != nil {
+		t.Fatalf("ReturnPayment: %v", err)
+	}
+	if done := e.waitFinished(t, res.Payment.Id, 60*time.Second); done.Status != walletv1.PaymentStatus_PAYMENT_STATUS_SETTLED {
+		t.Fatalf("return: %v", done)
+	}
+	e.mockPayment(t, res.Payment.EndToEndId, func(p map[string]any) bool { return p["return_reason"] == "SL02" && p["status"] == "SETTLED" })
+
+	c := e.alfaWithdrawal(t, "0.00", map[string]any{"kind": "saque", "amount": "50.00", "agent_mode": "AGTEC"})
+	r := e.resolveQR(t, c.Payload)
+	p, err := e.pay(t, r.ResolutionId, 5000, "")
+	if err != nil {
+		t.Fatalf("CreatePayment: %v", err)
+	}
+	if done := e.waitFinished(t, p.Id, 60*time.Second); done.Status != walletv1.PaymentStatus_PAYMENT_STATUS_SETTLED {
+		t.Fatalf("finished: %v", done)
+	}
+	resp, err := http.Post(e.spi+"/mock/inbound/returns", "application/json",
+		strings.NewReader(fmt.Sprintf(`{"end_to_end_id":%q,"reason":"SL02"}`, p.EndToEndId)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("the simulated bank could not return: status %d", resp.StatusCode)
+	}
+	eventually(t, "Ana getting the saque back", func() bool {
+		got, err := e.payments.GetPayment(ctx(t), &walletv1.GetPaymentRequest{PaymentId: p.Id})
+		return err == nil && got.Payment.ReturnedCents == 5000
+	})
 }

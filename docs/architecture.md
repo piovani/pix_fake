@@ -156,11 +156,11 @@ sequenceDiagram
     Note over R: the cobv reads CONCLUIDA
 ```
 
-Business days are Monday to Friday: no holiday calendar, so `codMun` only has its format checked.
+Business days are Monday to Friday, less the national bank holidays; state and municipal holidays are not counted, so `codMun` only has its format checked.
 
 ## Pix Saque and Pix Troco
 
-An agent (a store, or the facilitator itself) hands the payer cash and is paid by a dynamic QR code whose `cob` has
+An agent (a store, or the facilitator itself) hands the payer cash and is paid by a QR code, usually a dynamic one whose `cob` has
 `valor.retirada`: a saque has `original` 0, a troco the purchase. The payer's PSP limits the cash (R$ 500 by day, R$ 100
 from 20:00 to 06:00) and writes the purpose and the amounts in the pacs.008; the facilitator's PSP checks them against
 the charge.
@@ -191,6 +191,10 @@ sequenceDiagram
 
 A saque goes the same way with `Purp` `OTHR` and only `VLDN`. When Bruno, a customer of the wallet, is the agent and Ana
 pays him, it is a book transfer and the wallet checks the charge itself.
+
+A saque may also use a static code with the facilitator's ISPB (`fss`): `QRES`, `Purp` `OTHR`, agent `AGTEC`, with
+nothing for the facilitator's PSP to check the amount against. The receiver returns a saque or troco with a `pacs.004`
+reason `SL02`, which the payer's PSP refuses (`SL02`) for any other payment.
 
 ## Pix Automático (the wallet as the payer's PSP)
 

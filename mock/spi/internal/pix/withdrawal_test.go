@@ -102,3 +102,36 @@ func TestWithdrawalForwarded(t *testing.T) {
 		t.Fatalf("forwarded tx = %+v", tx)
 	}
 }
+
+// A return SL02 settles for a Pix Saque or Troco; of any other payment the payer's participant refuses it with SL02.
+func TestReturnSL02(t *testing.T) {
+	tests := []struct {
+		name         string
+		purpose      string
+		status, code string
+	}{
+		{"saque", "OTHR", pix.StatusSettled, ""},
+		{"troco", "GSCB", pix.StatusSettled, ""},
+		{"plain payment", "IPAY", pix.StatusRejected, "SL02"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newRulesEnv(t)
+			e.sendOrder(order{sender: alfa, payee: wallet, mutateTx: func(tx *iso.CreditTransfer) {
+				carlosPays(tx)
+				switch tt.purpose {
+				case "OTHR":
+					tx.SetWithdrawal("OTHR", "AGTEC", wallet, "10.50", "")
+				case "GSCB":
+					tx.SetWithdrawal("GSCB", "AGTEC", wallet, "0.50", "10.00")
+				}
+			}})
+			e.read(wallet)
+			e.send(wallet, statusFrom(t, wallet, e2eA, iso.StatusAcceptedByReceiver, ""))
+			e.sendReturn(returnReq{sender: wallet, destinatario: alfa, mutate: func(r *iso.Return) { r.RtrRsnInf.Rsn.Cd = "SL02" }})
+			if r := e.payment(rtr1); r.Status != tt.status || r.ReasonCode != tt.code || r.ReturnReason != "SL02" {
+				t.Fatalf("return = %+v", r)
+			}
+		})
+	}
+}

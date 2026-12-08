@@ -160,7 +160,7 @@ Credit only on the `ACCC` that follows, **not** on `ACSP`. Reject with a true re
 A return is a `pacs.004` that goes through the same cycle, the other way.
 
 - **Returning one you received:** a new `RtrId`, the payment's `OrgnlEndToEndId`, up to what is left, reason `MD06`
-  (or `FR01`/`BE08` for the MED, [section 6](#6-med-fraud-reports-and-refunds)). The answer is a `pacs.002` whose
+  (`SL02` for a Pix Saque or Troco; `FR01`/`BE08` for the MED, [section 6](#6-med-fraud-reports-and-refunds)). The answer is a `pacs.002` whose
   `OrgnlInstrId` is your `RtrId`. The SPI rejects after 90 days (`DT05`), a payment that didn't settle (`CH16`) and a
   return of a return (`AG13`).
 - **Receiving a return of one you made:** a `pacs.004` arrives on your stream. Check the amount (returns can't add up to
@@ -422,7 +422,7 @@ make reset                                                      # both mocks bac
 - A fault narrows by `method` and `path_prefix`; `count` limits how many requests it hits. `/mock` and `/healthz` are
   never affected.
 - `inbound/payments` also takes `payer_account`, and `to_tax_id`, `to_branch`, `to_type` for an account outside the
-  seed, and `initiation` (`QRES`, `QRDN`) with `tx_id` for a QR code; `422` if the SPI refuses the order. `inbound/returns` takes `reason` `MD06` (default), `FR01` or `BE08`.
+  seed, and `initiation` (`QRES`, `QRDN`) with `tx_id` for a QR code; `422` if the SPI refuses the order. `withdrawal` (`{}`, or with `purchase`, `agent_mode`, `facilitator`) makes it a Pix Saque or Troco. `inbound/returns` takes `reason` `MD06` (default), `SL02`, `FR01` or `BE08`.
 
 ## Differences from the real thing
 
@@ -430,8 +430,8 @@ make reset                                                      # both mocks bac
   comes from the `jku` alone, and locations are plain HTTP locally (`WALLET_QR_LOCATION_SCHEME`, `https` in the real
   world).
 - The wallet's API Pix is a subset of the API Pix 2.10.0: `cob`, `cobv`, `loc` and `pix`, with no `lotecobv`, `rec`,
-  webhooks or devolução. Charges with a due date count business days Monday to Friday, with no holiday calendar. It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
-- One port for the primary and secondary channels. Scheduled payments, returns of Pix Saque/Troco (`SL02`), payment
+  webhooks or devolução. Charges with a due date count business days Monday to Friday, less the national bank holidays (state and municipal ones are not counted). It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
+- One port for the primary and secondary channels. Scheduled payments, payment
   initiation (`INIC`) and NFC get `CH16`. Pix Automático is routed between the participants, and the simulated banks
   answer as receivers ([SPI README](../mock/spi/README.md#pix-automático)).
 - The SPI settles for every participant on its own (no Conta PI balance, so no `AM04`), processes an order inside the

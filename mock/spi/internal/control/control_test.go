@@ -358,6 +358,45 @@ func TestInboundPaymentRefused(t *testing.T) {
 	}
 }
 
+func TestInboundPaymentWithdrawal(t *testing.T) {
+	e := newEnv(t)
+	pay := func(amount string, withdrawal map[string]any) (int, map[string]any) {
+		s, o, _ := e.call("POST", "/mock/inbound/payments", map[string]any{
+			"from": alfa, "to": wallet, "to_account": "00123456", "amount": amount, "key": "+5511999990001",
+			"initiation": "QRES", "withdrawal": withdrawal,
+		})
+		return s, o
+	}
+	for _, tt := range []struct {
+		withdrawal map[string]any
+		purpose    string
+		amounts    int
+	}{
+		{map[string]any{}, "OTHR", 1},
+		{map[string]any{"purchase": "4.00", "agent_mode": "AGTOT"}, "GSCB", 2},
+	} {
+		if s, out := pay("10.00", tt.withdrawal); s != http.StatusCreated {
+			t.Fatalf("status %d: %v", s, out)
+		}
+		in := e.read(wallet)
+		if len(in) != 1 {
+			t.Fatalf("wallet received %d messages", len(in))
+		}
+		m, err := iso.ParsePacs008(in[0].Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx := m.Transactions()[0]
+		if tx.Purpose.Cd != tt.purpose || tx.RmtInf.Strd.RfrdDocInf.Tp.Issr != wallet ||
+			len(tx.RmtInf.Strd.RfrdDocAmt.AdjstmntAmtAndRsn) != tt.amounts {
+			t.Fatalf("tx = %+v", tx)
+		}
+	}
+	if s, _ := pay("10.00", map[string]any{"purchase": "10.00"}); s != 422 {
+		t.Fatalf("purchase of the whole amount = %d", s)
+	}
+}
+
 // --- A simulated bank returns a payment it received ---
 
 func TestInboundReturn(t *testing.T) {
@@ -431,8 +470,8 @@ func TestInboundReturnValidation(t *testing.T) {
 	if s, _ := post(map[string]any{"end_to_end_id": order, "amount": "0.00"}); s != 422 {
 		t.Fatalf("zero amount = %d", s)
 	}
-	if s, _ := post(map[string]any{"end_to_end_id": order, "reason": "SL02"}); s != 422 {
-		t.Fatalf("reason SL02 = %d, want 422", s)
+	if s, _ := post(map[string]any{"end_to_end_id": order, "reason": "AC03"}); s != 422 {
+		t.Fatalf("reason AC03 = %d, want 422", s)
 	}
 	if s, _ := post(map[string]any{"end_to_end_id": order, "return_id": "D1"}); s != 422 {
 		t.Fatalf("bad return id = %d", s)

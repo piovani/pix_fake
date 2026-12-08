@@ -44,6 +44,8 @@ func returnRefusal(orig Payment, found bool, r pix.PaymentReturn) string {
 		return "DS04"
 	case r.From != orig.Counterparty.Participant:
 		return "DS04"
+	case r.ReasonCode == pix.ReturnReasonWithdrawal && orig.Withdrawal == nil:
+		return pix.ReturnReasonWithdrawal // the pacs.002 code has the same name: not a Pix Saque or Troco
 	case r.AmountCents > orig.AmountCents-orig.ReturnedCents:
 		return "AM09"
 	}

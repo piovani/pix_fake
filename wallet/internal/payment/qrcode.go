@@ -66,6 +66,8 @@ type StaticQRInput struct {
 	AmountCents int64  // 0 lets the payer choose
 	TxID        string // up to 25 letters and digits; empty for none
 	Info        string
+	// Withdrawal makes a code of Pix Saque: the account is an agent of the wallet, the withdrawal service facilitator.
+	Withdrawal bool
 }
 
 // StaticQRCode makes the BR Code ("Pix Copia e Cola") of a static QR code for a key of the account. Nothing is stored: the
@@ -88,9 +90,13 @@ func (s *Service) StaticQRCode(ctx context.Context, in StaticQRInput) (string, e
 	if !found || owner != acct.ID {
 		return "", fmt.Errorf("%w: the key is not of the account", ErrInvalid)
 	}
-	payload, err := brcode.Encode(brcode.Code{
+	code := brcode.Code{
 		Key: in.Key, Info: in.Info, AmountCents: in.AmountCents, TxID: in.TxID, Name: brcode.Name(acct.HolderName), City: s.city,
-	})
+	}
+	if in.Withdrawal {
+		code.FSS = s.ispb
+	}
+	payload, err := brcode.Encode(code)
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
@@ -122,6 +128,8 @@ func (s *Service) ResolveQRCode(ctx context.Context, accountID, payload string) 
 		return QRResolution{}, fmt.Errorf("%w: %v", ErrQRCodeInvalid, err)
 	case code.Dynamic():
 		return s.resolveCharge(ctx, accountID, code.URL)
+	case code.FSS != "":
+		return s.resolveStaticWithdrawal(ctx, accountID, code)
 	}
 	res, err := s.resolve(ctx, Resolution{
 		AccountID: accountID, Key: code.Key, Initiation: InitiationStatic, TxID: code.TxID, AmountCents: code.AmountCents,

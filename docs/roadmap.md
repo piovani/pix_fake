@@ -106,14 +106,15 @@ published yet (checked 2026-11-23), so this phase waits for one.
 - [x] Pix charges with a due date (`cobv`): fine, interest, rebate and discount; made and paid by the wallet and the
   simulated banks
 - [x] Scheduled payments (Pix Agendado), single and recurring
-- [x] Pix Saque and Pix Troco, by dynamic QR code: the wallet pays and can be the agent
+- [x] Pix Saque and Pix Troco, by dynamic QR code (a saque also by static code, `fss`), and their returns (`SL02`): the
+  wallet pays and can be the agent
 - [x] Pix Automático, with the wallet as the payer's participant: authorizations, payment instructions (`pain.009` to
   `pain.014`), cancellations; the simulated banks are the receivers
 - [x] Fixes from the review of the QR codes (charge races, JWS checks, persistent signing key, API Pix lists and
   revisions, QR flows in the simulator)
 
-Left for phase 10: the wallet as the receiver of Pix Automático. Not done: Pix Saque by static code, QR journeys of
-Pix Automático, and a holiday calendar (business days are Monday to Friday).
+Left for phase 10: the wallet as the receiver of Pix Automático. Not done: QR journeys of
+Pix Automático.
 
 ## Phase 7: Security testing (planned)
 

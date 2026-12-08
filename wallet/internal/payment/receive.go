@@ -18,6 +18,9 @@ func (s *Service) OnPaymentOrder(ctx context.Context, o pix.PaymentOrder) error 
 		return err
 	}
 	if reason == "" {
+		reason = s.staticWithdrawalReason(o.Initiation, o.Withdrawal)
+	}
+	if reason == "" {
 		reason, err = s.chargeReason(ctx, acct.ID, o)
 		if err != nil {
 			return err

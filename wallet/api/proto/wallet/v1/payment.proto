@@ -39,7 +39,7 @@ service PaymentService {
   // ListPayments lists payments sent and received, newest first.
   rpc ListPayments(ListPaymentsRequest) returns (ListPaymentsResponse);
 
-  // ReturnPayment sends back a received payment, in whole or in part. Errors: FAILED_PRECONDITION (not received, not
+  // ReturnPayment sends back a received payment, in whole or in part; a Pix Saque or Troco goes with the reason SL02. Errors: FAILED_PRECONDITION (not received, not
   // settled, older than 90 days, or more than what is left to return).
   rpc ReturnPayment(ReturnPaymentRequest) returns (ReturnPaymentResponse);
 }
@@ -140,8 +140,11 @@ message CreateStaticQRCodeRequest {
   int64 amount_cents = 3;
   // Up to 25 letters and digits; empty for none.
   string tx_id = 4;
-  // Free text shown to the payer. It shares 99 characters with the key.
+  // Free text shown to the payer. It shares 99 characters with the key (and with the facilitator of a Pix Saque).
   string info = 5;
+  // A code of Pix Saque: the account is an agent (a store) of the wallet, the withdrawal service facilitator, and the
+  // amount is the cash. There is no static code of Pix Troco.
+  bool withdrawal = 6;
 }
 
 message CreateStaticQRCodeResponse {

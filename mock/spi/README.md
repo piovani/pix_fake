@@ -33,13 +33,14 @@ Metrics of its own: `spi.payments.finalized`, `spi.orders.refused`, `spi.dict.no
 |---------|--------|
 | `pacs.008` credit transfer | `IPAY`, `OTHR` (Pix Saque) and `GSCB` (Pix Troco), `HIGH` priority |
 | `pacs.002` status | `ACSP`, `ACSC`, `ACCC`, `RJCT` |
-| `pacs.004` return | `MD06`, and `BE08`/`FR01` of the MED; partial returns |
+| `pacs.004` return | `MD06`, `SL02` (Pix Saque and Troco), and `BE08`/`FR01` of the MED; partial returns |
 | `trck.002` report / `camt.025` receipt | yes |
 | `admi.002` error notification | invalid XML, unsupported message, bad identifier |
 | `pain.009`, `pain.011`, `pain.012`, `pain.013`, `pain.014` (Pix Automático) | routed between the two participants; the simulated banks act as receivers (see below) |
 | `pibr.*`, `camt.0xx` queries, `reda.*`, cancellation | not built (`admi.002`) |
 
-Returns of Pix Saque/Troco (`SL02`), Split Payment, scheduled payments, QR/NFC initiation and `PAGFRD` get `CH16`. Rules per
+A return `SL02` of a payment that is not a Pix Saque or Troco is refused with `SL02` by the original payer's participant.
+Split Payment, scheduled payments, QR/NFC initiation and `PAGFRD` get `CH16`. Rules per
 field: [`docs/catalog/data-contract.md`](docs/catalog/data-contract.md).
 
 ## Endpoints
@@ -118,7 +119,7 @@ mock's port, so a wallet can pay a dynamic QR code (Manual de Padrões para Inic
   (`"multa":{"modalidade":2,"valorPerc":"2.00"}`), are optional; `editable` and `expiration` do not apply. Any due date
   is taken, past ones included, so a late payment can be tried. The answer adds `due_date`, `terms` and `final_today`
   (`valor.final` if paid today). The calculation is the wallet's (see the wallet's README, Pix Cobrança): business days
-  Monday to Friday, no holidays.
+  Monday to Friday, less the national bank holidays (no state or municipal ones).
 - With `SPI_DICT_URL` set, the key must be registered in the DICT mock for that participant and account (read from its
   `GET /mock/entries`), or the charge is refused with `422`: a payer resolves the key and would pay whoever holds it,
   leaving the charge active. The DICT not answering is `503`. Without `SPI_DICT_URL` any key is taken.
@@ -214,8 +215,8 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 | `GET /mock/payments[?status=&kind=&participant=&limit=]`, `/mock/payments/{id}` | payments and returns |
 | `GET /mock/reports/{id}` | a reported transaction |
 | `GET /mock/messages[?participant=&direction=in\|out&limit=]` | messages with their XML |
-| `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code |
-| `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `BE08` or `FR01`) |
+| `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code; `withdrawal` makes it a Pix Saque, or a Troco with `purchase` (`agent_mode`, default `AGTEC`; `facilitator`, default `to`) |
+| `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `SL02`, `BE08` or `FR01`) |
 | `POST /mock/charges`, `GET`, `DELETE /mock/charges/{ispb}/{txid}` | charges of a dynamic QR code of a simulated bank (see above) |
 | `POST`, `GET`, `DELETE /mock/automatic/recurrences[/{id}]`, `POST .../{id}/instructions`, `GET /mock/automatic/instructions/{e2e}` | the simulated banks as receivers of the Pix Automático (see above) |
 | `POST /mock/reset` | clears messages, payments, reports, charges, recurrences and faults |

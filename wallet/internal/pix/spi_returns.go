@@ -19,11 +19,13 @@ const (
 	maxReportAge = 30 * 24 * time.Hour
 )
 
-// The return reasons: MD06 when the customer returns a payment, BE08 and FR01 when the MED does.
+// The return reasons: MD06 when the customer returns a payment, SL02 when it is a Pix Saque or Troco (an error in the
+// transaction or a disagreement about it), BE08 and FR01 when the MED does.
 const (
 	ReturnReasonCustomer        = "MD06"
 	ReturnReasonOperationalFlaw = "BE08"
 	ReturnReasonFraud           = "FR01"
+	ReturnReasonWithdrawal      = "SL02"
 )
 
 const (

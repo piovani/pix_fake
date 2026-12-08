@@ -81,10 +81,11 @@ Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `
   free text; nothing is stored. `ResolveQRCode` reads one (the "Pix Copia e Cola" text) and resolves its key: the
   payment must have the code's amount, if it sets one, and goes as `QRES` with the `tx_id` in the `pacs.008`. A code of
   another customer of the wallet makes a book transfer, reported as `QRES`. Received payments keep their `initiation`
-  and `tx_id`, so the receiver can reconcile them. Composite codes and the Pix Saque of a static code (`fss`) are refused
-  (`UNIMPLEMENTED`); Pix Saque and Troco go by dynamic code, see [Pix Saque and Pix Troco](#pix-saque-and-pix-troco).
+  and `tx_id`, so the receiver can reconcile them. Composite codes are refused (`UNIMPLEMENTED`). A static code with the
+  facilitator (`fss`) is a Pix Saque, see [Pix Saque and Pix Troco](#pix-saque-and-pix-troco).
   Dynamic codes are read at their location, see [API Pix](#api-pix).
-- **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left). A
+- **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left), with
+  reason `MD06`, or `SL02` for a Pix Saque or Troco. A
   `pacs.004` from another bank credits the payer on `ACCC`.
 - **Statement.** `GetStatement` is the money that moved; `ListPayments` is every payment with its status.
 - **Keys.** `cmd/keys check` reconciles the wallet's keys with the DICT (CIDs, VSync per key type, the DICT's CID file
@@ -225,8 +226,10 @@ charge can be paid, or a `codMun` that is not 7 digits starting with a state, is
 
 The calculation:
 
-- **Business days are Monday to Friday.** The wallet keeps no calendar of holidays, national, state or municipal, so
-  `codMun` only has its format checked. A due date, a validity end and a discount date on a weekend move to Monday.
+- **Business days are Monday to Friday, less the national bank holidays** (feriados nacionais bancários: 1/1, 21/4, 1/5,
+  7/9, 12/10, 2/11, 15/11, 20/11 from 2024, 25/12, and Carnival Monday and Tuesday, Good Friday and Corpus Christi, computed
+  from Easter). State and municipal holidays are not counted: the wallet keeps no calendar of them, so `codMun` only has
+  its format checked. A due date, a validity end and a discount date on a weekend or holiday move to the next business day.
 - **The last day** is the due date moved to a business day, plus `validadeAposVencimento`, moved again (the examples of
   the API Pix).
 - **Late** means after the due date moved to a business day: `multa` once, `juros` per calendar day (modalidades 1 to
@@ -254,8 +257,9 @@ rebate, discount, interest, fine, final) to show; `amount_cents` is `valor.final
 ### Pix Saque and Pix Troco
 
 Cash handed to the payer by an agent (a store, `AGTEC`; another company or a banking correspondent, `AGTOT`; or the
-facilitator itself, `AGPSS`) of a withdrawal service facilitator, paid by a dynamic QR code whose immediate charge has
-`valor.retirada` (Manual de Padrões para Iniciação do Pix 2.10.0, sections 2.7.1.1 and 3.2.2):
+facilitator itself, `AGPSS`) of a withdrawal service facilitator, paid by a QR code: a static one (saque only, below) or
+a dynamic one whose immediate charge has `valor.retirada` (Manual de Padrões para Iniciação do Pix 2.10.0, sections 2.6.1,
+2.7.1.1 and 3.2.2). In the charge:
 
 - **Saque**: `valor.original` `0.00` and the cash in `retirada.saque`.
 - **Troco**: the purchase in `valor.original`, above zero, and the cash in `retirada.troco` (agent `AGTEC` or `AGTOT`).
@@ -277,8 +281,20 @@ from 20:00 to 06:00 in Brasília; above the limit both calls are `INVALID_ARGUME
 differs from the charge (or a plain payment of it, or a saque or troco of a plain charge). `GET /pix` shows the received
 ones' `componentesValor` (`original` the purchase, and `saque` or `troco`).
 
-Not done: the static code's Pix Saque (`fss`), returns with reason `SL02`, and the operational cost reimbursement
-between the facilitator and the payer's PSP, outside the SPI.
+**Static code (saque only).** The facilitator's ISPB in the field `fss` (ID 03 of the Pix template) makes a static code a
+Pix Saque; there is no static troco. The code's amount is the cash, typed by the payer when absent. `ResolveQRCode`
+returns the same `withdrawal`, and the `pacs.008` goes as `QRES`, `Purp` `OTHR`, agent `AGTEC` (the manual sends other
+modalities to dynamic codes), the `fss` in `Issr` and the cash in `VLDN`. `CreateStaticQRCode` with `withdrawal` makes
+the code of a customer who is an agent of the wallet (`fss` = `WALLET_ISPB`). As nothing is stored, on receipt the wallet
+can only refuse with `INDT` a `QRES` payment with cash that is not a saque, by `AGTEC`, with the wallet as the
+facilitator; the amount is not checked.
+
+**Returns (`SL02`).** The catalog gives `SL02` to a return the receiving user asks for over an error in a Pix Saque or
+Troco, or a disagreement about it. `ReturnPayment` of a received saque or troco uses it (whole or in part, same rules as
+any return); the MED still uses `BE08` and `FR01`. A `pacs.004` `SL02` for a payment the wallet made that was neither is
+refused with `SL02`. A saque or troco paid by book transfer cannot be returned, as no book transfer can.
+
+Not done: the operational cost reimbursement between the facilitator and the payer's PSP, outside the SPI.
 
 | Variable | Default | |
 |----------|---------|-|

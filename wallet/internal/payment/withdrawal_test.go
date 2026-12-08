@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"pixfake/wallet/internal/brcode"
 	"pixfake/wallet/internal/pix"
 )
 
@@ -192,5 +193,166 @@ func TestBookTransferWithdrawal(t *testing.T) {
 	page, err := f.svc.List(ctx, ListInput{AccountID: brunoID})
 	if err != nil || len(page.Payments) != 1 || page.Payments[0].Withdrawal == nil || *page.Payments[0].Withdrawal != want {
 		t.Fatalf("Bruno's side = %+v, %v", page.Payments, err)
+	}
+}
+
+func staticSaqueCode(t *testing.T, cents int64) string {
+	t.Helper()
+	s, err := brcode.Encode(brcode.Code{
+		Key: "bruno@example.com", FSS: facilitator, AmountCents: cents, TxID: "caixa1", Name: "Carla Dias", City: "Recife",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestPayStaticWithdrawal(t *testing.T) {
+	for name, cents := range map[string]int64{"amount in the code": 5000, "amount of the payer": 0} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			r, err := f.svc.ResolveQRCode(context.Background(), anaID, staticSaqueCode(t, cents))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.AmountCents != cents || r.CashEditable != (cents == 0) || r.Initiation != InitiationStatic || r.Withdrawal == nil {
+				t.Fatalf("resolution = %+v", r)
+			}
+			p := f.pay(t, r.Resolution, 5000)
+			want := pix.Withdrawal{Purpose: pix.PurposeWithdrawal, AgentMode: pix.AgentCommerce, Facilitator: facilitator, CashCents: 5000}
+			orders, err := pix.ParsePacs008(f.bank.bodies[0])
+			if err != nil || orders[0].Withdrawal == nil || *orders[0].Withdrawal != want || orders[0].Initiation != InitiationStatic ||
+				orders[0].TxID != "caixa1" || *p.Withdrawal != want {
+				t.Fatalf("order = %+v, %v", orders, err)
+			}
+		})
+	}
+}
+
+func TestStaticWithdrawalLimit(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := f.svc.ResolveQRCode(ctx, anaID, staticSaqueCode(t, 50001)); !errors.Is(err, ErrWithdrawalLimit) {
+		t.Fatalf("code above the limit: %v", err)
+	}
+	r, err := f.svc.ResolveQRCode(ctx, anaID, staticSaqueCode(t, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Pay(ctx, PayInput{ResolutionID: r.ID, AmountCents: 50001}); !errors.Is(err, ErrWithdrawalLimit) {
+		t.Fatalf("typed above the limit: %v", err)
+	}
+}
+
+// The wallet's customer as the agent: the code names the wallet as the facilitator, and a customer pays it by book
+// transfer.
+func TestStaticWithdrawalAtTheWalletsAgent(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	s, err := f.svc.StaticQRCode(ctx, StaticQRInput{AccountID: brunoID, Key: brunoKey, AmountCents: 2000, Withdrawal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := brcode.Parse(s); err != nil || c.FSS != walletISPB {
+		t.Fatalf("code = %+v, %v", c, err)
+	}
+	r, err := f.svc.ResolveQRCode(ctx, anaID, s)
+	if err != nil || !r.BookTransfer {
+		t.Fatalf("resolution = %+v, %v", r, err)
+	}
+	p := f.pay(t, r.Resolution, 2000)
+	if p.Status != Settled || p.Withdrawal == nil || p.Withdrawal.CashCents != 2000 {
+		t.Fatalf("payment = %+v", p)
+	}
+
+	other, _ := brcode.Encode(brcode.Code{Key: brunoKey, FSS: facilitator, AmountCents: 2000, Name: "Bruno", City: "Recife"})
+	r, err = f.svc.ResolveQRCode(ctx, anaID, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Pay(ctx, PayInput{ResolutionID: r.ID, AmountCents: 2000}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("another facilitator: %v", err)
+	}
+}
+
+func TestReceiveStaticWithdrawal(t *testing.T) {
+	saque := pix.Withdrawal{Purpose: pix.PurposeWithdrawal, AgentMode: pix.AgentCommerce, Facilitator: walletISPB, CashCents: 1050}
+	for name, tt := range map[string]struct {
+		change func(*pix.Withdrawal)
+		status string
+	}{
+		"of the wallet":       {func(*pix.Withdrawal) {}, pix.StatusAccepted},
+		"another facilitator": {func(w *pix.Withdrawal) { w.Facilitator = facilitator }, pix.StatusRejected},
+		"another agent":       {func(w *pix.Withdrawal) { w.AgentMode = pix.AgentOther }, pix.StatusRejected},
+		"a troco": {func(w *pix.Withdrawal) {
+			w.Purpose, w.CashCents, w.PurchaseCents = pix.PurposeChange, 50, 1000
+		}, pix.StatusRejected},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			o := anaOrder()
+			w := saque
+			tt.change(&w)
+			o.Initiation, o.Withdrawal = InitiationStatic, &w
+			if err := f.svc.OnPaymentOrder(context.Background(), o); err != nil {
+				t.Fatal(err)
+			}
+			a := f.lastAnswer(t)
+			if a.Status != tt.status || (tt.status == pix.StatusRejected) != (a.ReasonCode == "INDT") {
+				t.Fatalf("answer = %+v", a)
+			}
+		})
+	}
+}
+
+// A received saque is returned with SL02, and a retry of the same request is the same return.
+func TestReturnWithdrawal(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	o := anaOrder()
+	o.Initiation = InitiationStatic
+	o.Withdrawal = &pix.Withdrawal{Purpose: pix.PurposeWithdrawal, AgentMode: pix.AgentCommerce, Facilitator: walletISPB, CashCents: 1050}
+	if err := f.svc.OnPaymentOrder(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.OnStatus(ctx, credited(inboundID)); err != nil {
+		t.Fatal(err)
+	}
+	orig := f.received(t)[0]
+	in := ReturnInput{PaymentID: orig.ID, AmountCents: 500, RequestID: requestID(t)}
+	for range 2 {
+		p, err := f.svc.Return(ctx, in)
+		if err != nil || p.ReturnReason != pix.ReturnReasonWithdrawal {
+			t.Fatalf("return = %+v, %v", p, err)
+		}
+	}
+	sent := f.returnsSent(t)
+	if len(sent) != 1 || sent[0].ReasonCode != pix.ReturnReasonWithdrawal || sent[0].AmountCents != 500 {
+		t.Fatalf("pacs.004 = %+v", sent)
+	}
+	in.Reason = pix.ReturnReasonFraud
+	if _, err := f.svc.Return(ctx, in); !errors.Is(err, ErrRequestConflict) {
+		t.Fatalf("same request as a return of the MED: %v", err)
+	}
+}
+
+func TestReturnOfWithdrawalReceived(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	r, err := f.svc.ResolveQRCode(ctx, anaID, staticSaqueCode(t, 2000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := f.pay(t, r.Resolution, 2000)
+	if err := f.svc.OnStatus(ctx, settled(p.EndToEndID)); err != nil {
+		t.Fatal(err)
+	}
+	ret := returnOf(p, 2000)
+	ret.ReasonCode, ret.From = pix.ReturnReasonWithdrawal, p.Counterparty.Participant
+	if err := f.svc.OnReturnOrder(ctx, ret); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.lastAnswer(t); a.Status != pix.StatusAccepted {
+		t.Fatalf("answer = %+v", a)
 	}
 }

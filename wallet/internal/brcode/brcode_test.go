@@ -113,7 +113,8 @@ func TestParseInvalid(t *testing.T) {
 		"key and URL":         {withCRC(head + "26540014br.gov.bcb.pix0111123456789002517pix.example.com/x" + pixKey[37:]), ErrInvalid},
 		"two Pix templates":   {withCRC(head + "27" + pixKey[2:37] + pixKey), ErrInvalid},
 		"URL with protocol":   {withCRC(head + "26430014br.gov.bcb.pix2521https://example.com/x" + pixKey[37:]), ErrInvalid},
-		"Pix Saque":           {withCRC(head + "26450014br.gov.bcb.pix011112345678900030899999999" + pixKey[37:]), ErrUnsupported},
+		"short fss":           {withCRC(head + "26440014br.gov.bcb.pix01111234567890003079999999" + pixKey[37:]), ErrInvalid},
+		"URL and fss":         {withCRC(head + "26500014br.gov.bcb.pix2516example.com/cobx0308999999995204000053039865802BR5903Ana6006Recife"), ErrInvalid},
 		"composite":           {withCRC(head + pixKey + "80390014br.gov.bcb.pix2517pix.example.com/r"), ErrUnsupported},
 	}
 	for name, tt := range tests {
@@ -149,5 +150,25 @@ func TestName(t *testing.T) {
 		if got := Name(in); got != want {
 			t.Errorf("Name(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A static code with the facilitator (fss) is of a Pix Saque (section 2.6.1).
+func TestWithdrawalFacilitator(t *testing.T) {
+	in := Code{Key: "12345678900", Info: "Saque", FSS: "99999999", AmountCents: 5000, Name: "Ana", City: "Recife", MCC: "0000"}
+	s, err := Encode(in)
+	if err != nil || !strings.Contains(s, "0205Saque030899999999") {
+		t.Fatalf("Encode = %q, %v", s, err)
+	}
+	if got, err := Parse(s); err != nil || got != in {
+		t.Fatalf("Parse = %+v, %v", got, err)
+	}
+	in.FSS = "123"
+	if _, err := Encode(in); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("short fss: %v", err)
+	}
+	in.FSS, in.Info = "99999999", strings.Repeat("a", 60) // alone it fits, not beside the fss
+	if _, err := Encode(in); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("over the template: %v", err)
 	}
 }

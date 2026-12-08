@@ -59,7 +59,7 @@ type PaymentServiceClient interface {
 	GetPayment(ctx context.Context, in *GetPaymentRequest, opts ...grpc.CallOption) (*GetPaymentResponse, error)
 	// ListPayments lists payments sent and received, newest first.
 	ListPayments(ctx context.Context, in *ListPaymentsRequest, opts ...grpc.CallOption) (*ListPaymentsResponse, error)
-	// ReturnPayment sends back a received payment, in whole or in part. Errors: FAILED_PRECONDITION (not received, not
+	// ReturnPayment sends back a received payment, in whole or in part; a Pix Saque or Troco goes with the reason SL02. Errors: FAILED_PRECONDITION (not received, not
 	// settled, older than 90 days, or more than what is left to return).
 	ReturnPayment(ctx context.Context, in *ReturnPaymentRequest, opts ...grpc.CallOption) (*ReturnPaymentResponse, error)
 }
@@ -173,7 +173,7 @@ type PaymentServiceServer interface {
 	GetPayment(context.Context, *GetPaymentRequest) (*GetPaymentResponse, error)
 	// ListPayments lists payments sent and received, newest first.
 	ListPayments(context.Context, *ListPaymentsRequest) (*ListPaymentsResponse, error)
-	// ReturnPayment sends back a received payment, in whole or in part. Errors: FAILED_PRECONDITION (not received, not
+	// ReturnPayment sends back a received payment, in whole or in part; a Pix Saque or Troco goes with the reason SL02. Errors: FAILED_PRECONDITION (not received, not
 	// settled, older than 90 days, or more than what is left to return).
 	ReturnPayment(context.Context, *ReturnPaymentRequest) (*ReturnPaymentResponse, error)
 	mustEmbedUnimplementedPaymentServiceServer()

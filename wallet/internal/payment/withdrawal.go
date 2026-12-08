@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"pixfake/wallet/internal/brcode"
 	"pixfake/wallet/internal/pix"
 )
 
@@ -96,6 +97,39 @@ func (s *Service) resolveWithdrawal(ctx context.Context, accountID string, p pix
 		out.SuggestedCents = purchase + cash
 	}
 	return out, nil
+}
+
+// resolveStaticWithdrawal reads a static code with the facilitator (fss), a Pix Saque: the code's amount is the cash,
+// typed by the payer when absent, and the agent is a store (AGTEC), as other agents must use a dynamic code (manual, annex
+// on the mapping of the static code to the pacs.008).
+func (s *Service) resolveStaticWithdrawal(ctx context.Context, accountID string, code brcode.Code) (QRResolution, error) {
+	if code.AmountCents > s.withdrawalLimit() {
+		return QRResolution{}, fmt.Errorf("%w (%d cents)", ErrWithdrawalLimit, s.withdrawalLimit())
+	}
+	res, err := s.resolve(ctx, Resolution{
+		AccountID: accountID, Key: code.Key, Initiation: InitiationStatic, TxID: code.TxID, AmountCents: code.AmountCents,
+		Withdrawal: &pix.Withdrawal{
+			Purpose: pix.PurposeWithdrawal, AgentMode: pix.AgentCommerce, Facilitator: code.FSS, CashCents: code.AmountCents,
+		},
+		CashEditable: code.AmountCents == 0,
+	})
+	if err != nil {
+		return QRResolution{}, err
+	}
+	return QRResolution{Resolution: res, Info: code.Info}, nil
+}
+
+// staticWithdrawalReason is INDT when a payment of a static code that gives cash is not what such a code of the wallet
+// makes: a saque, by a store, with the wallet as the facilitator. Nothing of the code is stored, so the amount is not
+// checked.
+func (s *Service) staticWithdrawalReason(initiation string, w *pix.Withdrawal) string {
+	if w == nil || initiation != InitiationStatic {
+		return ""
+	}
+	if w.Purpose != pix.PurposeWithdrawal || w.AgentMode != pix.AgentCommerce || w.Facilitator != s.ispb {
+		return "INDT"
+	}
+	return ""
 }
 
 // withdrawalOf is the Pix Saque or Troco a payment of amountCents makes for res, nil for any other: the cash is what the
