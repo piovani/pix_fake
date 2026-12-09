@@ -69,6 +69,11 @@ type Mandate struct {
 	ExpiresAt      time.Time
 	Reason         string // of a rejection or cancellation
 	CancelledBy    string // PAYER or RECEIVER
+	Journey        int    // of the authorization: 1 (pain.009) to 4; 0 reads as 1
+	DebtorName     string // who owes, when not the payer
+	DebtorTaxID    string
+	RecCreatedAt   time.Time // of the recurrence at the receiver, from a QR code
+	AuthorizedAt   time.Time // when the customer authorized
 	ScheduleID     string
 	ConfirmationID string // the IS... of the wallet's confirmation, which the receiver's answer refers to
 	ConfirmedAt    time.Time
@@ -125,6 +130,13 @@ type Store interface {
 	// Cancellations lists those of a charge, oldest first.
 	Cancellations(ctx context.Context, endToEndID string) ([]Cancellation, error)
 	UpdateCancellation(ctx context.Context, id string, change func(*Cancellation) bool) (Cancellation, error)
+
+	SaveOffer(ctx context.Context, o Offer) (Offer, error)
+	Offer(ctx context.Context, id string) (Offer, bool, error)
+	// UpdateOffer is UpdateMandate for offers.
+	UpdateOffer(ctx context.Context, id string, change func(*Offer) bool) (Offer, error)
+	// AcceptedOffers lists the offers still ACCEPTED, the longest untouched first.
+	AcceptedOffers(ctx context.Context, limit int) ([]Offer, error)
 }
 
 type Accounts interface {
@@ -143,6 +155,7 @@ type Payments interface {
 	ResolveAutomatic(ctx context.Context, o payment.AutomaticOrder) (payment.Resolution, error)
 	Pay(ctx context.Context, in payment.PayInput) (payment.Payment, error)
 	Get(ctx context.Context, id string) (payment.Payment, error)
+	PaymentOfResolution(ctx context.Context, resolutionID string) (payment.Payment, bool, error)
 }
 
 type Bank interface {
@@ -164,6 +177,7 @@ type Service struct {
 	now        func() time.Time
 	receiver   *Receiver      // the wallet as the receiver's PSP; nil when it is not
 	charges    ChargeReceiver // takes the cancellations of the charges the wallet sends; nil when it sends none
+	locations  Locations
 }
 
 const (

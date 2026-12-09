@@ -433,7 +433,7 @@ make reset                                                      # both mocks bac
   webhooks or devolução. Charges with a due date count business days Monday to Friday, less the national bank holidays (state and municipal ones are not counted). It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
 - One port for the primary and secondary channels. Scheduled payments, payment
   initiation (`INIC`) and NFC get `CH16`. Pix Automático is routed between the participants, and the simulated banks
-  answer as receivers ([SPI README](../mock/spi/README.md#pix-automático)).
+  answer as receivers and as payers ([SPI README](../mock/spi/README.md#pix-automático)).
 - The SPI settles for every participant on its own (no Conta PI balance, so no `AM04`), processes an order inside the
   request that sent it, and has no rate limit of its own.
 - The DICT has no claims. Its MED knows only the payments the SPI mock settled (or that `POST /mock/transactions` adds),

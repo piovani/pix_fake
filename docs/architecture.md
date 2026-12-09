@@ -232,6 +232,10 @@ sequenceDiagram
 A charge the authorization does not allow is answered `pain.014` `RJCT`; either side cancels with a `pain.011`. Either
 side may also cancel one charge not yet settled with a `camt.055`, answered with a `camt.029`.
 
+On the payer's side the authorization may also start at a composite QR code (journeys 2 to 4), with no `pain.009`: the wallet reads the
+recurrence at its signed location and, once the customer accepts (and, in journeys 3 and 4, pays), sends the `pain.012`
+`CFDB` with `AUT2`, `AUT3` or `AUT4`; the receiver's PSP confirms it.
+
 ### The wallet as the receiver's PSP
 
 The same messages the other way round (`internal/automatic/receiver*.go`, routes `/rec`, `/solicrec` and `/cobr` of
@@ -239,6 +243,7 @@ the API Pix in `internal/pixapi`): the wallet sends the `pain.009` for a company
 payer's `CFDB`, sends each charge as a `pain.013`, follows its `pain.014`, and checks the `pacs.008` `AUTO` that pays it
 against the charge (`UPAY`/`INDT`) before crediting the account. The worker routes a `pain.011`/`pain.012` to the
 receiver side when the wallet is the creditor's agent. In the SPI mock the simulated banks play the payer's PSP.
+On this side only Jornada 1 is built: the wallet does not generate the composite QR code (no `/locrec`).
 
 ## Keys
 

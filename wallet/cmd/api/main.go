@@ -103,8 +103,11 @@ func main() {
 	grpcapi.RegisterContests(srv, med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone}))
 	schedules := schedule.New(accounts, schedule.NewPostgres(pool)).WithAllowToday(cfg.ScheduleAllowToday)
 	grpcapi.RegisterSchedules(srv, schedules)
-	grpcapi.RegisterAutomatic(srv, automatic.New(accounts, schedules, payments, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB),
-		automatic.NewPostgres(pool), cfg.ISPB).WithCity(cfg.PayerMunicipality))
+	auto := automatic.New(accounts, schedules, payments, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB),
+		automatic.NewPostgres(pool), cfg.ISPB).WithCity(cfg.PayerMunicipality).
+		WithLocations(pix.NewLocationClient(cfg.QRLocationScheme))
+	payments.WithRecurrences(auto)
+	grpcapi.RegisterAutomatic(srv, auto)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

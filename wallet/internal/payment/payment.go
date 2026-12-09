@@ -225,6 +225,8 @@ type Service struct {
 	others   MessageHandler
 	now      func() time.Time
 
+	recurrences Recurrences
+
 	withdrawalDay, withdrawalNight int64 // most cash of a Pix Saque or Troco, in cents
 }
 

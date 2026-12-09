@@ -13,6 +13,10 @@ option go_package = "pixfake/wallet/gen/wallet/v1;walletv1";
 // balance is short. The customer can cancel an authorization at any time, dropping the charges not yet paid, or one
 // charge up to the day before its date; the receiver's PSP may also cancel one of its charges.
 //
+// An authorization may also start at a composite QR code (journeys 2, 3 and 4 of the manual): PaymentService.ResolveQRCode
+// returns the recurrence offered, and AcceptRecurrenceOffer accepts it. There is no request to reject: an offer not
+// accepted just lapses.
+//
 // Dates are civil dates (YYYY-MM-DD) in Brasília (America/Sao_Paulo).
 service AutomaticService {
   // ListAuthorizations lists the authorizations of an account, pending requests included, newest first.
@@ -34,6 +38,14 @@ service AutomaticService {
   // CancelCharge cancels one scheduled charge, keeping the authorization. Only up to the day before its date, and not
   // a new try after the due date (NTAG). Errors: NOT_FOUND, FAILED_PRECONDITION (not scheduled, or too late).
   rpc CancelCharge(CancelChargeRequest) returns (CancelChargeResponse);
+
+  // AcceptRecurrenceOffer authorizes the recurrence a composite QR code offered. Journey 2 only authorizes. Journey 3
+  // also makes the immediate payment: the status stays ACCEPTED and there is no authorization until it settles, which
+  // repeating the call tells (FAILED when the payment is rejected). Journey 4 is accepted after the code was paid with
+  // PaymentService.CreatePayment. Repeating the call with the same data returns where it got.
+  // Errors: NOT_FOUND, INVALID_ARGUMENT, FAILED_PRECONDITION (expired, not paid yet, insufficient funds, the recurrence
+  // already authorized, the resolution of the payment expired: read the code again), UNAVAILABLE (repeat the call).
+  rpc AcceptRecurrenceOffer(AcceptRecurrenceOfferRequest) returns (AcceptRecurrenceOfferResponse);
 }
 
 message ListAuthorizationsRequest {
@@ -137,6 +149,11 @@ message Authorization {
   google.protobuf.Timestamp confirmed_at = 19;
   google.protobuf.Timestamp created_at = 20;
   google.protobuf.Timestamp updated_at = 21;
+  // The journey of the authorization, 1 to 4.
+  int32 journey = 22;
+  // Who owes, when it is not the account holder.
+  string debtor_name = 23;
+  string debtor_tax_id = 24;
 }
 
 enum AutomaticChargeStatus {
@@ -165,4 +182,59 @@ message AutomaticCharge {
   string payment_id = 9;
   google.protobuf.Timestamp received_at = 10;
   google.protobuf.Timestamp updated_at = 11;
+}
+
+// The recurrence a composite QR code offers, as its location served it.
+message RecurrenceOffer {
+  string offer_id = 1;
+  // 2 (authorization only), 3 (with the immediate payment) or 4 (offered with a payment, accepted after it).
+  int32 journey = 2;
+  // The idRecorrencia: the id of the authorization once accepted.
+  string authorization_id = 3;
+  string receiver_name = 4;
+  string receiver_tax_id = 5;
+  string receiver_participant = 6;
+  // WEEK, MNTH, QURT, MIAN or YEAR.
+  string frequency = 7;
+  string first_date = 8;
+  string final_date = 9;
+  // Of every charge; 0 when the amount varies, with the lowest maximum the customer may set (0 for none).
+  int64 amount_cents = 10;
+  int64 minimum_amount_cents = 11;
+  string contract = 12;
+  string description = 13;
+  string debtor_name = 14;
+  string debtor_tax_id = 15;
+  bool retries_allowed = 16;
+  // The offer can be accepted until then.
+  google.protobuf.Timestamp expires_at = 17;
+}
+
+enum RecurrenceOfferStatus {
+  RECURRENCE_OFFER_STATUS_UNSPECIFIED = 0;
+  RECURRENCE_OFFER_STATUS_OPEN = 1;
+  RECURRENCE_OFFER_STATUS_ACCEPTED = 2;
+  RECURRENCE_OFFER_STATUS_COMPLETED = 3;
+  RECURRENCE_OFFER_STATUS_FAILED = 4;
+}
+
+message AcceptRecurrenceOfferRequest {
+  string account_id = 1;
+  string offer_id = 2;
+  // As in AcceptAuthorization.
+  int64 max_amount_cents = 3;
+  // Journey 3 only: the amount of the immediate payment, needed when the code lets the payer choose it (0 takes the
+  // code's), and its message.
+  int64 amount_cents = 4;
+  string message = 5;
+}
+
+message AcceptRecurrenceOfferResponse {
+  RecurrenceOfferStatus status = 1;
+  // Unset until the authorization exists.
+  Authorization authorization = 2;
+  // The immediate payment of journey 3.
+  string payment_id = 3;
+  // Why it failed: the payment's rejection code, or NOT_PAID.
+  string failure_reason = 4;
 }

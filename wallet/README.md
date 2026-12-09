@@ -81,7 +81,8 @@ Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `
   free text; nothing is stored. `ResolveQRCode` reads one (the "Pix Copia e Cola" text) and resolves its key: the
   payment must have the code's amount, if it sets one, and goes as `QRES` with the `tx_id` in the `pacs.008`. A code of
   another customer of the wallet makes a book transfer, reported as `QRES`. Received payments keep their `initiation`
-  and `tx_id`, so the receiver can reconcile them. Composite codes are refused (`UNIMPLEMENTED`). A static code with the
+  and `tx_id`, so the receiver can reconcile them. A composite code (with a recurrence) is read as in
+  [Pix Automático](#pix-automático). A static code with the
   facilitator (`fss`) is a Pix Saque, see [Pix Saque and Pix Troco](#pix-saque-and-pix-troco).
   Dynamic codes are read at their location, see [API Pix](#api-pix).
 - **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left), with
@@ -338,7 +339,7 @@ whose occurrences they add, executed by the `schedule.Executor` they register in
 The wallet is the **payer's PSP** of the Pix Automático (Manual de Fluxos, section 5; catalog `spi.5.13.2`): a company's
 PSP asks one of the wallet's customers to authorize a recurrence of charges, then sends each charge, and the wallet pays
 it on its date. The other way round, see [Pix Automático as the receiver's PSP](#pix-automático-as-the-receivers-psp).
-Only Jornada 1 is built: the request comes by message, not by a QR code.
+The request comes by message (Jornada 1) or from a QR code the customer reads (Jornadas 2 to 4).
 
 - **The request** (`pain.009`) is checked against the account (`AC01` unknown, `AC04` closed, `AC06` blocked, `SA01`
   salary account, `AP02` another CPF/CNPJ, `AM05` a recurrence already requested) and stored `PENDING`; the wallet
@@ -371,13 +372,29 @@ Only Jornada 1 is built: the request comes by message, not by a QR code.
     that). Otherwise refused with `FF08` (unknown charge), `CRNC` (another receiver's PSP), `CH16` (another `txid`) or
     `PRJL` (paid or already sent). The same `camt.055` again gets the same answer.
 
+**By QR code** (Manual de Padrões para Iniciação do Pix 2.10.0, section 2.8). A composite code carries the location of
+a recurrence, alone or with a payment. `ResolveQRCode` reads the location (a JWS, checked like that of a charge; on the
+same host as the charge's) and returns the terms as `recurrence`, an offer open for 30 minutes, which
+`AcceptRecurrenceOffer` takes (optionally with a maximum per charge). There is no `pain.009`: the wallet sends the
+`pain.012` `CFDB` with `AUT2`, `AUT3` or `AUT4`, and the receiver confirms it (`confirmed_at`) or refuses it.
+
+| Journey | The code carries | Accepting |
+|---------|------------------|-----------|
+| 2 | the recurrence only | authorizes; no `resolution_id` |
+| 3 | also an immediate charge | pays the charge (`amount_cents`, `message` as in `CreatePayment`); once it settles, the worker authorizes. A payment that fails authorizes nothing |
+| 4 | also a due-date charge or a static key | only after the customer paid with `CreatePayment` (before, `FAILED_PRECONDITION`) |
+
+A recurrence that cannot be read or is no longer open fails the whole reading in journeys 2 and 3; in journey 4 the
+payment is offered without it. A recurrence of a receiver who is a customer of the wallet is not supported, and a
+journey 4 payment cannot be scheduled with the offer.
+
 | Variable | Default | |
 |----------|---------|-|
 | `WALLET_AUTOMATIC_RETRIES` | `3` | tries of a charge on its date while the balance is short |
 | `WALLET_AUTOMATIC_RETRY_EVERY` | `2h` | how far apart |
 | `WALLET_SCHEDULE_ALLOW_TODAY` | `false` | for tests only: also takes charges due today or tomorrow (`FCD2` asks for two days) |
 
-Not built: the journeys of a QR code (2 to 4) and their first payment, a resend on the due date after a settlement
+Not built: a resend on the due date after a settlement
 error (`RIFL` is checked but the wallet sends no `camt.055` `FAIL` first), one charge per cycle (a second charge of the same cycle
 is taken), business days (the dates are taken as sent) and notifying the customer.
 
@@ -407,7 +424,8 @@ Pix (2.10.0), Jornada 1:
   recurrence not approved, the charge refused or cancelled) or `INDT` (`txid`, amount or payer differ).
 
 The payer must be at another PSP: the SPI does not route Pix Automático messages from a participant to itself, so a
-`destinatario` at the wallet is refused (`SolicRecOperacaoInvalida`). Not built: QR journeys 2 to 4, retries
+`destinatario` at the wallet is refused (`SolicRecOperacaoInvalida`). Not built: generating the composite QR
+code (`/locrec`), so the QR journeys 2 to 4 work only on the payer's side, with a receiver at another PSP; retries
 (`PERMITE_3R_7D` is kept but no new try is sent), cancelling a `cobr`, resending a `pain.013`, `EXPIRADA` of a
 recurrence, and webhooks.
 

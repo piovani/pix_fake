@@ -54,6 +54,31 @@ type recurrenceView struct {
 	ExpiresAt     time.Time         `json:"expiresAt"`
 	UpdatedAt     time.Time         `json:"updatedAt"`
 	Instructions  []instructionView `json:"instructions"`
+
+	// Of a recurrence offered by QR code.
+	Journey    int    `json:"journey,omitempty"`
+	ChargeTxID string `json:"chargeTxid,omitempty"`
+	Location   string `json:"location,omitempty"`
+	Payload    string `json:"payload,omitempty"` // the composite BR Code
+}
+
+type qrRequest struct {
+	Participant   string `json:"participant"`
+	Account       string `json:"account"`
+	Frequency     string `json:"frequency"`
+	FirstDate     string `json:"firstDate"`
+	FinalDate     string `json:"finalDate"`
+	Amount        string `json:"amount"`
+	MinimumAmount string `json:"minimumAmount"`
+	Contract      string `json:"contract"`
+	Description   string `json:"description"`
+	Retries       bool   `json:"retries"`
+	ExpiresIn     int    `json:"expiresIn"` // seconds
+	DebtorName    string `json:"debtorName"`
+	DebtorTaxID   string `json:"debtorTaxId"`
+	ChargeTxID    string `json:"chargeTxid"` // a charge of the bank (POST /mock/charges): journey 3, or 4 with a due date
+	Key           string `json:"key"`        // a static payment: journey 4
+	KeyAmount     string `json:"keyAmount"`
 }
 
 type instructionRequest struct {
@@ -125,6 +150,7 @@ func instructionViewOf(in Instruction) instructionView {
 // Control serves the control routes of the simulated banks as receivers of the Pix Automático:
 //
 //	POST   /mock/automatic/recurrences                     create a recurrence and send the pain.009
+//	POST   /mock/automatic/qr-recurrences                  create one offered by composite QR code (journeys 2 to 4)
 //	GET    /mock/automatic/recurrences/{id}                the recurrence and its instructions
 //	DELETE /mock/automatic/recurrences/{id}                cancel it (pain.011)
 //	POST   /mock/automatic/recurrences/{id}/instructions   send a charge (pain.013)
@@ -154,6 +180,27 @@ func (s *Service) Control() http.Handler {
 			s.log.ErrorContext(r.Context(), "send pain.009", "recurrence", rec.ID, "error", err)
 			err = nil
 		}
+		s.answer(w, r, rec, err, http.StatusCreated)
+	})
+	mux.HandleFunc("POST /mock/automatic/qr-recurrences", func(w http.ResponseWriter, r *http.Request) {
+		var req qrRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		amount, ok1 := optionalAmount(req.Amount)
+		floor, ok2 := optionalAmount(req.MinimumAmount)
+		keyAmount, ok3 := optionalAmount(req.KeyAmount)
+		if !ok1 || !ok2 || !ok3 {
+			fail(w, http.StatusUnprocessableEntity, `amounts are values such as "10.50"`)
+			return
+		}
+		rec, _, err := s.CreateQRRecurrence(r.Context(), QRInput{
+			Participant: req.Participant, Account: req.Account, Frequency: req.Frequency, FirstDate: req.FirstDate,
+			FinalDate: req.FinalDate, AmountCents: amount, FloorCents: floor, Contract: req.Contract,
+			Description: req.Description, Retries: req.Retries, Expiration: time.Duration(req.ExpiresIn) * time.Second,
+			DebtorName: req.DebtorName, DebtorTaxID: req.DebtorTaxID, ChargeTxID: req.ChargeTxID, Key: req.Key,
+			KeyAmountCents: keyAmount,
+		})
 		s.answer(w, r, rec, err, http.StatusCreated)
 	})
 	mux.HandleFunc("GET /mock/automatic/recurrences/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -235,7 +282,17 @@ func (s *Service) answer(w http.ResponseWriter, r *http.Request, rec Recurrence,
 		fail(w, code, err.Error())
 		return
 	}
-	writeJSON(w, status, viewOf(rec, list))
+	v := viewOf(rec, list)
+	if rec.Journey != 0 && s.charges != nil {
+		v.Journey, v.ChargeTxID = rec.Journey, rec.ChargeTxID
+		v.Location = s.charges.RecurrenceLocation(rec.Participant, rec.Token)
+		code, err := s.BRCode(r.Context(), rec)
+		if err != nil {
+			s.log.ErrorContext(r.Context(), "BR code of a recurrence", "recurrence", rec.ID, "error", err)
+		}
+		v.Payload = code
+	}
+	writeJSON(w, status, v)
 }
 
 func errorStatus(err error) (int, bool) {

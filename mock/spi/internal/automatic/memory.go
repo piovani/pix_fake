@@ -43,6 +43,17 @@ func (m *Memory) Recurrence(_ context.Context, id string) (Recurrence, error) {
 	return r, nil
 }
 
+func (m *Memory) RecurrenceByToken(_ context.Context, token string) (Recurrence, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.recurrences {
+		if token != "" && r.Token == token {
+			return r, nil
+		}
+	}
+	return Recurrence{}, ErrNotFound
+}
+
 func (m *Memory) UpdateRecurrence(_ context.Context, id string, change func(*Recurrence) bool) (Recurrence, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

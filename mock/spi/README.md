@@ -154,7 +154,7 @@ agent of the recurrence, or a recurrence whose two agents are the same participa
 rules are the participants'. The `camt.055` and `camt.029` that cancel one charge go from `Assgnr` (the sender) to
 `Assgne`; other uses of those two messages are not supported.
 
-The simulated banks play the **receiver's PSP** (Jornada 1), for a company of the seed (Mercadinho do Zé at Banco Beta):
+The simulated banks play the **receiver's PSP**, for a company of the seed (Mercadinho do Zé at Banco Beta):
 
 - `POST /mock/automatic/recurrences` creates a recurrence and sends the `pain.009`:
   `{"participant":"99000003","account":"00678901","payerIspb":"99000001","payerBranch":"0001","payerAccount":"00123456","payerTaxId":"52998224725","firstDate":"2026-12-10","amount":"49.90"}`;
@@ -202,6 +202,16 @@ The simulated banks also play the **payer's PSP**, for a receiver at the wallet:
   fails.
 - As the payer's PSP the simulated banks do not take a receiver's `camt.055` yet: it is refused with `FF08`.
 
+**By QR code** (Jornadas 2 to 4), with no `pain.009`: `POST /mock/automatic/qr-recurrences` creates a recurrence
+`OFFERED` and returns its composite BR Code (`payload`, the "Pix Copia e Cola") and `location`:
+`{"participant":"99000003","account":"00678901","firstDate":"2026-12-10","amount":"9.90","debtorName":"Ana Souza","debtorTaxId":"52998224725"}`,
+with the optional fields above. That alone is journey 2; `chargeTxid` (a charge of the account made with
+`POST /mock/charges`) adds an immediate payment (journey 3) or a due-date one (journey 4); `key` and `keyAmount` a
+static one (journey 4). The location (`GET /qr/v2/{ispb}/rec/{token}`) serves the recurrence as a JWS signed with the
+bank's key. The payer's `pain.012` `CFDB` (`AUT2`, `AUT3` or `AUT4`) approves it and is confirmed back; it is refused
+with `AP07` (expired, cancelled or already taken), `AP08` (journey 3, the charge not paid through the payer's
+participant), `CH16` (another journey) or `AP06` (another receiver). Cancelling an `OFFERED` one sends nothing.
+
 ## Seed data
 
 Same accounts as the [DICT seed](../dict/README.md#seed-data) ([`internal/seed/data.go`](internal/seed/data.go)); a test
@@ -240,6 +250,7 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 | `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code; `withdrawal` makes it a Pix Saque, or a Troco with `purchase` (`agent_mode`, default `AGTEC`; `facilitator`, default `to`) |
 | `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `SL02`, `BE08` or `FR01`) |
 | `POST /mock/charges`, `GET`, `DELETE /mock/charges/{ispb}/{txid}` | charges of a dynamic QR code of a simulated bank (see above) |
+| `POST /mock/automatic/qr-recurrences` | a recurrence offered by composite QR code (see above) |
 | `POST`, `GET`, `DELETE /mock/automatic/recurrences[/{id}]`, `POST .../{id}/instructions`, `GET`, `DELETE /mock/automatic/instructions/{e2e}` | the simulated banks as receivers of the Pix Automático (see above) |
 | `GET`, `DELETE /mock/automatic/authorizations/{id}`, `POST .../{id}/accept`, `POST .../{id}/reject` | the simulated banks as payers of the Pix Automático |
 | `POST /mock/reset` | clears messages, payments, reports, charges, recurrences and faults |
