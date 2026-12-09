@@ -86,8 +86,11 @@ func main() {
 	charges := cob.New(accounts, keys, payments, cob.NewPostgres(pool), signer, cfg.PublicHost, cfg.QRCity).
 		WithPastDue(cfg.CobVAllowPastDue).WithISPB(cfg.ISPB)
 	payments.WithOwnCharges(charges)
+	recurrences := automatic.NewReceiver(accounts, payments, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), automatic.NewPostgres(pool),
+		cfg.ISPB).WithAllowToday(cfg.ScheduleAllowToday)
 	web := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).Handler(), ReadHeaderTimeout: 5 * time.Second,
+		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).WithRecurrences(recurrences).Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
 		slog.Info("listening", "addr", cfg.HTTPAddr, "api", "pix")

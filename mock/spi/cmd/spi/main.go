@@ -75,9 +75,12 @@ func run(cfg config.Config, log *slog.Logger) error {
 	proc.OnSettled = func(ctx context.Context, p pix.Payment) error {
 		return errors.Join(charges.OnSettled(ctx, p), auto.OnSettled(ctx, p))
 	}
-	proc.OnRejected = charges.OnRejected
+	proc.OnRejected = func(ctx context.Context, p pix.Payment) error {
+		return errors.Join(charges.OnRejected(ctx, p), auto.OnRejected(ctx, p))
+	}
 	svc.SetHandler(proc)
 	go proc.RunExpiry(ctx, min(time.Second, cfg.Timeout/2))
+	go auto.RunPayer(ctx, time.Second)
 	if cfg.DICTURL != "" {
 		go dictfeed.New(cfg.DICTURL, repo, log).Run(ctx, time.Second)
 		charges.WithKeys(charge.NewDICT(cfg.DICTURL))

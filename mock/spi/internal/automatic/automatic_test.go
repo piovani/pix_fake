@@ -333,34 +333,6 @@ func TestBankCancelsAndRefusals(t *testing.T) {
 	}
 }
 
-// A simulated bank is never the payer's PSP: it refuses what only a payer's PSP gets.
-func TestSimulatedPayerRefuses(t *testing.T) {
-	e := newEnv(t)
-	var m iso.Mandate
-	m.MndtID, m.MndtReqID = "RN"+wallet+"20261210abcdefghijk", "SC"+wallet+"20261210abcdefghijk"
-	m.Ocrncs.SeqTp, m.Ocrncs.Frqcy.Tp, m.Ocrncs.FrstColltnDt, m.TrckgInd, m.RfrdDoc.Nb = "RCUR", "MNTH", "2026-12-10", "false", "C1"
-	m.SetCreditor("Padaria Pão Quente Ltda", "11222333000181", wallet)
-	m.SetDebtor("39053344705", alfa, "0001", "00456789")
-	e.send(iso.NewPain009(wallet, pix.SPIISPB, walletMsgID(), at(),
-		iso.MandateRequest{Mandate: m, SplmtryData: *iso.NewSupplement("", "CRTN", at(), "CRAT", at(), "EXPR", at())}).Marshal())
-	rep, err := iso.ParsePain012(e.next())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a := rep.Reports()[0]; a.Reason() != "AP15" || a.OrgnlMndt.OrgnlMndt.MndtRef != m.MndtReqID {
-		t.Fatalf("answer = %+v", a)
-	}
-
-	p := iso.NewPaymentInstruction("abcdefghijklmnopqrstuvwxyz", "E"+wallet+"202612101500abcdefghijk", m.MndtID, "2026-12-10", "1.00", "AGND")
-	p.SetDebtor("39053344705", alfa)
-	p.SetCreditor("11222333000181", wallet, "0001", "00345678", "CACC")
-	e.send(iso.NewPain013(wallet, pix.SPIISPB, walletMsgID(), at(), p).Marshal())
-	st, err := iso.ParsePain014(e.next())
-	if err != nil || st.Statuses()[0].Reason() != "MIDI" {
-		t.Fatalf("pain.014 = %+v, %v", st, err)
-	}
-}
-
 func TestRouting(t *testing.T) {
 	e := newEnv(t)
 	// a pain.009 whose creditor is not the sender

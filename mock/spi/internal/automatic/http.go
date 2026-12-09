@@ -187,6 +187,7 @@ func (s *Service) Control() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, instructionViewOf(in))
 	})
+	s.payerRoutes(mux)
 	return mux
 }
 

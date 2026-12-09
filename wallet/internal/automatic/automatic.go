@@ -6,6 +6,8 @@
 // checks against the authorization and schedules (pain.014 ACSP) or refuses (pain.014 RJCT). On the due date the
 // scheduled payments (package schedule) pay it with a pacs.008 AUTO, trying again along the day while the balance is
 // short. Either side may cancel the authorization (pain.011).
+//
+// The receiver's side, where a customer of the wallet charges a payer of another PSP, is in receiver*.go.
 package automatic
 
 import (
@@ -151,6 +153,7 @@ type Service struct {
 	allowToday bool
 	loc        *time.Location
 	now        func() time.Time
+	receiver   *Receiver // the wallet as the receiver's PSP; nil when it is not
 }
 
 const (
@@ -194,6 +197,17 @@ func (s *Service) WithRetries(tries int, every time.Duration) *Service {
 func (s *Service) WithAllowToday(allow bool) *Service {
 	s.allowToday = allow
 	return s
+}
+
+// WithReceiver hands r the messages about the recurrences of the wallet's customers as receivers.
+func (s *Service) WithReceiver(r *Receiver) *Service {
+	s.receiver = r
+	return s
+}
+
+// receives tells whether m is a recurrence the wallet holds as the receiver's PSP.
+func (s *Service) receives(m pix.Mandate) bool {
+	return s.receiver != nil && m.CreditorISPB == s.ispb && m.PayerISPB != s.ispb
 }
 
 // SetClock replaces the clock, for tests.
@@ -240,7 +254,11 @@ func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message)
 		var list []pix.MandateCancellation
 		if list, err = pix.ParsePain011(m.Body); err == nil {
 			for _, c := range list {
-				if err := s.OnCancellation(ctx, c); err != nil {
+				handle := s.OnCancellation
+				if s.receives(c.Mandate) {
+					handle = s.receiver.OnCancellation
+				}
+				if err := handle(ctx, c); err != nil {
 					return true, err
 				}
 			}
@@ -249,7 +267,11 @@ func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message)
 		var list []pix.MandateReport
 		if list, err = pix.ParsePain012(m.Body); err == nil {
 			for _, r := range list {
-				if err := s.OnReport(ctx, r); err != nil {
+				handle := s.OnReport
+				if s.receives(r.Mandate) {
+					handle = s.receiver.OnReport
+				}
+				if err := handle(ctx, r); err != nil {
 					return true, err
 				}
 			}
@@ -264,8 +286,18 @@ func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message)
 			}
 		}
 	case pix.KindPain014:
-		// the wallet sends no pain.013: it is not a receiver of the Pix Automático
-		slog.WarnContext(ctx, "skip pain.014: the wallet sends no charges", "resource", m.ResourceID)
+		if s.receiver == nil {
+			slog.WarnContext(ctx, "skip pain.014: the wallet sends no charges", "resource", m.ResourceID)
+			break
+		}
+		var list []pix.InstructionStatus
+		if list, err = pix.ParsePain014(m.Body); err == nil {
+			for _, st := range list {
+				if err := s.receiver.OnInstructionStatus(ctx, st); err != nil {
+					return true, err
+				}
+			}
+		}
 	default:
 		return false, nil
 	}

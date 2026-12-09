@@ -11,10 +11,14 @@ type Memory struct {
 	mu           sync.Mutex
 	recurrences  map[string]Recurrence
 	instructions map[string]Instruction
+	// of the simulated banks as payers
+	authorizations map[string]Authorization
+	charges        map[string]Charge
 }
 
 func NewMemory() *Memory {
-	return &Memory{recurrences: map[string]Recurrence{}, instructions: map[string]Instruction{}}
+	return &Memory{recurrences: map[string]Recurrence{}, instructions: map[string]Instruction{},
+		authorizations: map[string]Authorization{}, charges: map[string]Charge{}}
 }
 
 var _ Store = (*Memory)(nil)
@@ -108,5 +112,6 @@ func (m *Memory) Reset(context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.recurrences, m.instructions = map[string]Recurrence{}, map[string]Instruction{}
+	m.authorizations, m.charges = map[string]Authorization{}, map[string]Charge{}
 	return nil
 }

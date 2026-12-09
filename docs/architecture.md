@@ -231,6 +231,14 @@ sequenceDiagram
 
 A charge the authorization does not allow is answered `pain.014` `RJCT`; either side cancels with a `pain.011`.
 
+### The wallet as the receiver's PSP
+
+The same messages the other way round (`internal/automatic/receiver*.go`, routes `/rec`, `/solicrec` and `/cobr` of
+the API Pix in `internal/pixapi`): the wallet sends the `pain.009` for a company that is its customer, confirms back the
+payer's `CFDB`, sends each charge as a `pain.013`, follows its `pain.014`, and checks the `pacs.008` `AUTO` that pays it
+against the charge (`UPAY`/`INDT`) before crediting the account. The worker routes a `pain.011`/`pain.012` to the
+receiver side when the wallet is the creditor's agent. In the SPI mock the simulated banks play the payer's PSP.
+
 ## Keys
 
 - **Registering:** `POST /entries` with a `RequestId` (UUID v4) the wallet creates, so a retry after a timeout doesn't

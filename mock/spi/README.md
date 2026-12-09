@@ -36,7 +36,7 @@ Metrics of its own: `spi.payments.finalized`, `spi.orders.refused`, `spi.dict.no
 | `pacs.004` return | `MD06`, `SL02` (Pix Saque and Troco), and `BE08`/`FR01` of the MED; partial returns |
 | `trck.002` report / `camt.025` receipt | yes |
 | `admi.002` error notification | invalid XML, unsupported message, bad identifier |
-| `pain.009`, `pain.011`, `pain.012`, `pain.013`, `pain.014` (Pix Automático) | routed between the two participants; the simulated banks act as receivers (see below) |
+| `pain.009`, `pain.011`, `pain.012`, `pain.013`, `pain.014` (Pix Automático) | routed between the two participants; the simulated banks act as receivers and as payers (see below) |
 | `pibr.*`, `camt.0xx` queries, `reda.*`, cancellation | not built (`admi.002`) |
 
 A return `SL02` of a payment that is not a Pix Saque or Troco is refused with `SL02` by the original payer's participant.
@@ -178,7 +178,21 @@ The simulated banks play the **receiver's PSP** (Jornada 1), for a company of th
   `txid` as `TxId`. The bank checks it before the account, and rejects it with `UPAY` (no instruction with that
   `EndToEndId`, the recurrence not approved, or the instruction cancelled or refused) or `INDT` (`TxId`, amount, payer
   or creditor account other than the instruction's).
-- A simulated bank does not play the payer's PSP: it refuses a `pain.009` (`AP15`) and a `pain.013` (`MIDI`).
+
+The simulated banks also play the **payer's PSP**, for a receiver at the wallet:
+
+- A `pain.009` for one of their customers is refused (`pain.012`) with `AC01` (no such account), `AC04`/`AC06` (closed or
+  blocked), `AP02` (another holder) or `AM05` (the same recurrence again); otherwise it is kept `PENDING` and
+  acknowledged (`PDNG`). Carlos Mendes (Banco Alfa, `00456789`) accepts at once; any other customer waits for
+  `POST /mock/automatic/authorizations/{id}/accept` (optional `{"max_amount":"80.00"}` when the amount varies) or
+  `/reject` (`{"reason":"AP13"}` or `AP14`). Accepting sends `pain.012` `CFDB` with `AUT1` and the municipality.
+- `DELETE /mock/automatic/authorizations/{id}` has the customer cancel (`pain.011` `SLDB`); the receiver's `pain.011`
+  is answered `CCLD` (`MD01` when there is nothing to cancel). `GET /mock/automatic/authorizations/{id}` shows it with
+  its charges.
+- A `pain.013` is scheduled (`pain.014` `ACSP`) or refused with `MIDI`, `MSUC`, `DENC`, `CRNC`, `AC05`, `AC06`, `AM09`,
+  `AM02`, `DTED`, `FCD1`, `FCD2` (only for a past date: today is taken, unlike a real PSP) or `IRNT`. Every second the
+  bank pays the charges due today with a `pacs.008` `AUTO` (`NORM`, `PAGAGD`, the charge's `TxId`); one whose day went by
+  fails.
 
 ## Seed data
 
@@ -219,6 +233,7 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 | `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `SL02`, `BE08` or `FR01`) |
 | `POST /mock/charges`, `GET`, `DELETE /mock/charges/{ispb}/{txid}` | charges of a dynamic QR code of a simulated bank (see above) |
 | `POST`, `GET`, `DELETE /mock/automatic/recurrences[/{id}]`, `POST .../{id}/instructions`, `GET /mock/automatic/instructions/{e2e}` | the simulated banks as receivers of the Pix Automático (see above) |
+| `GET`, `DELETE /mock/automatic/authorizations/{id}`, `POST .../{id}/accept`, `POST .../{id}/reject` | the simulated banks as payers of the Pix Automático |
 | `POST /mock/reset` | clears messages, payments, reports, charges, recurrences and faults |
 | `POST /mock/faults`, `GET`, `DELETE /mock/faults[/{id}]` | `429`/`503` with `Retry-After`, or slow answers |
 
