@@ -231,6 +231,10 @@ sequenceDiagram
 
 A charge the authorization does not allow is answered `pain.014` `RJCT`; either side cancels with a `pain.011`.
 
+The authorization may also start at a composite QR code (journeys 2 to 4), with no `pain.009`: the wallet reads the
+recurrence at its signed location and, once the customer accepts (and, in journeys 3 and 4, pays), sends the `pain.012`
+`CFDB` with `AUT2`, `AUT3` or `AUT4`; the receiver's PSP confirms it.
+
 ## Keys
 
 - **Registering:** `POST /entries` with a `RequestId` (UUID v4) the wallet creates, so a retry after a timeout doesn't

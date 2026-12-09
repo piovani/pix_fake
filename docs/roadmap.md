@@ -110,11 +110,11 @@ published yet (checked 2026-11-23), so this phase waits for one.
   wallet pays and can be the agent
 - [x] Pix Automático, with the wallet as the payer's participant: authorizations, payment instructions (`pain.009` to
   `pain.014`), cancellations; the simulated banks are the receivers
+- [x] Pix Automático by composite QR code (journeys 2 to 4), on the payer side
 - [x] Fixes from the review of the QR codes (charge races, JWS checks, persistent signing key, API Pix lists and
   revisions, QR flows in the simulator)
 
-Left for phase 10: the wallet as the receiver of Pix Automático. Not done: QR journeys of
-Pix Automático.
+Left for phase 10: the wallet as the receiver of Pix Automático.
 
 ## Phase 7: Security testing (planned)
 

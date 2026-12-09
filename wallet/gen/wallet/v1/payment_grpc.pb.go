@@ -44,8 +44,10 @@ type PaymentServiceClient interface {
 	// or formed, or the cash of a Pix Saque or Troco above the wallet's limit for the time of day), FAILED_PRECONDITION
 	// (the charge was paid, removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain
 	// "pixfake.wallet" tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND),
-	// UNIMPLEMENTED (composite QR codes, and a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
-	// location).
+	// UNIMPLEMENTED (a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
+	// location). A composite code (Pix Automático) comes with recurrence; one that only offers it has no resolution_id.
+	// When the code pays a charge with a due date or is static, a recurrence that cannot be read is left out; otherwise it
+	// is FAILED_PRECONDITION (no longer authorizable) or the errors above.
 	ResolveQRCode(ctx context.Context, in *ResolveQRCodeRequest, opts ...grpc.CallOption) (*ResolveQRCodeResponse, error)
 	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
 	// Errors: INVALID_ARGUMENT (the key is not of the account, or the fields do not fit in the code).
@@ -158,8 +160,10 @@ type PaymentServiceServer interface {
 	// or formed, or the cash of a Pix Saque or Troco above the wallet's limit for the time of day), FAILED_PRECONDITION
 	// (the charge was paid, removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain
 	// "pixfake.wallet" tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND),
-	// UNIMPLEMENTED (composite QR codes, and a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
-	// location).
+	// UNIMPLEMENTED (a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
+	// location). A composite code (Pix Automático) comes with recurrence; one that only offers it has no resolution_id.
+	// When the code pays a charge with a due date or is static, a recurrence that cannot be read is left out; otherwise it
+	// is FAILED_PRECONDITION (no longer authorizable) or the errors above.
 	ResolveQRCode(context.Context, *ResolveQRCodeRequest) (*ResolveQRCodeResponse, error)
 	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
 	// Errors: INVALID_ARGUMENT (the key is not of the account, or the fields do not fit in the code).

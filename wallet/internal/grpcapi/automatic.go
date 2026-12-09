@@ -24,6 +24,7 @@ type Automatic interface {
 	Accept(ctx context.Context, accountID, id string, maxCents int64) (automatic.Mandate, error)
 	Reject(ctx context.Context, accountID, id string, unknownReceiver bool) (automatic.Mandate, error)
 	Cancel(ctx context.Context, accountID, id string) (automatic.Mandate, error)
+	AcceptOffer(ctx context.Context, in automatic.AcceptOfferInput) (automatic.Acceptance, error)
 }
 
 // RegisterAutomatic serves wallet.v1.AutomaticService on s.
@@ -148,6 +149,7 @@ func toProtoAuthorization(m automatic.Mandate) *walletv1.Authorization {
 		FinalDate: m.FinalDate, AmountCents: m.AmountCents, MinimumAmountCents: m.FloorCents, MaxAmountCents: m.MaxCents,
 		Contract: m.Contract, Description: m.Description, RetriesAllowed: m.Retries, ExpiresAt: optionalTime(m.ExpiresAt),
 		Reason: m.Reason, CancelledBy: m.CancelledBy, ConfirmedAt: optionalTime(m.ConfirmedAt),
+		Journey: int32(max(m.Journey, 1)), DebtorName: m.DebtorName, DebtorTaxId: m.DebtorTaxID,
 		CreatedAt: timestamppb.New(m.CreatedAt), UpdatedAt: timestamppb.New(m.UpdatedAt),
 	}
 }

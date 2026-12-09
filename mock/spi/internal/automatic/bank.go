@@ -43,6 +43,36 @@ type RecurrenceInput struct {
 
 // CreateRecurrence has the bank store a recurrence and ask the payer's PSP to confirm it (pain.009).
 func (s *Service) CreateRecurrence(ctx context.Context, in RecurrenceInput) (Recurrence, error) {
+	switch {
+	case !s.participants.Known(in.PayerISPB) || in.PayerISPB == in.Participant:
+		return Recurrence{}, fmt.Errorf("%w: payer ISPB must be another registered participant", ErrInvalid)
+	case in.PayerAccount == "" || !taxIDs.MatchString(in.PayerTaxID):
+		return Recurrence{}, fmt.Errorf("%w: payer account and CPF or CNPJ required", ErrInvalid)
+	}
+	r, err := s.newRecurrence(ctx, in)
+	if err != nil {
+		return Recurrence{}, err
+	}
+	r.RequestID = s.dated("SC", in.Participant)
+	r.PayerISPB, r.PayerBranch, r.PayerAccount, r.PayerTaxID = in.PayerISPB, in.PayerBranch, in.PayerAccount, in.PayerTaxID
+	now := r.CreatedAt
+	if err := s.store.CreateRecurrence(ctx, r); err != nil {
+		return Recurrence{}, err
+	}
+	req := iso.MandateRequest{Mandate: mandateOf(r, r.RequestID), SplmtryData: *iso.NewSupplement("",
+		"CRTN", iso.FormatTime(r.CreatedAt), "CRAT", iso.FormatTime(now), "EXPR", iso.FormatTime(r.ExpiresAt))}
+	if amount := r.FloorCents; amount > 0 {
+		req.Adjstmnt = &struct {
+			DtAdjstmntRuleInd string     `xml:"DtAdjstmntRuleInd"`
+			Amt               iso.Amount `xml:"Amt"`
+		}{DtAdjstmntRuleInd: "true", Amt: iso.Amount{Ccy: "BRL", Value: money(amount)}}
+	}
+	body, err := iso.NewPain009(r.Participant, pix.SPIISPB, msgID(r.Participant), iso.FormatTime(now), req).Marshal()
+	return r, s.send(ctx, r.Participant, body, err)
+}
+
+// newRecurrence checks the terms of a recurrence and makes it, without the payer.
+func (s *Service) newRecurrence(ctx context.Context, in RecurrenceInput) (Recurrence, error) {
 	if in.Frequency == "" {
 		in.Frequency = "MNTH"
 	}
@@ -58,10 +88,6 @@ func (s *Service) CreateRecurrence(ctx context.Context, in RecurrenceInput) (Rec
 	switch {
 	case !s.participants.Simulated(in.Participant):
 		return Recurrence{}, fmt.Errorf("%w: participant must be a simulated bank", ErrInvalid)
-	case !s.participants.Known(in.PayerISPB) || in.PayerISPB == in.Participant:
-		return Recurrence{}, fmt.Errorf("%w: payer ISPB must be another registered participant", ErrInvalid)
-	case in.PayerAccount == "" || !taxIDs.MatchString(in.PayerTaxID):
-		return Recurrence{}, fmt.Errorf("%w: payer account and CPF or CNPJ required", ErrInvalid)
 	case !frequencies[in.Frequency]:
 		return Recurrence{}, fmt.Errorf("%w: frequency is WEEK, MNTH, QURT, MIAN or YEAR", ErrInvalid)
 	case errFirst != nil || errFinal != nil:
@@ -93,27 +119,13 @@ func (s *Service) CreateRecurrence(ctx context.Context, in RecurrenceInput) (Rec
 		kind = "RR"
 	}
 	now := s.now().UTC().Truncate(time.Millisecond)
-	r := Recurrence{
-		ID: s.dated(kind, in.Participant), Participant: in.Participant, RequestID: s.dated("SC", in.Participant),
+	return Recurrence{
+		ID: s.dated(kind, in.Participant), Participant: in.Participant,
 		Account: acct.Number, Branch: acct.Branch, AccountType: acct.Type, CreditorName: acct.HolderName,
-		CreditorTaxID: acct.HolderTaxID, PayerISPB: in.PayerISPB, PayerBranch: in.PayerBranch, PayerAccount: in.PayerAccount,
-		PayerTaxID: in.PayerTaxID, Frequency: in.Frequency, FirstDate: in.FirstDate, FinalDate: in.FinalDate,
+		CreditorTaxID: acct.HolderTaxID, Frequency: in.Frequency, FirstDate: in.FirstDate, FinalDate: in.FinalDate,
 		AmountCents: in.AmountCents, FloorCents: in.FloorCents, Contract: in.Contract, Description: in.Description,
 		Status: Sent, CreatedAt: now, ExpiresAt: now.Add(in.Expiration), UpdatedAt: now,
-	}
-	if err := s.store.CreateRecurrence(ctx, r); err != nil {
-		return Recurrence{}, err
-	}
-	req := iso.MandateRequest{Mandate: mandateOf(r, r.RequestID), SplmtryData: *iso.NewSupplement("",
-		"CRTN", iso.FormatTime(r.CreatedAt), "CRAT", iso.FormatTime(now), "EXPR", iso.FormatTime(r.ExpiresAt))}
-	if amount := r.FloorCents; amount > 0 {
-		req.Adjstmnt = &struct {
-			DtAdjstmntRuleInd string     `xml:"DtAdjstmntRuleInd"`
-			Amt               iso.Amount `xml:"Amt"`
-		}{DtAdjstmntRuleInd: "true", Amt: iso.Amount{Ccy: "BRL", Value: money(amount)}}
-	}
-	body, err := iso.NewPain009(r.Participant, pix.SPIISPB, msgID(r.Participant), iso.FormatTime(now), req).Marshal()
-	return r, s.send(ctx, r.Participant, body, err)
+	}, nil
 }
 
 func mandateOf(r Recurrence, reqID string) iso.Mandate {
@@ -126,6 +138,9 @@ func mandateOf(r Recurrence, reqID string) iso.Mandate {
 	}
 	m.SetCreditor(r.CreditorName, r.CreditorTaxID, r.Participant)
 	m.SetDebtor(r.PayerTaxID, r.PayerISPB, r.PayerBranch, r.PayerAccount)
+	if r.DebtorTaxID != "" && r.DebtorTaxID != r.PayerTaxID {
+		m.SetUltimateDebtor(r.DebtorName, r.DebtorTaxID)
+	}
 	m.RfrdDoc.Nb, m.RfrdDoc.CdtrRef = r.Contract, r.Description
 	return m
 }
@@ -137,9 +152,11 @@ func (s *Service) Recurrence(ctx context.Context, id string) (Recurrence, error)
 // CancelRecurrence has the bank cancel a recurrence: a request still waiting (ERSL) or an approved one (SLCR).
 func (s *Service) CancelRecurrence(ctx context.Context, id string) (Recurrence, error) {
 	var reason string
+	offer := false
 	r, err := s.store.UpdateRecurrence(ctx, id, func(r *Recurrence) bool {
+		offer = r.Status == Offered
 		switch r.Status {
-		case Sent, Received:
+		case Offered, Sent, Received:
 			reason = "ERSL"
 		case Approved:
 			reason = "SLCR"
@@ -154,6 +171,9 @@ func (s *Service) CancelRecurrence(ctx context.Context, id string) (Recurrence, 
 	}
 	if reason == "" {
 		return r, ErrConflict
+	}
+	if offer {
+		return r, nil // nobody to tell
 	}
 	s.cancelInstructions(ctx, r.ID)
 	now := iso.FormatTime(s.now())
@@ -326,7 +346,16 @@ func (s *Service) onReport(ctx context.Context, bank string, body []byte) error 
 }
 
 func (s *Service) confirm(ctx context.Context, id string, mndt iso.Mandate, a iso.MandateAcceptance) error {
-	reason := ""
+	reason, refusal := "", "AP07"
+	before, err := s.store.Recurrence(ctx, id)
+	if err != nil {
+		return err
+	}
+	if before.Journey != 0 && !(before.Status == Approved && before.ConfirmationID == mndt.MndtReqID) {
+		if refusal, err = s.refusalOfQR(ctx, before, mndt, a); err != nil {
+			return err
+		}
+	}
 	r, err := s.store.UpdateRecurrence(ctx, id, func(r *Recurrence) bool {
 		switch {
 		case r.Status == Approved && r.ConfirmationID == mndt.MndtReqID:
@@ -337,8 +366,19 @@ func (s *Service) confirm(ctx context.Context, id string, mndt iso.Mandate, a is
 				r.PayerCity = mndt.Dbtr.PstlAdr.TwnNm
 			}
 			return true
+		case r.Status == Offered && refusal == "":
+			r.Status, r.ConfirmationID, r.UpdatedAt = Approved, mndt.MndtReqID, s.now()
+			r.PayerISPB, r.PayerTaxID = mndt.DbtrAgt.ISPB(), mndt.Dbtr.ID.TaxID()
+			r.PayerAccount, r.PayerBranch = mndt.DbtrAcct.ID.Othr.Number, mndt.DbtrAcct.ID.Othr.Branch
+			if mndt.Dbtr.PstlAdr != nil {
+				r.PayerCity = mndt.Dbtr.PstlAdr.TwnNm
+			}
+			return true
 		}
-		reason = "AP07"
+		reason = refusal
+		if reason == "" {
+			reason = "AP07"
+		}
 		return false
 	})
 	if err != nil {
@@ -349,14 +389,20 @@ func (s *Service) confirm(ctx context.Context, id string, mndt iso.Mandate, a is
 	answer.MndtRef = mndt.MndtReqID
 	var report iso.MandateAcceptance
 	if reason != "" {
+		if r.Journey != 0 { // the payer of the recurrence is not the one refused: answer what came
+			reqID := answer.MndtReqID
+			answer = mndt
+			answer.MndtReqID, answer.MndtRef = reqID, mndt.MndtReqID
+		}
 		report = iso.Refused(answer, reason)
 	} else {
 		answer.Dbtr.PstlAdr = mndt.Dbtr.PstlAdr
-		authorized := a.SplmtryData.At("AUT1")
+		journey := fmt.Sprintf("AUT%d", max(r.Journey, 1))
+		authorized := a.SplmtryData.At(journey)
 		if authorized == "" {
 			authorized = now
 		}
-		report = iso.Accepted(answer, iso.NewSupplement(iso.MandateConfirmed, "CRTN", iso.FormatTime(r.CreatedAt), "UPDT", now, "AUT1", authorized))
+		report = iso.Accepted(answer, iso.NewSupplement(iso.MandateConfirmed, "CRTN", iso.FormatTime(r.CreatedAt), "UPDT", now, journey, authorized))
 	}
 	body, err := iso.NewPain012(r.Participant, pix.SPIISPB, msgID(r.Participant), now, r.Participant, report).Marshal()
 	return s.send(ctx, r.Participant, body, err)

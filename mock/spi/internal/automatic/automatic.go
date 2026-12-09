@@ -3,6 +3,8 @@
 // receiver's PSP: they ask a payer to authorize a recurrence, send its charges, cancel it, answer what the payer's PSP
 // sends, and settle the pacs.008 of a charge against the instruction it pays.
 //
+// A recurrence may also be offered by composite QR code instead of asked with a pain.009 (qr.go).
+//
 // A simulated bank does not play the payer's PSP: a pain.009 or pain.013 sent to one is refused.
 package automatic
 
@@ -15,6 +17,7 @@ import (
 	"time"
 	_ "time/tzdata" // the dates of the Pix are days in Brasília
 
+	"pixfake/mock/spi/internal/charge"
 	"pixfake/mock/spi/internal/iso"
 	"pixfake/mock/spi/internal/pix"
 	"pixfake/mock/spi/internal/spi"
@@ -29,6 +32,7 @@ var (
 
 // Status of a recurrence at the simulated bank.
 const (
+	Offered   = "OFFERED"   // by QR code: no payer yet
 	Sent      = "SENT"      // pain.009 sent, no answer yet
 	Received  = "RECEIVED"  // the payer's PSP answered PDNG: waiting for its user
 	Approved  = "APPROVED"  // the payer confirmed (CFDB) and the bank confirmed back
@@ -45,7 +49,8 @@ const (
 	InstructionCancelled = "CANCELLED" // the recurrence was cancelled first
 )
 
-// Recurrence is a recurrence of a customer of a simulated bank, sent to a payer for authorization (Jornada 1).
+// Recurrence is a recurrence of a customer of a simulated bank, sent to a payer for authorization (Jornada 1) or offered
+// by QR code (Jornadas 2 to 4), when the payer is known only once it confirms.
 type Recurrence struct {
 	ID            string // idRecorrencia: R + R/N (retries allowed or not) + ISPB + date + 11
 	Participant   string // the simulated bank
@@ -73,8 +78,17 @@ type Recurrence struct {
 	ConfirmationID string
 	PayerCity      string // codMunIBGE the payer's PSP sent
 	CreatedAt      time.Time
-	ExpiresAt      time.Time // of the pain.009
+	ExpiresAt      time.Time // of the pain.009, or of the offer of a QR code
 	UpdatedAt      time.Time
+
+	// Of a recurrence offered by QR code only: Journey is 0 otherwise.
+	Journey           int
+	Token             string // of its location
+	ChargeTxID        string // the charge paid along (journeys 3 and 4)
+	StaticKey         string // the key of a static code paid along (journey 4)
+	StaticAmountCents int64
+	DebtorName        string
+	DebtorTaxID       string
 }
 
 // Retries tells whether the recurrence allows new tries after a due date (its id is RR...).
@@ -99,6 +113,7 @@ type Instruction struct {
 type Store interface {
 	CreateRecurrence(ctx context.Context, r Recurrence) error // ErrExists
 	Recurrence(ctx context.Context, id string) (Recurrence, error)
+	RecurrenceByToken(ctx context.Context, token string) (Recurrence, error)
 	// UpdateRecurrence applies change under a lock; it stores the result when change returns true.
 	UpdateRecurrence(ctx context.Context, id string, change func(*Recurrence) bool) (Recurrence, error)
 	CreateInstruction(ctx context.Context, in Instruction) error // ErrExists
@@ -116,6 +131,7 @@ type Service struct {
 	log          *slog.Logger
 	loc          *time.Location
 	now          func() time.Time
+	charges      *charge.Service // of the QR codes; nil: none
 }
 
 func New(svc *spi.Service, store Store, accounts pix.AccountStore, participants pix.Participants, log *slog.Logger) *Service {

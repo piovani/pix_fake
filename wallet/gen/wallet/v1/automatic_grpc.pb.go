@@ -19,11 +19,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AutomaticService_ListAuthorizations_FullMethodName  = "/wallet.v1.AutomaticService/ListAuthorizations"
-	AutomaticService_GetAuthorization_FullMethodName    = "/wallet.v1.AutomaticService/GetAuthorization"
-	AutomaticService_AcceptAuthorization_FullMethodName = "/wallet.v1.AutomaticService/AcceptAuthorization"
-	AutomaticService_RejectAuthorization_FullMethodName = "/wallet.v1.AutomaticService/RejectAuthorization"
-	AutomaticService_CancelAuthorization_FullMethodName = "/wallet.v1.AutomaticService/CancelAuthorization"
+	AutomaticService_ListAuthorizations_FullMethodName    = "/wallet.v1.AutomaticService/ListAuthorizations"
+	AutomaticService_GetAuthorization_FullMethodName      = "/wallet.v1.AutomaticService/GetAuthorization"
+	AutomaticService_AcceptAuthorization_FullMethodName   = "/wallet.v1.AutomaticService/AcceptAuthorization"
+	AutomaticService_RejectAuthorization_FullMethodName   = "/wallet.v1.AutomaticService/RejectAuthorization"
+	AutomaticService_CancelAuthorization_FullMethodName   = "/wallet.v1.AutomaticService/CancelAuthorization"
+	AutomaticService_AcceptRecurrenceOffer_FullMethodName = "/wallet.v1.AutomaticService/AcceptRecurrenceOffer"
 )
 
 // AutomaticServiceClient is the client API for AutomaticService service.
@@ -35,6 +36,10 @@ const (
 // expires. Once ACTIVE, each charge the company's PSP sends (pain.013) is checked against the authorization and
 // scheduled for its due date, or refused; the worker pays it on that date, trying again along the day while the
 // balance is short. The customer can cancel an authorization at any time; the charges not yet paid are dropped.
+//
+// An authorization may also start at a composite QR code (journeys 2, 3 and 4 of the manual): PaymentService.ResolveQRCode
+// returns the recurrence offered, and AcceptRecurrenceOffer accepts it. There is no request to reject: an offer not
+// accepted just lapses.
 //
 // Dates are civil dates (YYYY-MM-DD) in Brasília (America/Sao_Paulo).
 type AutomaticServiceClient interface {
@@ -49,6 +54,13 @@ type AutomaticServiceClient interface {
 	RejectAuthorization(ctx context.Context, in *RejectAuthorizationRequest, opts ...grpc.CallOption) (*RejectAuthorizationResponse, error)
 	// CancelAuthorization cancels an active authorization. Errors: NOT_FOUND, FAILED_PRECONDITION.
 	CancelAuthorization(ctx context.Context, in *CancelAuthorizationRequest, opts ...grpc.CallOption) (*CancelAuthorizationResponse, error)
+	// AcceptRecurrenceOffer authorizes the recurrence a composite QR code offered. Journey 2 only authorizes. Journey 3
+	// also makes the immediate payment: the status stays ACCEPTED and there is no authorization until it settles, which
+	// repeating the call tells (FAILED when the payment is rejected). Journey 4 is accepted after the code was paid with
+	// PaymentService.CreatePayment. Repeating the call with the same data returns where it got.
+	// Errors: NOT_FOUND, INVALID_ARGUMENT, FAILED_PRECONDITION (expired, not paid yet, insufficient funds, the recurrence
+	// already authorized, the resolution of the payment expired: read the code again), UNAVAILABLE (repeat the call).
+	AcceptRecurrenceOffer(ctx context.Context, in *AcceptRecurrenceOfferRequest, opts ...grpc.CallOption) (*AcceptRecurrenceOfferResponse, error)
 }
 
 type automaticServiceClient struct {
@@ -109,6 +121,16 @@ func (c *automaticServiceClient) CancelAuthorization(ctx context.Context, in *Ca
 	return out, nil
 }
 
+func (c *automaticServiceClient) AcceptRecurrenceOffer(ctx context.Context, in *AcceptRecurrenceOfferRequest, opts ...grpc.CallOption) (*AcceptRecurrenceOfferResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AcceptRecurrenceOfferResponse)
+	err := c.cc.Invoke(ctx, AutomaticService_AcceptRecurrenceOffer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AutomaticServiceServer is the server API for AutomaticService service.
 // All implementations must embed UnimplementedAutomaticServiceServer
 // for forward compatibility.
@@ -118,6 +140,10 @@ func (c *automaticServiceClient) CancelAuthorization(ctx context.Context, in *Ca
 // expires. Once ACTIVE, each charge the company's PSP sends (pain.013) is checked against the authorization and
 // scheduled for its due date, or refused; the worker pays it on that date, trying again along the day while the
 // balance is short. The customer can cancel an authorization at any time; the charges not yet paid are dropped.
+//
+// An authorization may also start at a composite QR code (journeys 2, 3 and 4 of the manual): PaymentService.ResolveQRCode
+// returns the recurrence offered, and AcceptRecurrenceOffer accepts it. There is no request to reject: an offer not
+// accepted just lapses.
 //
 // Dates are civil dates (YYYY-MM-DD) in Brasília (America/Sao_Paulo).
 type AutomaticServiceServer interface {
@@ -132,6 +158,13 @@ type AutomaticServiceServer interface {
 	RejectAuthorization(context.Context, *RejectAuthorizationRequest) (*RejectAuthorizationResponse, error)
 	// CancelAuthorization cancels an active authorization. Errors: NOT_FOUND, FAILED_PRECONDITION.
 	CancelAuthorization(context.Context, *CancelAuthorizationRequest) (*CancelAuthorizationResponse, error)
+	// AcceptRecurrenceOffer authorizes the recurrence a composite QR code offered. Journey 2 only authorizes. Journey 3
+	// also makes the immediate payment: the status stays ACCEPTED and there is no authorization until it settles, which
+	// repeating the call tells (FAILED when the payment is rejected). Journey 4 is accepted after the code was paid with
+	// PaymentService.CreatePayment. Repeating the call with the same data returns where it got.
+	// Errors: NOT_FOUND, INVALID_ARGUMENT, FAILED_PRECONDITION (expired, not paid yet, insufficient funds, the recurrence
+	// already authorized, the resolution of the payment expired: read the code again), UNAVAILABLE (repeat the call).
+	AcceptRecurrenceOffer(context.Context, *AcceptRecurrenceOfferRequest) (*AcceptRecurrenceOfferResponse, error)
 	mustEmbedUnimplementedAutomaticServiceServer()
 }
 
@@ -156,6 +189,9 @@ func (UnimplementedAutomaticServiceServer) RejectAuthorization(context.Context, 
 }
 func (UnimplementedAutomaticServiceServer) CancelAuthorization(context.Context, *CancelAuthorizationRequest) (*CancelAuthorizationResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelAuthorization not implemented")
+}
+func (UnimplementedAutomaticServiceServer) AcceptRecurrenceOffer(context.Context, *AcceptRecurrenceOfferRequest) (*AcceptRecurrenceOfferResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AcceptRecurrenceOffer not implemented")
 }
 func (UnimplementedAutomaticServiceServer) mustEmbedUnimplementedAutomaticServiceServer() {}
 func (UnimplementedAutomaticServiceServer) testEmbeddedByValue()                          {}
@@ -268,6 +304,24 @@ func _AutomaticService_CancelAuthorization_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AutomaticService_AcceptRecurrenceOffer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AcceptRecurrenceOfferRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AutomaticServiceServer).AcceptRecurrenceOffer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AutomaticService_AcceptRecurrenceOffer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AutomaticServiceServer).AcceptRecurrenceOffer(ctx, req.(*AcceptRecurrenceOfferRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AutomaticService_ServiceDesc is the grpc.ServiceDesc for AutomaticService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -294,6 +348,10 @@ var AutomaticService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelAuthorization",
 			Handler:    _AutomaticService_CancelAuthorization_Handler,
+		},
+		{
+			MethodName: "AcceptRecurrenceOffer",
+			Handler:    _AutomaticService_AcceptRecurrenceOffer_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

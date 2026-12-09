@@ -138,6 +138,61 @@ func (AutomaticChargeStatus) EnumDescriptor() ([]byte, []int) {
 	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{1}
 }
 
+type RecurrenceOfferStatus int32
+
+const (
+	RecurrenceOfferStatus_RECURRENCE_OFFER_STATUS_UNSPECIFIED RecurrenceOfferStatus = 0
+	RecurrenceOfferStatus_RECURRENCE_OFFER_STATUS_OPEN        RecurrenceOfferStatus = 1
+	RecurrenceOfferStatus_RECURRENCE_OFFER_STATUS_ACCEPTED    RecurrenceOfferStatus = 2
+	RecurrenceOfferStatus_RECURRENCE_OFFER_STATUS_COMPLETED   RecurrenceOfferStatus = 3
+	RecurrenceOfferStatus_RECURRENCE_OFFER_STATUS_FAILED      RecurrenceOfferStatus = 4
+)
+
+// Enum value maps for RecurrenceOfferStatus.
+var (
+	RecurrenceOfferStatus_name = map[int32]string{
+		0: "RECURRENCE_OFFER_STATUS_UNSPECIFIED",
+		1: "RECURRENCE_OFFER_STATUS_OPEN",
+		2: "RECURRENCE_OFFER_STATUS_ACCEPTED",
+		3: "RECURRENCE_OFFER_STATUS_COMPLETED",
+		4: "RECURRENCE_OFFER_STATUS_FAILED",
+	}
+	RecurrenceOfferStatus_value = map[string]int32{
+		"RECURRENCE_OFFER_STATUS_UNSPECIFIED": 0,
+		"RECURRENCE_OFFER_STATUS_OPEN":        1,
+		"RECURRENCE_OFFER_STATUS_ACCEPTED":    2,
+		"RECURRENCE_OFFER_STATUS_COMPLETED":   3,
+		"RECURRENCE_OFFER_STATUS_FAILED":      4,
+	}
+)
+
+func (x RecurrenceOfferStatus) Enum() *RecurrenceOfferStatus {
+	p := new(RecurrenceOfferStatus)
+	*p = x
+	return p
+}
+
+func (x RecurrenceOfferStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RecurrenceOfferStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_wallet_v1_automatic_proto_enumTypes[2].Descriptor()
+}
+
+func (RecurrenceOfferStatus) Type() protoreflect.EnumType {
+	return &file_wallet_v1_automatic_proto_enumTypes[2]
+}
+
+func (x RecurrenceOfferStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RecurrenceOfferStatus.Descriptor instead.
+func (RecurrenceOfferStatus) EnumDescriptor() ([]byte, []int) {
+	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{2}
+}
+
 type ListAuthorizationsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
@@ -667,9 +722,14 @@ type Authorization struct {
 	// PAYER or RECEIVER.
 	CancelledBy string `protobuf:"bytes,18,opt,name=cancelled_by,json=cancelledBy,proto3" json:"cancelled_by,omitempty"`
 	// When the receiver's PSP confirmed the customer's acceptance.
-	ConfirmedAt   *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=confirmed_at,json=confirmedAt,proto3" json:"confirmed_at,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	ConfirmedAt *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=confirmed_at,json=confirmedAt,proto3" json:"confirmed_at,omitempty"`
+	CreatedAt   *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt   *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// The journey of the authorization, 1 to 4.
+	Journey int32 `protobuf:"varint,22,opt,name=journey,proto3" json:"journey,omitempty"`
+	// Who owes, when it is not the account holder.
+	DebtorName    string `protobuf:"bytes,23,opt,name=debtor_name,json=debtorName,proto3" json:"debtor_name,omitempty"`
+	DebtorTaxId   string `protobuf:"bytes,24,opt,name=debtor_tax_id,json=debtorTaxId,proto3" json:"debtor_tax_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -851,6 +911,27 @@ func (x *Authorization) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Authorization) GetJourney() int32 {
+	if x != nil {
+		return x.Journey
+	}
+	return 0
+}
+
+func (x *Authorization) GetDebtorName() string {
+	if x != nil {
+		return x.DebtorName
+	}
+	return ""
+}
+
+func (x *Authorization) GetDebtorTaxId() string {
+	if x != nil {
+		return x.DebtorTaxId
+	}
+	return ""
+}
+
 // A charge the receiver's PSP sent for an authorization.
 type AutomaticCharge struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
@@ -979,6 +1060,334 @@ func (x *AutomaticCharge) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// The recurrence a composite QR code offers, as its location served it.
+type RecurrenceOffer struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	OfferId string                 `protobuf:"bytes,1,opt,name=offer_id,json=offerId,proto3" json:"offer_id,omitempty"`
+	// 2 (authorization only), 3 (with the immediate payment) or 4 (offered with a payment, accepted after it).
+	Journey int32 `protobuf:"varint,2,opt,name=journey,proto3" json:"journey,omitempty"`
+	// The idRecorrencia: the id of the authorization once accepted.
+	AuthorizationId     string `protobuf:"bytes,3,opt,name=authorization_id,json=authorizationId,proto3" json:"authorization_id,omitempty"`
+	ReceiverName        string `protobuf:"bytes,4,opt,name=receiver_name,json=receiverName,proto3" json:"receiver_name,omitempty"`
+	ReceiverTaxId       string `protobuf:"bytes,5,opt,name=receiver_tax_id,json=receiverTaxId,proto3" json:"receiver_tax_id,omitempty"`
+	ReceiverParticipant string `protobuf:"bytes,6,opt,name=receiver_participant,json=receiverParticipant,proto3" json:"receiver_participant,omitempty"`
+	// WEEK, MNTH, QURT, MIAN or YEAR.
+	Frequency string `protobuf:"bytes,7,opt,name=frequency,proto3" json:"frequency,omitempty"`
+	FirstDate string `protobuf:"bytes,8,opt,name=first_date,json=firstDate,proto3" json:"first_date,omitempty"`
+	FinalDate string `protobuf:"bytes,9,opt,name=final_date,json=finalDate,proto3" json:"final_date,omitempty"`
+	// Of every charge; 0 when the amount varies, with the lowest maximum the customer may set (0 for none).
+	AmountCents        int64  `protobuf:"varint,10,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"`
+	MinimumAmountCents int64  `protobuf:"varint,11,opt,name=minimum_amount_cents,json=minimumAmountCents,proto3" json:"minimum_amount_cents,omitempty"`
+	Contract           string `protobuf:"bytes,12,opt,name=contract,proto3" json:"contract,omitempty"`
+	Description        string `protobuf:"bytes,13,opt,name=description,proto3" json:"description,omitempty"`
+	DebtorName         string `protobuf:"bytes,14,opt,name=debtor_name,json=debtorName,proto3" json:"debtor_name,omitempty"`
+	DebtorTaxId        string `protobuf:"bytes,15,opt,name=debtor_tax_id,json=debtorTaxId,proto3" json:"debtor_tax_id,omitempty"`
+	RetriesAllowed     bool   `protobuf:"varint,16,opt,name=retries_allowed,json=retriesAllowed,proto3" json:"retries_allowed,omitempty"`
+	// The offer can be accepted until then.
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecurrenceOffer) Reset() {
+	*x = RecurrenceOffer{}
+	mi := &file_wallet_v1_automatic_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecurrenceOffer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecurrenceOffer) ProtoMessage() {}
+
+func (x *RecurrenceOffer) ProtoReflect() protoreflect.Message {
+	mi := &file_wallet_v1_automatic_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecurrenceOffer.ProtoReflect.Descriptor instead.
+func (*RecurrenceOffer) Descriptor() ([]byte, []int) {
+	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *RecurrenceOffer) GetOfferId() string {
+	if x != nil {
+		return x.OfferId
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetJourney() int32 {
+	if x != nil {
+		return x.Journey
+	}
+	return 0
+}
+
+func (x *RecurrenceOffer) GetAuthorizationId() string {
+	if x != nil {
+		return x.AuthorizationId
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetReceiverName() string {
+	if x != nil {
+		return x.ReceiverName
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetReceiverTaxId() string {
+	if x != nil {
+		return x.ReceiverTaxId
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetReceiverParticipant() string {
+	if x != nil {
+		return x.ReceiverParticipant
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetFrequency() string {
+	if x != nil {
+		return x.Frequency
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetFirstDate() string {
+	if x != nil {
+		return x.FirstDate
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetFinalDate() string {
+	if x != nil {
+		return x.FinalDate
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetAmountCents() int64 {
+	if x != nil {
+		return x.AmountCents
+	}
+	return 0
+}
+
+func (x *RecurrenceOffer) GetMinimumAmountCents() int64 {
+	if x != nil {
+		return x.MinimumAmountCents
+	}
+	return 0
+}
+
+func (x *RecurrenceOffer) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetDebtorName() string {
+	if x != nil {
+		return x.DebtorName
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetDebtorTaxId() string {
+	if x != nil {
+		return x.DebtorTaxId
+	}
+	return ""
+}
+
+func (x *RecurrenceOffer) GetRetriesAllowed() bool {
+	if x != nil {
+		return x.RetriesAllowed
+	}
+	return false
+}
+
+func (x *RecurrenceOffer) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+type AcceptRecurrenceOfferRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	OfferId   string                 `protobuf:"bytes,2,opt,name=offer_id,json=offerId,proto3" json:"offer_id,omitempty"`
+	// As in AcceptAuthorization.
+	MaxAmountCents int64 `protobuf:"varint,3,opt,name=max_amount_cents,json=maxAmountCents,proto3" json:"max_amount_cents,omitempty"`
+	// Journey 3 only: the amount of the immediate payment, needed when the code lets the payer choose it (0 takes the
+	// code's), and its message.
+	AmountCents   int64  `protobuf:"varint,4,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"`
+	Message       string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AcceptRecurrenceOfferRequest) Reset() {
+	*x = AcceptRecurrenceOfferRequest{}
+	mi := &file_wallet_v1_automatic_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcceptRecurrenceOfferRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcceptRecurrenceOfferRequest) ProtoMessage() {}
+
+func (x *AcceptRecurrenceOfferRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wallet_v1_automatic_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcceptRecurrenceOfferRequest.ProtoReflect.Descriptor instead.
+func (*AcceptRecurrenceOfferRequest) Descriptor() ([]byte, []int) {
+	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *AcceptRecurrenceOfferRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *AcceptRecurrenceOfferRequest) GetOfferId() string {
+	if x != nil {
+		return x.OfferId
+	}
+	return ""
+}
+
+func (x *AcceptRecurrenceOfferRequest) GetMaxAmountCents() int64 {
+	if x != nil {
+		return x.MaxAmountCents
+	}
+	return 0
+}
+
+func (x *AcceptRecurrenceOfferRequest) GetAmountCents() int64 {
+	if x != nil {
+		return x.AmountCents
+	}
+	return 0
+}
+
+func (x *AcceptRecurrenceOfferRequest) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type AcceptRecurrenceOfferResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Status RecurrenceOfferStatus  `protobuf:"varint,1,opt,name=status,proto3,enum=wallet.v1.RecurrenceOfferStatus" json:"status,omitempty"`
+	// Unset until the authorization exists.
+	Authorization *Authorization `protobuf:"bytes,2,opt,name=authorization,proto3" json:"authorization,omitempty"`
+	// The immediate payment of journey 3.
+	PaymentId string `protobuf:"bytes,3,opt,name=payment_id,json=paymentId,proto3" json:"payment_id,omitempty"`
+	// Why it failed: the payment's rejection code, or NOT_PAID.
+	FailureReason string `protobuf:"bytes,4,opt,name=failure_reason,json=failureReason,proto3" json:"failure_reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AcceptRecurrenceOfferResponse) Reset() {
+	*x = AcceptRecurrenceOfferResponse{}
+	mi := &file_wallet_v1_automatic_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcceptRecurrenceOfferResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcceptRecurrenceOfferResponse) ProtoMessage() {}
+
+func (x *AcceptRecurrenceOfferResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wallet_v1_automatic_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcceptRecurrenceOfferResponse.ProtoReflect.Descriptor instead.
+func (*AcceptRecurrenceOfferResponse) Descriptor() ([]byte, []int) {
+	return file_wallet_v1_automatic_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *AcceptRecurrenceOfferResponse) GetStatus() RecurrenceOfferStatus {
+	if x != nil {
+		return x.Status
+	}
+	return RecurrenceOfferStatus_RECURRENCE_OFFER_STATUS_UNSPECIFIED
+}
+
+func (x *AcceptRecurrenceOfferResponse) GetAuthorization() *Authorization {
+	if x != nil {
+		return x.Authorization
+	}
+	return nil
+}
+
+func (x *AcceptRecurrenceOfferResponse) GetPaymentId() string {
+	if x != nil {
+		return x.PaymentId
+	}
+	return ""
+}
+
+func (x *AcceptRecurrenceOfferResponse) GetFailureReason() string {
+	if x != nil {
+		return x.FailureReason
+	}
+	return ""
+}
+
 var File_wallet_v1_automatic_proto protoreflect.FileDescriptor
 
 const file_wallet_v1_automatic_proto_rawDesc = "" +
@@ -1015,7 +1424,7 @@ const file_wallet_v1_automatic_proto_rawDesc = "" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12)\n" +
 	"\x10authorization_id\x18\x02 \x01(\tR\x0fauthorizationId\"]\n" +
 	"\x1bCancelAuthorizationResponse\x12>\n" +
-	"\rauthorization\x18\x01 \x01(\v2\x18.wallet.v1.AuthorizationR\rauthorization\"\xe3\x06\n" +
+	"\rauthorization\x18\x01 \x01(\v2\x18.wallet.v1.AuthorizationR\rauthorization\"\xc2\a\n" +
 	"\rAuthorization\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1044,7 +1453,11 @@ const file_wallet_v1_automatic_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x9d\x03\n" +
+	"updated_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x18\n" +
+	"\ajourney\x18\x16 \x01(\x05R\ajourney\x12\x1f\n" +
+	"\vdebtor_name\x18\x17 \x01(\tR\n" +
+	"debtorName\x12\"\n" +
+	"\rdebtor_tax_id\x18\x18 \x01(\tR\vdebtorTaxId\"\x9d\x03\n" +
 	"\x0fAutomaticCharge\x12!\n" +
 	"\rend_to_end_id\x18\x01 \x01(\tR\n" +
 	"endToEndId\x12\x13\n" +
@@ -1061,7 +1474,43 @@ const file_wallet_v1_automatic_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"receivedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt*\xe7\x01\n" +
+	"updated_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x89\x05\n" +
+	"\x0fRecurrenceOffer\x12\x19\n" +
+	"\boffer_id\x18\x01 \x01(\tR\aofferId\x12\x18\n" +
+	"\ajourney\x18\x02 \x01(\x05R\ajourney\x12)\n" +
+	"\x10authorization_id\x18\x03 \x01(\tR\x0fauthorizationId\x12#\n" +
+	"\rreceiver_name\x18\x04 \x01(\tR\freceiverName\x12&\n" +
+	"\x0freceiver_tax_id\x18\x05 \x01(\tR\rreceiverTaxId\x121\n" +
+	"\x14receiver_participant\x18\x06 \x01(\tR\x13receiverParticipant\x12\x1c\n" +
+	"\tfrequency\x18\a \x01(\tR\tfrequency\x12\x1d\n" +
+	"\n" +
+	"first_date\x18\b \x01(\tR\tfirstDate\x12\x1d\n" +
+	"\n" +
+	"final_date\x18\t \x01(\tR\tfinalDate\x12!\n" +
+	"\famount_cents\x18\n" +
+	" \x01(\x03R\vamountCents\x120\n" +
+	"\x14minimum_amount_cents\x18\v \x01(\x03R\x12minimumAmountCents\x12\x1a\n" +
+	"\bcontract\x18\f \x01(\tR\bcontract\x12 \n" +
+	"\vdescription\x18\r \x01(\tR\vdescription\x12\x1f\n" +
+	"\vdebtor_name\x18\x0e \x01(\tR\n" +
+	"debtorName\x12\"\n" +
+	"\rdebtor_tax_id\x18\x0f \x01(\tR\vdebtorTaxId\x12'\n" +
+	"\x0fretries_allowed\x18\x10 \x01(\bR\x0eretriesAllowed\x129\n" +
+	"\n" +
+	"expires_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xbf\x01\n" +
+	"\x1cAcceptRecurrenceOfferRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x19\n" +
+	"\boffer_id\x18\x02 \x01(\tR\aofferId\x12(\n" +
+	"\x10max_amount_cents\x18\x03 \x01(\x03R\x0emaxAmountCents\x12!\n" +
+	"\famount_cents\x18\x04 \x01(\x03R\vamountCents\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"\xdf\x01\n" +
+	"\x1dAcceptRecurrenceOfferResponse\x128\n" +
+	"\x06status\x18\x01 \x01(\x0e2 .wallet.v1.RecurrenceOfferStatusR\x06status\x12>\n" +
+	"\rauthorization\x18\x02 \x01(\v2\x18.wallet.v1.AuthorizationR\rauthorization\x12\x1d\n" +
+	"\n" +
+	"payment_id\x18\x03 \x01(\tR\tpaymentId\x12%\n" +
+	"\x0efailure_reason\x18\x04 \x01(\tR\rfailureReason*\xe7\x01\n" +
 	"\x13AuthorizationStatus\x12$\n" +
 	" AUTHORIZATION_STATUS_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cAUTHORIZATION_STATUS_PENDING\x10\x01\x12\x1f\n" +
@@ -1075,13 +1524,20 @@ const file_wallet_v1_automatic_proto_rawDesc = "" +
 	"\x1fAUTOMATIC_CHARGE_STATUS_REFUSED\x10\x02\x12 \n" +
 	"\x1cAUTOMATIC_CHARGE_STATUS_PAID\x10\x03\x12\"\n" +
 	"\x1eAUTOMATIC_CHARGE_STATUS_FAILED\x10\x04\x12%\n" +
-	"!AUTOMATIC_CHARGE_STATUS_CANCELLED\x10\x052\x84\x04\n" +
+	"!AUTOMATIC_CHARGE_STATUS_CANCELLED\x10\x05*\xd3\x01\n" +
+	"\x15RecurrenceOfferStatus\x12'\n" +
+	"#RECURRENCE_OFFER_STATUS_UNSPECIFIED\x10\x00\x12 \n" +
+	"\x1cRECURRENCE_OFFER_STATUS_OPEN\x10\x01\x12$\n" +
+	" RECURRENCE_OFFER_STATUS_ACCEPTED\x10\x02\x12%\n" +
+	"!RECURRENCE_OFFER_STATUS_COMPLETED\x10\x03\x12\"\n" +
+	"\x1eRECURRENCE_OFFER_STATUS_FAILED\x10\x042\xf0\x04\n" +
 	"\x10AutomaticService\x12a\n" +
 	"\x12ListAuthorizations\x12$.wallet.v1.ListAuthorizationsRequest\x1a%.wallet.v1.ListAuthorizationsResponse\x12[\n" +
 	"\x10GetAuthorization\x12\".wallet.v1.GetAuthorizationRequest\x1a#.wallet.v1.GetAuthorizationResponse\x12d\n" +
 	"\x13AcceptAuthorization\x12%.wallet.v1.AcceptAuthorizationRequest\x1a&.wallet.v1.AcceptAuthorizationResponse\x12d\n" +
 	"\x13RejectAuthorization\x12%.wallet.v1.RejectAuthorizationRequest\x1a&.wallet.v1.RejectAuthorizationResponse\x12d\n" +
-	"\x13CancelAuthorization\x12%.wallet.v1.CancelAuthorizationRequest\x1a&.wallet.v1.CancelAuthorizationResponseB'Z%pixfake/wallet/gen/wallet/v1;walletv1b\x06proto3"
+	"\x13CancelAuthorization\x12%.wallet.v1.CancelAuthorizationRequest\x1a&.wallet.v1.CancelAuthorizationResponse\x12j\n" +
+	"\x15AcceptRecurrenceOffer\x12'.wallet.v1.AcceptRecurrenceOfferRequest\x1a(.wallet.v1.AcceptRecurrenceOfferResponseB'Z%pixfake/wallet/gen/wallet/v1;walletv1b\x06proto3"
 
 var (
 	file_wallet_v1_automatic_proto_rawDescOnce sync.Once
@@ -1095,55 +1551,64 @@ func file_wallet_v1_automatic_proto_rawDescGZIP() []byte {
 	return file_wallet_v1_automatic_proto_rawDescData
 }
 
-var file_wallet_v1_automatic_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_wallet_v1_automatic_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_wallet_v1_automatic_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_wallet_v1_automatic_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_wallet_v1_automatic_proto_goTypes = []any{
-	(AuthorizationStatus)(0),            // 0: wallet.v1.AuthorizationStatus
-	(AutomaticChargeStatus)(0),          // 1: wallet.v1.AutomaticChargeStatus
-	(*ListAuthorizationsRequest)(nil),   // 2: wallet.v1.ListAuthorizationsRequest
-	(*ListAuthorizationsResponse)(nil),  // 3: wallet.v1.ListAuthorizationsResponse
-	(*GetAuthorizationRequest)(nil),     // 4: wallet.v1.GetAuthorizationRequest
-	(*GetAuthorizationResponse)(nil),    // 5: wallet.v1.GetAuthorizationResponse
-	(*AcceptAuthorizationRequest)(nil),  // 6: wallet.v1.AcceptAuthorizationRequest
-	(*AcceptAuthorizationResponse)(nil), // 7: wallet.v1.AcceptAuthorizationResponse
-	(*RejectAuthorizationRequest)(nil),  // 8: wallet.v1.RejectAuthorizationRequest
-	(*RejectAuthorizationResponse)(nil), // 9: wallet.v1.RejectAuthorizationResponse
-	(*CancelAuthorizationRequest)(nil),  // 10: wallet.v1.CancelAuthorizationRequest
-	(*CancelAuthorizationResponse)(nil), // 11: wallet.v1.CancelAuthorizationResponse
-	(*Authorization)(nil),               // 12: wallet.v1.Authorization
-	(*AutomaticCharge)(nil),             // 13: wallet.v1.AutomaticCharge
-	(*timestamppb.Timestamp)(nil),       // 14: google.protobuf.Timestamp
+	(AuthorizationStatus)(0),              // 0: wallet.v1.AuthorizationStatus
+	(AutomaticChargeStatus)(0),            // 1: wallet.v1.AutomaticChargeStatus
+	(RecurrenceOfferStatus)(0),            // 2: wallet.v1.RecurrenceOfferStatus
+	(*ListAuthorizationsRequest)(nil),     // 3: wallet.v1.ListAuthorizationsRequest
+	(*ListAuthorizationsResponse)(nil),    // 4: wallet.v1.ListAuthorizationsResponse
+	(*GetAuthorizationRequest)(nil),       // 5: wallet.v1.GetAuthorizationRequest
+	(*GetAuthorizationResponse)(nil),      // 6: wallet.v1.GetAuthorizationResponse
+	(*AcceptAuthorizationRequest)(nil),    // 7: wallet.v1.AcceptAuthorizationRequest
+	(*AcceptAuthorizationResponse)(nil),   // 8: wallet.v1.AcceptAuthorizationResponse
+	(*RejectAuthorizationRequest)(nil),    // 9: wallet.v1.RejectAuthorizationRequest
+	(*RejectAuthorizationResponse)(nil),   // 10: wallet.v1.RejectAuthorizationResponse
+	(*CancelAuthorizationRequest)(nil),    // 11: wallet.v1.CancelAuthorizationRequest
+	(*CancelAuthorizationResponse)(nil),   // 12: wallet.v1.CancelAuthorizationResponse
+	(*Authorization)(nil),                 // 13: wallet.v1.Authorization
+	(*AutomaticCharge)(nil),               // 14: wallet.v1.AutomaticCharge
+	(*RecurrenceOffer)(nil),               // 15: wallet.v1.RecurrenceOffer
+	(*AcceptRecurrenceOfferRequest)(nil),  // 16: wallet.v1.AcceptRecurrenceOfferRequest
+	(*AcceptRecurrenceOfferResponse)(nil), // 17: wallet.v1.AcceptRecurrenceOfferResponse
+	(*timestamppb.Timestamp)(nil),         // 18: google.protobuf.Timestamp
 }
 var file_wallet_v1_automatic_proto_depIdxs = []int32{
-	12, // 0: wallet.v1.ListAuthorizationsResponse.authorizations:type_name -> wallet.v1.Authorization
-	12, // 1: wallet.v1.GetAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
-	13, // 2: wallet.v1.GetAuthorizationResponse.charges:type_name -> wallet.v1.AutomaticCharge
-	12, // 3: wallet.v1.AcceptAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
-	12, // 4: wallet.v1.RejectAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
-	12, // 5: wallet.v1.CancelAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
+	13, // 0: wallet.v1.ListAuthorizationsResponse.authorizations:type_name -> wallet.v1.Authorization
+	13, // 1: wallet.v1.GetAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
+	14, // 2: wallet.v1.GetAuthorizationResponse.charges:type_name -> wallet.v1.AutomaticCharge
+	13, // 3: wallet.v1.AcceptAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
+	13, // 4: wallet.v1.RejectAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
+	13, // 5: wallet.v1.CancelAuthorizationResponse.authorization:type_name -> wallet.v1.Authorization
 	0,  // 6: wallet.v1.Authorization.status:type_name -> wallet.v1.AuthorizationStatus
-	14, // 7: wallet.v1.Authorization.expires_at:type_name -> google.protobuf.Timestamp
-	14, // 8: wallet.v1.Authorization.confirmed_at:type_name -> google.protobuf.Timestamp
-	14, // 9: wallet.v1.Authorization.created_at:type_name -> google.protobuf.Timestamp
-	14, // 10: wallet.v1.Authorization.updated_at:type_name -> google.protobuf.Timestamp
+	18, // 7: wallet.v1.Authorization.expires_at:type_name -> google.protobuf.Timestamp
+	18, // 8: wallet.v1.Authorization.confirmed_at:type_name -> google.protobuf.Timestamp
+	18, // 9: wallet.v1.Authorization.created_at:type_name -> google.protobuf.Timestamp
+	18, // 10: wallet.v1.Authorization.updated_at:type_name -> google.protobuf.Timestamp
 	1,  // 11: wallet.v1.AutomaticCharge.status:type_name -> wallet.v1.AutomaticChargeStatus
-	14, // 12: wallet.v1.AutomaticCharge.received_at:type_name -> google.protobuf.Timestamp
-	14, // 13: wallet.v1.AutomaticCharge.updated_at:type_name -> google.protobuf.Timestamp
-	2,  // 14: wallet.v1.AutomaticService.ListAuthorizations:input_type -> wallet.v1.ListAuthorizationsRequest
-	4,  // 15: wallet.v1.AutomaticService.GetAuthorization:input_type -> wallet.v1.GetAuthorizationRequest
-	6,  // 16: wallet.v1.AutomaticService.AcceptAuthorization:input_type -> wallet.v1.AcceptAuthorizationRequest
-	8,  // 17: wallet.v1.AutomaticService.RejectAuthorization:input_type -> wallet.v1.RejectAuthorizationRequest
-	10, // 18: wallet.v1.AutomaticService.CancelAuthorization:input_type -> wallet.v1.CancelAuthorizationRequest
-	3,  // 19: wallet.v1.AutomaticService.ListAuthorizations:output_type -> wallet.v1.ListAuthorizationsResponse
-	5,  // 20: wallet.v1.AutomaticService.GetAuthorization:output_type -> wallet.v1.GetAuthorizationResponse
-	7,  // 21: wallet.v1.AutomaticService.AcceptAuthorization:output_type -> wallet.v1.AcceptAuthorizationResponse
-	9,  // 22: wallet.v1.AutomaticService.RejectAuthorization:output_type -> wallet.v1.RejectAuthorizationResponse
-	11, // 23: wallet.v1.AutomaticService.CancelAuthorization:output_type -> wallet.v1.CancelAuthorizationResponse
-	19, // [19:24] is the sub-list for method output_type
-	14, // [14:19] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	18, // 12: wallet.v1.AutomaticCharge.received_at:type_name -> google.protobuf.Timestamp
+	18, // 13: wallet.v1.AutomaticCharge.updated_at:type_name -> google.protobuf.Timestamp
+	18, // 14: wallet.v1.RecurrenceOffer.expires_at:type_name -> google.protobuf.Timestamp
+	2,  // 15: wallet.v1.AcceptRecurrenceOfferResponse.status:type_name -> wallet.v1.RecurrenceOfferStatus
+	13, // 16: wallet.v1.AcceptRecurrenceOfferResponse.authorization:type_name -> wallet.v1.Authorization
+	3,  // 17: wallet.v1.AutomaticService.ListAuthorizations:input_type -> wallet.v1.ListAuthorizationsRequest
+	5,  // 18: wallet.v1.AutomaticService.GetAuthorization:input_type -> wallet.v1.GetAuthorizationRequest
+	7,  // 19: wallet.v1.AutomaticService.AcceptAuthorization:input_type -> wallet.v1.AcceptAuthorizationRequest
+	9,  // 20: wallet.v1.AutomaticService.RejectAuthorization:input_type -> wallet.v1.RejectAuthorizationRequest
+	11, // 21: wallet.v1.AutomaticService.CancelAuthorization:input_type -> wallet.v1.CancelAuthorizationRequest
+	16, // 22: wallet.v1.AutomaticService.AcceptRecurrenceOffer:input_type -> wallet.v1.AcceptRecurrenceOfferRequest
+	4,  // 23: wallet.v1.AutomaticService.ListAuthorizations:output_type -> wallet.v1.ListAuthorizationsResponse
+	6,  // 24: wallet.v1.AutomaticService.GetAuthorization:output_type -> wallet.v1.GetAuthorizationResponse
+	8,  // 25: wallet.v1.AutomaticService.AcceptAuthorization:output_type -> wallet.v1.AcceptAuthorizationResponse
+	10, // 26: wallet.v1.AutomaticService.RejectAuthorization:output_type -> wallet.v1.RejectAuthorizationResponse
+	12, // 27: wallet.v1.AutomaticService.CancelAuthorization:output_type -> wallet.v1.CancelAuthorizationResponse
+	17, // 28: wallet.v1.AutomaticService.AcceptRecurrenceOffer:output_type -> wallet.v1.AcceptRecurrenceOfferResponse
+	23, // [23:29] is the sub-list for method output_type
+	17, // [17:23] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_wallet_v1_automatic_proto_init() }
@@ -1156,8 +1621,8 @@ func file_wallet_v1_automatic_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wallet_v1_automatic_proto_rawDesc), len(file_wallet_v1_automatic_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   12,
+			NumEnums:      3,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

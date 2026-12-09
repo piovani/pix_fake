@@ -14,12 +14,14 @@ var _ automatic.Store = (*Repository)(nil)
 
 const recurrenceColumns = `id, participant, request_id, account, branch, account_type, creditor_name, creditor_tax_id, payer_ispb,
 	payer_branch, payer_account, payer_tax_id, frequency, first_date, final_date, amount_cents, floor_cents, contract, description,
-	status, reason, cancelled_by, confirmation_id, payer_city, created_at, expires_at, updated_at`
+	status, reason, cancelled_by, confirmation_id, payer_city, created_at, expires_at, updated_at, journey, location_token,
+	charge_txid, static_key, static_amount_cents, debtor_name, debtor_tax_id`
 
 func recurrenceArgs(r automatic.Recurrence) []any {
 	return []any{r.ID, r.Participant, r.RequestID, r.Account, r.Branch, r.AccountType, r.CreditorName, r.CreditorTaxID, r.PayerISPB,
 		r.PayerBranch, r.PayerAccount, r.PayerTaxID, r.Frequency, r.FirstDate, r.FinalDate, r.AmountCents, r.FloorCents, r.Contract,
-		r.Description, r.Status, r.Reason, r.CancelledBy, r.ConfirmationID, r.PayerCity, r.CreatedAt, r.ExpiresAt, r.UpdatedAt}
+		r.Description, r.Status, r.Reason, r.CancelledBy, r.ConfirmationID, r.PayerCity, r.CreatedAt, r.ExpiresAt, r.UpdatedAt,
+		r.Journey, r.Token, r.ChargeTxID, r.StaticKey, r.StaticAmountCents, r.DebtorName, r.DebtorTaxID}
 }
 
 func scanRecurrence(row pgx.Row) (automatic.Recurrence, error) {
@@ -27,7 +29,8 @@ func scanRecurrence(row pgx.Row) (automatic.Recurrence, error) {
 	err := row.Scan(&r.ID, &r.Participant, &r.RequestID, &r.Account, &r.Branch, &r.AccountType, &r.CreditorName, &r.CreditorTaxID,
 		&r.PayerISPB, &r.PayerBranch, &r.PayerAccount, &r.PayerTaxID, &r.Frequency, &r.FirstDate, &r.FinalDate, &r.AmountCents,
 		&r.FloorCents, &r.Contract, &r.Description, &r.Status, &r.Reason, &r.CancelledBy, &r.ConfirmationID, &r.PayerCity,
-		&r.CreatedAt, &r.ExpiresAt, &r.UpdatedAt)
+		&r.CreatedAt, &r.ExpiresAt, &r.UpdatedAt, &r.Journey, &r.Token, &r.ChargeTxID, &r.StaticKey, &r.StaticAmountCents,
+		&r.DebtorName, &r.DebtorTaxID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return automatic.Recurrence{}, automatic.ErrNotFound
 	}
@@ -36,13 +39,18 @@ func scanRecurrence(row pgx.Row) (automatic.Recurrence, error) {
 
 func (r *Repository) CreateRecurrence(ctx context.Context, rec automatic.Recurrence) error {
 	_, err := r.pool.Exec(ctx, `INSERT INTO automatic_recurrences (`+recurrenceColumns+`)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)`,
 		recurrenceArgs(rec)...)
 	return uniqueAs(err, automatic.ErrExists)
 }
 
 func (r *Repository) Recurrence(ctx context.Context, id string) (automatic.Recurrence, error) {
 	return scanRecurrence(r.pool.QueryRow(ctx, `SELECT `+recurrenceColumns+` FROM automatic_recurrences WHERE id = $1`, id))
+}
+
+func (r *Repository) RecurrenceByToken(ctx context.Context, token string) (automatic.Recurrence, error) {
+	return scanRecurrence(r.pool.QueryRow(ctx, `SELECT `+recurrenceColumns+` FROM automatic_recurrences
+		WHERE location_token = $1 AND location_token <> ''`, token))
 }
 
 func (r *Repository) UpdateRecurrence(ctx context.Context, id string, change func(*automatic.Recurrence) bool) (automatic.Recurrence, error) {
@@ -60,7 +68,7 @@ func (r *Repository) UpdateRecurrence(ctx context.Context, id string, change fun
 	}
 	rec.ID = id
 	if _, err := tx.Exec(ctx, `UPDATE automatic_recurrences SET (`+recurrenceColumns+`) =
-		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) WHERE id = $1`,
+		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34) WHERE id = $1`,
 		recurrenceArgs(rec)...); err != nil {
 		return automatic.Recurrence{}, err
 	}

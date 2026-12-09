@@ -112,8 +112,14 @@ func (s *Service) fail(ctx context.Context, in Instruction, reason string) error
 }
 
 // Track follows the payments of the charges to their end: a settled one marks the charge PAID, a rejected one FAILED.
-// It returns how many it finished.
+// It also finishes the offers of QR codes (TrackOffers). It returns how many it finished.
 func (s *Service) Track(ctx context.Context) (int, error) {
+	offers, offersErr := s.TrackOffers(ctx)
+	charges, err := s.trackCharges(ctx)
+	return offers + charges, errors.Join(offersErr, err)
+}
+
+func (s *Service) trackCharges(ctx context.Context) (int, error) {
 	list, err := s.store.Unfinished(ctx, 100)
 	if err != nil {
 		return 0, err

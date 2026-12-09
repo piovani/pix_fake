@@ -3,6 +3,7 @@ syntax = "proto3";
 package wallet.v1;
 
 import "google/protobuf/timestamp.proto";
+import "wallet/v1/automatic.proto";
 
 option go_package = "pixfake/wallet/gen/wallet/v1;walletv1";
 
@@ -19,8 +20,10 @@ service PaymentService {
   // or formed, or the cash of a Pix Saque or Troco above the wallet's limit for the time of day), FAILED_PRECONDITION
   // (the charge was paid, removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain
   // "pixfake.wallet" tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND),
-  // UNIMPLEMENTED (composite QR codes, and a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
-  // location).
+  // UNIMPLEMENTED (a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
+  // location). A composite code (Pix Automático) comes with recurrence; one that only offers it has no resolution_id.
+  // When the code pays a charge with a due date or is static, a recurrence that cannot be read is left out; otherwise it
+  // is FAILED_PRECONDITION (no longer authorizable) or the errors above.
   rpc ResolveQRCode(ResolveQRCodeRequest) returns (ResolveQRCodeResponse);
 
   // CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
@@ -99,6 +102,8 @@ message ResolveQRCodeResponse {
   // Of a Pix Saque or Troco. amount_cents is purchase plus cash; when the payer chooses the cash (cash_editable),
   // amount_cents is 0 and the payment's amount is the purchase plus the cash typed.
   Withdrawal withdrawal = 12;
+  // Of a composite code: accept it with AutomaticService.AcceptRecurrenceOffer.
+  RecurrenceOffer recurrence = 13;
 }
 
 enum WithdrawalKind {

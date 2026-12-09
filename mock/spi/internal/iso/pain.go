@@ -93,6 +93,11 @@ func (m *Mandate) SetDebtor(taxID, ispb, branch, number string) {
 	m.DbtrAcct.ID.Othr.Number, m.DbtrAcct.ID.Othr.Branch = number, branch
 }
 
+// SetUltimateDebtor fills who owes, when it is not the payer.
+func (m *Mandate) SetUltimateDebtor(name, taxID string) {
+	m.UltmtDbtr = &NamedParty{Nm: name, ID: newPrvtID(taxID)}
+}
+
 // ProcessingDetail is a dated event of the recurrence (CRTN, CRAT, EXPR, UPDT, AUT1, CLTN...).
 type ProcessingDetail struct {
 	Type string `xml:"MndtPrcgTp"`

@@ -115,6 +115,9 @@ type QRResolution struct {
 	// Of a charge with a due date (cobv): its due date, a civil date, and how the amount was reached for today.
 	DueDate time.Time
 	Due     *pix.DueAmount
+
+	// Of a composite code: the recurrence offered.
+	Recurrence *RecurrenceOffer
 }
 
 // ResolveQRCode reads a BR Code and resolves its key as ResolveKey does; the payment then carries the code's txid and
@@ -122,10 +125,17 @@ type QRResolution struct {
 func (s *Service) ResolveQRCode(ctx context.Context, accountID, payload string) (QRResolution, error) {
 	code, err := brcode.Parse(payload)
 	switch {
-	case errors.Is(err, brcode.ErrUnsupported):
-		return QRResolution{}, fmt.Errorf("%w: %v", ErrQRCodeUnsupported, err)
 	case err != nil:
 		return QRResolution{}, fmt.Errorf("%w: %v", ErrQRCodeInvalid, err)
+	case code.Composite():
+		return s.resolveComposite(ctx, accountID, code)
+	}
+	return s.resolveCode(ctx, accountID, code)
+}
+
+// resolveCode resolves what a code pays.
+func (s *Service) resolveCode(ctx context.Context, accountID string, code brcode.Code) (QRResolution, error) {
+	switch {
 	case code.Dynamic():
 		return s.resolveCharge(ctx, accountID, code.URL)
 	case code.FSS != "":

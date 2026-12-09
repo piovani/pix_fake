@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
@@ -110,7 +112,24 @@ func (p *payments) Get(_ context.Context, id string) (payment.Payment, error) {
 	return payment.Payment{}, payment.ErrPaymentNotFound
 }
 
+func (p *payments) PaymentOfResolution(_ context.Context, resolutionID string) (payment.Payment, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	pay, ok := p.paid[resolutionID]
+	if ok {
+		pay.Status, pay.SubmittedAt = p.status, start
+		if p.status == payment.Settled {
+			pay.FinishedAt = start.Add(time.Minute)
+		}
+		if p.status == payment.Rejected {
+			pay.RejectCode = "AC06"
+		}
+	}
+	return pay, ok, nil
+}
+
 type fixture struct {
+	pool      *pgxpool.Pool
 	svc       *Service
 	store     *Postgres
 	bank      *bank
@@ -129,7 +148,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{
-		store: NewPostgres(pool), bank: &bank{}, clock: start,
+		pool: pool, store: NewPostgres(pool), bank: &bank{}, clock: start,
 		payments:  &payments{resolved: map[string]payment.Resolution{}, paid: map[string]payment.Payment{}, status: payment.Pending},
 		schedules: schedule.New(accounts, schedule.NewPostgres(pool)),
 	}
