@@ -229,7 +229,8 @@ sequenceDiagram
     S-->>K: pacs.002 ACSC
 ```
 
-A charge the authorization does not allow is answered `pain.014` `RJCT`; either side cancels with a `pain.011`.
+A charge the authorization does not allow is answered `pain.014` `RJCT`; either side cancels with a `pain.011`. Either
+side may also cancel one charge not yet settled with a `camt.055`, answered with a `camt.029`.
 
 ### The wallet as the receiver's PSP
 

@@ -68,17 +68,19 @@ func (r *Repository) UpdateRecurrence(ctx context.Context, id string, change fun
 }
 
 const instructionColumns = `end_to_end_id, participant, tx_id, mandate_id, date, amount_cents, purpose, message, status, reason,
-	created_at, updated_at`
+	created_at, updated_at, cancellation_id, cancellation_by, cancellation_reason, cancellation_status, cancellation_rejection`
 
 func instructionArgs(in automatic.Instruction) []any {
 	return []any{in.EndToEndID, in.Participant, in.TxID, in.MandateID, in.Date, in.AmountCents, in.Purpose, in.Message, in.Status,
-		in.Reason, in.CreatedAt, in.UpdatedAt}
+		in.Reason, in.CreatedAt, in.UpdatedAt, in.CancellationID, in.CancellationBy, in.CancellationReason, in.CancellationStatus,
+		in.CancellationRejection}
 }
 
 func scanInstruction(row pgx.Row) (automatic.Instruction, error) {
 	var in automatic.Instruction
 	err := row.Scan(&in.EndToEndID, &in.Participant, &in.TxID, &in.MandateID, &in.Date, &in.AmountCents, &in.Purpose, &in.Message,
-		&in.Status, &in.Reason, &in.CreatedAt, &in.UpdatedAt)
+		&in.Status, &in.Reason, &in.CreatedAt, &in.UpdatedAt, &in.CancellationID, &in.CancellationBy, &in.CancellationReason,
+		&in.CancellationStatus, &in.CancellationRejection)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return automatic.Instruction{}, automatic.ErrNotFound
 	}
@@ -87,7 +89,7 @@ func scanInstruction(row pgx.Row) (automatic.Instruction, error) {
 
 func (r *Repository) CreateInstruction(ctx context.Context, in automatic.Instruction) error {
 	_, err := r.pool.Exec(ctx, `INSERT INTO automatic_instructions (`+instructionColumns+`)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, instructionArgs(in)...)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, instructionArgs(in)...)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
 		return automatic.ErrNotFound // no such recurrence
@@ -116,7 +118,7 @@ func (r *Repository) UpdateInstruction(ctx context.Context, endToEndID string, c
 	}
 	in.EndToEndID = endToEndID
 	if _, err := tx.Exec(ctx, `UPDATE automatic_instructions SET (`+instructionColumns+`) =
-		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) WHERE end_to_end_id = $1`, instructionArgs(in)...); err != nil {
+		($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) WHERE end_to_end_id = $1`, instructionArgs(in)...); err != nil {
 		return automatic.Instruction{}, err
 	}
 	return in, tx.Commit(ctx)

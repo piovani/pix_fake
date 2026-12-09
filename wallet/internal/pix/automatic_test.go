@@ -114,7 +114,7 @@ func checkSchema(t *testing.T, body []byte) {
 		return
 	}
 	var env struct{ def string }
-	for _, def := range []string{msgPain009, msgPain011, msgPain012, msgPain013, msgPain014} {
+	for _, def := range []string{msgPain009, msgPain011, msgPain012, msgPain013, msgPain014, msgCamt055, msgCamt029} {
 		if strings.Contains(string(body), "<MsgDefIdr>"+def+"</MsgDefIdr>") {
 			env.def = def
 		}

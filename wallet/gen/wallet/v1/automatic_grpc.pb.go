@@ -24,6 +24,7 @@ const (
 	AutomaticService_AcceptAuthorization_FullMethodName = "/wallet.v1.AutomaticService/AcceptAuthorization"
 	AutomaticService_RejectAuthorization_FullMethodName = "/wallet.v1.AutomaticService/RejectAuthorization"
 	AutomaticService_CancelAuthorization_FullMethodName = "/wallet.v1.AutomaticService/CancelAuthorization"
+	AutomaticService_CancelCharge_FullMethodName        = "/wallet.v1.AutomaticService/CancelCharge"
 )
 
 // AutomaticServiceClient is the client API for AutomaticService service.
@@ -34,7 +35,8 @@ const (
 // recurrence of charges (pain.009); the request shows up here as PENDING until the customer accepts or rejects it, or it
 // expires. Once ACTIVE, each charge the company's PSP sends (pain.013) is checked against the authorization and
 // scheduled for its due date, or refused; the worker pays it on that date, trying again along the day while the
-// balance is short. The customer can cancel an authorization at any time; the charges not yet paid are dropped.
+// balance is short. The customer can cancel an authorization at any time, dropping the charges not yet paid, or one
+// charge up to the day before its date; the receiver's PSP may also cancel one of its charges.
 //
 // Dates are civil dates (YYYY-MM-DD) in Brasília (America/Sao_Paulo).
 type AutomaticServiceClient interface {
@@ -49,6 +51,9 @@ type AutomaticServiceClient interface {
 	RejectAuthorization(ctx context.Context, in *RejectAuthorizationRequest, opts ...grpc.CallOption) (*RejectAuthorizationResponse, error)
 	// CancelAuthorization cancels an active authorization. Errors: NOT_FOUND, FAILED_PRECONDITION.
 	CancelAuthorization(ctx context.Context, in *CancelAuthorizationRequest, opts ...grpc.CallOption) (*CancelAuthorizationResponse, error)
+	// CancelCharge cancels one scheduled charge, keeping the authorization. Only up to the day before its date, and not
+	// a new try after the due date (NTAG). Errors: NOT_FOUND, FAILED_PRECONDITION (not scheduled, or too late).
+	CancelCharge(ctx context.Context, in *CancelChargeRequest, opts ...grpc.CallOption) (*CancelChargeResponse, error)
 }
 
 type automaticServiceClient struct {
@@ -109,6 +114,16 @@ func (c *automaticServiceClient) CancelAuthorization(ctx context.Context, in *Ca
 	return out, nil
 }
 
+func (c *automaticServiceClient) CancelCharge(ctx context.Context, in *CancelChargeRequest, opts ...grpc.CallOption) (*CancelChargeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelChargeResponse)
+	err := c.cc.Invoke(ctx, AutomaticService_CancelCharge_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AutomaticServiceServer is the server API for AutomaticService service.
 // All implementations must embed UnimplementedAutomaticServiceServer
 // for forward compatibility.
@@ -117,7 +132,8 @@ func (c *automaticServiceClient) CancelAuthorization(ctx context.Context, in *Ca
 // recurrence of charges (pain.009); the request shows up here as PENDING until the customer accepts or rejects it, or it
 // expires. Once ACTIVE, each charge the company's PSP sends (pain.013) is checked against the authorization and
 // scheduled for its due date, or refused; the worker pays it on that date, trying again along the day while the
-// balance is short. The customer can cancel an authorization at any time; the charges not yet paid are dropped.
+// balance is short. The customer can cancel an authorization at any time, dropping the charges not yet paid, or one
+// charge up to the day before its date; the receiver's PSP may also cancel one of its charges.
 //
 // Dates are civil dates (YYYY-MM-DD) in Brasília (America/Sao_Paulo).
 type AutomaticServiceServer interface {
@@ -132,6 +148,9 @@ type AutomaticServiceServer interface {
 	RejectAuthorization(context.Context, *RejectAuthorizationRequest) (*RejectAuthorizationResponse, error)
 	// CancelAuthorization cancels an active authorization. Errors: NOT_FOUND, FAILED_PRECONDITION.
 	CancelAuthorization(context.Context, *CancelAuthorizationRequest) (*CancelAuthorizationResponse, error)
+	// CancelCharge cancels one scheduled charge, keeping the authorization. Only up to the day before its date, and not
+	// a new try after the due date (NTAG). Errors: NOT_FOUND, FAILED_PRECONDITION (not scheduled, or too late).
+	CancelCharge(context.Context, *CancelChargeRequest) (*CancelChargeResponse, error)
 	mustEmbedUnimplementedAutomaticServiceServer()
 }
 
@@ -156,6 +175,9 @@ func (UnimplementedAutomaticServiceServer) RejectAuthorization(context.Context, 
 }
 func (UnimplementedAutomaticServiceServer) CancelAuthorization(context.Context, *CancelAuthorizationRequest) (*CancelAuthorizationResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelAuthorization not implemented")
+}
+func (UnimplementedAutomaticServiceServer) CancelCharge(context.Context, *CancelChargeRequest) (*CancelChargeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelCharge not implemented")
 }
 func (UnimplementedAutomaticServiceServer) mustEmbedUnimplementedAutomaticServiceServer() {}
 func (UnimplementedAutomaticServiceServer) testEmbeddedByValue()                          {}
@@ -268,6 +290,24 @@ func _AutomaticService_CancelAuthorization_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AutomaticService_CancelCharge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelChargeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AutomaticServiceServer).CancelCharge(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AutomaticService_CancelCharge_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AutomaticServiceServer).CancelCharge(ctx, req.(*CancelChargeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AutomaticService_ServiceDesc is the grpc.ServiceDesc for AutomaticService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -294,6 +334,10 @@ var AutomaticService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelAuthorization",
 			Handler:    _AutomaticService_CancelAuthorization_Handler,
+		},
+		{
+			MethodName: "CancelCharge",
+			Handler:    _AutomaticService_CancelCharge_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

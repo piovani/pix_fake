@@ -231,4 +231,10 @@ send and read, as the receiver's PSP:
 | `pain.014` | never | `ACSP` schedules the instruction, `RJCT` refuses it with its reason |
 
 Not built: several recurrences or charges in one message (one is sent; all are read), `UltmtDbtr`, `Tax`, the journeys
-of a QR code (2 to 4), `camt.055`/`camt.029` (cancelling a scheduled payment).
+of a QR code (2 to 4).
+
+Cancelling one charge (`camt.055.spi.1.1`, answered with `camt.029.spi.1.2`, from `CAMT055.xlsx` and `CAMT029.xlsx`):
+the SPI forwards them from `Assgnr` (which must be the sender) to `Assgne`. Other shapes of these messages (a
+`PmtCxlId` not starting with `CA`, another processing type or status) are not supported (`admi.002`). The `camt.055` has
+the `CA` id, the `txid` and `EndToEndId` of the `pain.013`, the reason and `DHIP` (the payer's PSP informs) or `DHSR`
+(the receiver's PSP asks); the `camt.029` has `ACCR` (`DHAC`) or `RJCR` (`DHRC`) with its code.

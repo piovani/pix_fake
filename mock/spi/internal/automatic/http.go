@@ -76,6 +76,16 @@ type instructionView struct {
 	Reason     string    `json:"reason,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
+
+	Cancellation *cancellationView `json:"cancellation,omitempty"`
+}
+
+type cancellationView struct {
+	ID          string `json:"id"`
+	RequestedBy string `json:"requestedBy"`
+	Reason      string `json:"reason"`
+	Status      string `json:"status"`
+	Rejection   string `json:"rejection,omitempty"`
 }
 
 func viewOf(r Recurrence, list []Instruction) recurrenceView {
@@ -100,11 +110,16 @@ func viewOf(r Recurrence, list []Instruction) recurrenceView {
 }
 
 func instructionViewOf(in Instruction) instructionView {
-	return instructionView{
+	v := instructionView{
 		EndToEndID: in.EndToEndID, TxID: in.TxID, MandateID: in.MandateID, Date: in.Date, Amount: money(in.AmountCents),
 		Purpose: in.Purpose, Message: in.Message, Status: in.Status, Reason: in.Reason, CreatedAt: in.CreatedAt,
 		UpdatedAt: in.UpdatedAt,
 	}
+	if in.CancellationID != "" {
+		v.Cancellation = &cancellationView{ID: in.CancellationID, RequestedBy: in.CancellationBy, Reason: in.CancellationReason,
+			Status: in.CancellationStatus, Rejection: in.CancellationRejection}
+	}
+	return v
 }
 
 // Control serves the control routes of the simulated banks as receivers of the Pix Automático:
@@ -114,6 +129,7 @@ func instructionViewOf(in Instruction) instructionView {
 //	DELETE /mock/automatic/recurrences/{id}                cancel it (pain.011)
 //	POST   /mock/automatic/recurrences/{id}/instructions   send a charge (pain.013)
 //	GET    /mock/automatic/instructions/{endToEndId}       one charge
+//	DELETE /mock/automatic/instructions/{endToEndId}       ask the payer's PSP to cancel it (camt.055); ?reason=
 func (s *Service) Control() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /mock/automatic/recurrences", func(w http.ResponseWriter, r *http.Request) {
@@ -186,6 +202,21 @@ func (s *Service) Control() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, instructionViewOf(in))
+	})
+	mux.HandleFunc("DELETE /mock/automatic/instructions/{e2e}", func(w http.ResponseWriter, r *http.Request) {
+		in, err := s.CancelInstruction(r.Context(), r.PathValue("e2e"), r.URL.Query().Get("reason"))
+		if in.EndToEndID != "" && err != nil && !errors.Is(err, ErrConflict) {
+			s.log.ErrorContext(r.Context(), "send camt.055", "end_to_end_id", in.EndToEndID, "error", err)
+			err = nil
+		}
+		if err == nil {
+			in, err = s.store.Instruction(r.Context(), r.PathValue("e2e")) // the camt.029 may have arrived meanwhile
+		}
+		if status, ok := errorStatus(err); ok {
+			fail(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, instructionViewOf(in))
 	})
 	s.payerRoutes(mux)
 	return mux

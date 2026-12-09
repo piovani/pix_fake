@@ -274,9 +274,13 @@ func (s *Service) receive(ctx context.Context, bank, def string, body []byte) {
 		err = s.onRequest(ctx, bank, body)
 	case iso.Pain013ID:
 		err = s.onInstruction(ctx, bank, body)
+	case iso.Camt055ID:
+		err = s.onPaymentCancellation(ctx, bank, body)
+	case iso.Camt029ID:
+		err = s.onCancellationStatus(ctx, bank, body)
 	}
 	if err != nil {
-		s.log.ErrorContext(ctx, "simulated bank could not handle a pain message", "bank", bank, "type", def, "error", err)
+		s.log.ErrorContext(ctx, "simulated bank could not handle a Pix Automático message", "bank", bank, "type", def, "error", err)
 	}
 }
 

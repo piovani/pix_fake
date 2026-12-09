@@ -26,7 +26,6 @@ import (
 var (
 	ErrRecurrenceNotFound = errors.New("automatic: recurrence not found")
 	ErrRequestNotFound    = errors.New("automatic: recurrence request not found")
-	ErrChargeNotFound     = errors.New("automatic: recurring charge not found")
 	ErrUnavailable        = errors.New("automatic: the SPI did not take the message")
 )
 
