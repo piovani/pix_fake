@@ -67,6 +67,7 @@ func (r *Repository) ListAccounts(ctx context.Context) ([]pix.Account, error) {
 // Reset keeps the accounts, and the sequence of messages (no RESTART IDENTITY), so a stream token a client still holds
 // stays meaningful.
 func (r *Repository) Reset(ctx context.Context) error {
-	_, err := r.pool.Exec(ctx, `TRUNCATE messages, cursors, payments, reported_transactions, charges`)
+	_, err := r.pool.Exec(ctx, `TRUNCATE messages, cursors, payments, reported_transactions, charges, automatic_instructions, automatic_recurrences,
+		automatic_charges, automatic_authorizations`)
 	return err
 }

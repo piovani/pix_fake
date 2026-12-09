@@ -48,25 +48,29 @@ func (p *Postgres) SaveResolution(ctx context.Context, r Resolution) (Resolution
 	if err != nil {
 		return Resolution{}, err
 	}
+	withdrawal, err := marshalWithdrawal(r.Withdrawal)
+	if err != nil {
+		return Resolution{}, err
+	}
 	err = p.pool.QueryRow(ctx, `
 		INSERT INTO resolutions (account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id,
-			initiation, tx_id, amount_cents, charge_jws, charge_revision)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			initiation, tx_id, amount_cents, charge_jws, charge_revision, withdrawal, cash_editable)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		RETURNING id`, r.AccountID, r.Key, r.EndToEndID, payee, r.ExpiresAt, r.BookTransfer, nullable(r.PayeeAccountID),
-		r.Initiation, r.TxID, r.AmountCents, r.ChargeJWS, r.ChargeRevision).Scan(&r.ID)
+		r.Initiation, r.TxID, r.AmountCents, r.ChargeJWS, r.ChargeRevision, withdrawal, r.CashEditable).Scan(&r.ID)
 	return r, err
 }
 
 func (p *Postgres) Resolution(ctx context.Context, id string) (Resolution, bool, error) {
 	var r Resolution
-	var payee []byte
+	var payee, withdrawal []byte
 	var payeeAccount *string
 	err := p.pool.QueryRow(ctx, `
 		SELECT id, account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id, initiation, tx_id,
-			amount_cents, charge_jws, charge_revision
+			amount_cents, charge_jws, charge_revision, withdrawal, cash_editable
 		FROM resolutions WHERE id = $1`, id).
 		Scan(&r.ID, &r.AccountID, &r.Key, &r.EndToEndID, &payee, &r.ExpiresAt, &r.BookTransfer, &payeeAccount,
-			&r.Initiation, &r.TxID, &r.AmountCents, &r.ChargeJWS, &r.ChargeRevision)
+			&r.Initiation, &r.TxID, &r.AmountCents, &r.ChargeJWS, &r.ChargeRevision, &withdrawal, &r.CashEditable)
 	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") { // not found, or not a UUID
 		return Resolution{}, false, nil
 	}
@@ -74,27 +78,51 @@ func (p *Postgres) Resolution(ctx context.Context, id string) (Resolution, bool,
 		return Resolution{}, false, err
 	}
 	r.PayeeAccountID = deref(payeeAccount)
+	if r.Withdrawal, err = unmarshalWithdrawal(withdrawal); err != nil {
+		return Resolution{}, false, err
+	}
 	r.Payee, err = unmarshalPayee(payee)
 	return r, err == nil, err
+}
+
+func marshalWithdrawal(w *pix.Withdrawal) ([]byte, error) {
+	if w == nil {
+		return nil, nil
+	}
+	return json.Marshal(w)
+}
+
+func unmarshalWithdrawal(raw []byte) (*pix.Withdrawal, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var w pix.Withdrawal
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return nil, err
+	}
+	return &w, nil
 }
 
 const columns = `id, account_id, direction, type, status, amount_cents, end_to_end_id, resolution_id, reservation_id,
 	counterparty, message, reject_code, reject_reason, resource_id, submitted_at, created_at, finished_at,
 	report_status, report_sent_at, report_reason, original_payment_id, request_id, return_reason, initiation, tx_id,
-	received_key, (SELECT COALESCE(SUM(r.amount_cents), 0)::bigint FROM payments r
+	received_key, withdrawal, (SELECT COALESCE(SUM(r.amount_cents), 0)::bigint FROM payments r
 	 WHERE r.original_payment_id = payments.id AND r.status <> 'REJECTED')`
 
 func scan(row pgx.Row) (Payment, error) {
 	var p Payment
 	var direction, typ, status string
 	var resolution, reservation, resource, original, request *string
-	var counterparty []byte
+	var counterparty, withdrawal []byte
 	var submitted, finished, reportSent *time.Time
 	err := row.Scan(&p.ID, &p.AccountID, &direction, &typ, &status, &p.AmountCents, &p.EndToEndID, &resolution, &reservation,
 		&counterparty, &p.Message, &p.RejectCode, &p.RejectReason, &resource, &submitted, &p.CreatedAt, &finished,
 		&p.ReportStatus, &reportSent, &p.ReportReason, &original, &request, &p.ReturnReason, &p.Initiation, &p.TxID, &p.ReceivedKey,
-		&p.ReturnedCents)
+		&withdrawal, &p.ReturnedCents)
 	if err != nil {
+		return Payment{}, err
+	}
+	if p.Withdrawal, err = unmarshalWithdrawal(withdrawal); err != nil {
 		return Payment{}, err
 	}
 	p.Direction, p.Type, p.Status = Direction(direction), Type(typ), Status(status)
@@ -132,15 +160,20 @@ func (p *Postgres) Insert(ctx context.Context, in Payment) (Payment, bool, error
 	if err != nil {
 		return Payment{}, false, err
 	}
+	withdrawal, err := marshalWithdrawal(in.Withdrawal)
+	if err != nil {
+		return Payment{}, false, err
+	}
 	stored, err := scan(p.pool.QueryRow(ctx, `
 		INSERT INTO payments (account_id, direction, type, status, amount_cents, end_to_end_id, resolution_id, reservation_id,
-			counterparty, message, created_at, finished_at, original_payment_id, return_reason, initiation, tx_id, received_key)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+			counterparty, message, created_at, finished_at, original_payment_id, return_reason, initiation, tx_id, received_key,
+			withdrawal)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT DO NOTHING
 		RETURNING `+columns,
 		in.AccountID, string(in.Direction), string(in.Type), string(in.Status), in.AmountCents, in.EndToEndID,
 		nullable(in.ResolutionID), nullable(in.ReservationID), cp, in.Message, in.CreatedAt, nullTime(in.FinishedAt),
-		nullable(in.OriginalPaymentID), in.ReturnReason, in.Initiation, in.TxID, in.ReceivedKey))
+		nullable(in.OriginalPaymentID), in.ReturnReason, in.Initiation, in.TxID, in.ReceivedKey, withdrawal))
 	if errors.Is(err, pgx.ErrNoRows) { // the resolution already made a payment, or the EndToEndId already has one in this direction
 		existing, found, err := p.existingOf(ctx, in)
 		if err == nil && !found {

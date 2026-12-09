@@ -20,7 +20,7 @@ import (
 // lateDueDate is the last business day before today in Brasília: a charge due then is late today, whatever the weekday.
 func lateDueDate() time.Time {
 	d := pix.Today(time.Now()).AddDate(0, 0, -1)
-	for d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+	for !pix.BusinessDay(d) {
 		d = d.AddDate(0, 0, -1)
 	}
 	return d

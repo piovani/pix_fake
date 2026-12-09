@@ -57,10 +57,11 @@ type Accounts interface {
 }
 
 type Server struct {
-	charges  Charges
-	payments Payments
-	accounts Accounts
-	jwks     []byte
+	charges     Charges
+	payments    Payments
+	accounts    Accounts
+	recurrences Recurrences
+	jwks        []byte
 }
 
 func New(charges Charges, payments Payments, jwks []byte) *Server {
@@ -91,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v2/loc/{id}/txid", s.auth(s.unbindLoc))
 	mux.HandleFunc("GET /api/v2/pix", s.auth(s.listPix))
 	mux.HandleFunc("GET /api/v2/pix/{e2eid}", s.auth(s.getPix))
+	s.recurrenceRoutes(mux)
 	mux.HandleFunc("GET /qr/v2/cob/{token}", s.location)
 	mux.HandleFunc("GET /qr/v2/cobv/{token}", s.dueLocation)
 	mux.HandleFunc("GET /qr/v2/jwks", func(w http.ResponseWriter, _ *http.Request) {
@@ -135,8 +137,9 @@ type calendario struct {
 }
 
 type valor struct {
-	Original            *string `json:"original,omitempty"`
-	ModalidadeAlteracao *int    `json:"modalidadeAlteracao,omitempty"`
+	Original            *string       `json:"original,omitempty"`
+	ModalidadeAlteracao *int          `json:"modalidadeAlteracao,omitempty"`
+	Retirada            *pix.Retirada `json:"retirada,omitempty"`
 }
 
 type cobBody struct {
@@ -170,6 +173,22 @@ type pixView struct {
 		CPF  string `json:"cpf,omitempty"`
 		CNPJ string `json:"cnpj,omitempty"`
 	} `json:"pagador,omitempty"`
+	ComponentesValor *componentesValor `json:"componentesValor,omitempty"`
+}
+
+// componentesValor splits the amount of a Pix Saque or Troco received (Pix.componentesValor of the API Pix).
+type componentesValor struct {
+	Original *struct {
+		Valor string `json:"valor"`
+	} `json:"original,omitempty"`
+	Saque *componenteRetirada `json:"saque,omitempty"`
+	Troco *componenteRetirada `json:"troco,omitempty"`
+}
+
+type componenteRetirada struct {
+	Valor                     string `json:"valor"`
+	ModalidadeAgente          string `json:"modalidadeAgente"`
+	PrestadorDeServicoDeSaque string `json:"prestadorDeServicoDeSaque"`
 }
 
 type cobView struct {
@@ -184,8 +203,9 @@ type cobView struct {
 	Status   string       `json:"status"`
 	Devedor  *pix.Devedor `json:"devedor,omitempty"`
 	Valor    struct {
-		Original            string `json:"original"`
-		ModalidadeAlteracao int    `json:"modalidadeAlteracao"`
+		Original            string        `json:"original"`
+		ModalidadeAlteracao int           `json:"modalidadeAlteracao"`
+		Retirada            *pix.Retirada `json:"retirada,omitempty"`
 	} `json:"valor"`
 	Chave              string              `json:"chave"`
 	SolicitacaoPagador string              `json:"solicitacaoPagador,omitempty"`
@@ -225,6 +245,7 @@ func (s *Server) createCob(w http.ResponseWriter, r *http.Request, accountID, tx
 		return
 	}
 	in.Editable = b.Valor.ModalidadeAlteracao != nil && *b.Valor.ModalidadeAlteracao == 1
+	in.Withdrawal = b.Valor.Retirada
 	in.Key, in.Debtor = *b.Chave, b.Devedor
 	if b.SolicitacaoPagador != nil {
 		in.PayerRequest = *b.SolicitacaoPagador
@@ -271,6 +292,9 @@ func (s *Server) patchCob(w http.ResponseWriter, r *http.Request, accountID stri
 		if b.Valor.ModalidadeAlteracao != nil {
 			e := *b.Valor.ModalidadeAlteracao == 1
 			rev.Editable = &e
+		}
+		if b.Valor.Retirada != nil {
+			rev.Withdrawal = &b.Valor.Retirada
 		}
 	}
 	if b.Loc != nil {
@@ -396,6 +420,7 @@ func (s *Server) cobView(r *http.Request, c cob.Charge) (cobView, error) {
 	if c.Editable {
 		v.Valor.ModalidadeAlteracao = 1
 	}
+	v.Valor.Retirada = c.Withdrawal
 	v.Chave, v.SolicitacaoPagador, v.InfoAdicionais = c.Key, c.PayerRequest, c.Info
 	for _, p := range c.Paid {
 		v.Pix = append(v.Pix, toPix(p))
@@ -692,6 +717,16 @@ func toPix(p payment.Payment) pixView {
 			v.Pagador.CPF = c.TaxID
 		} else {
 			v.Pagador.CNPJ = c.TaxID
+		}
+	}
+	if w := p.Withdrawal; w != nil {
+		r := &componenteRetirada{Valor: cob.Amount(w.CashCents), ModalidadeAgente: w.AgentMode, PrestadorDeServicoDeSaque: w.Facilitator}
+		v.ComponentesValor = &componentesValor{Saque: r}
+		if w.Change() {
+			v.ComponentesValor = &componentesValor{Troco: r}
+			v.ComponentesValor.Original = &struct {
+				Valor string `json:"valor"`
+			}{cob.Amount(w.PurchaseCents)}
 		}
 	}
 	return v

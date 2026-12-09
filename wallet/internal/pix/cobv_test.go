@@ -59,6 +59,69 @@ func TestValidMunicipality(t *testing.T) {
 	}
 }
 
+func TestEasterSunday(t *testing.T) {
+	for y, want := range map[int]string{2024: "2024-03-31", 2025: "2025-04-20", 2026: "2026-04-05", 2027: "2027-03-28"} {
+		if got := FormatDate(easterSunday(y)); got != want {
+			t.Errorf("easterSunday(%d) = %s; want %s", y, got, want)
+		}
+	}
+}
+
+func TestBusinessDay(t *testing.T) {
+	tests := map[string]bool{
+		"2026-04-02": true,  // Thursday
+		"2026-04-03": false, // Good Friday
+		"2026-04-06": true,  // Monday after Easter
+		"2026-02-13": true,  // Friday before Carnival
+		"2026-02-16": false, // Carnival Monday
+		"2026-02-17": false, // Carnival Tuesday
+		"2026-02-18": true,
+		"2026-04-21": false, // Tiradentes, a Tuesday
+		"2026-06-04": false, // Corpus Christi, Easter + 60
+		"2026-12-25": false,
+		"2023-11-20": true,  // Consciência Negra was not a holiday before 2024
+		"2024-11-20": false, // nor in a Wednesday from 2024
+		"2027-02-08": false,
+		"2027-02-09": false,
+		"2027-02-10": true,
+		"2027-03-26": false,
+	}
+	for d, want := range tests {
+		if got := BusinessDay(date(d)); got != want {
+			t.Errorf("BusinessDay(%s) = %v; want %v", d, got, want)
+		}
+	}
+}
+
+func TestDueOnHolidayMovesToBusinessDay(t *testing.T) {
+	if got := FormatDate(NextBusinessDay(date("2026-04-03"))); got != "2026-04-06" {
+		t.Errorf("NextBusinessDay(Good Friday) = %s", got)
+	}
+	if got := FormatDate(LastPayableDay(date("2026-12-25"), 0)); got != "2026-12-28" {
+		t.Errorf("LastPayableDay(Christmas, 0) = %s", got)
+	}
+	// Due on Friday 5 February 2027, the Carnival Monday and Tuesday are not business days: validity of 3 ends on Wednesday.
+	if got := FormatDate(LastPayableDay(date("2027-02-05"), 3)); got != "2027-02-10" {
+		t.Errorf("LastPayableDay(before Carnival, 3) = %s", got)
+	}
+	terms := DueTerms{Multa: &DueTerm{2, "2.00"}, Juros: &DueTerm{1, "1.00"}}
+	if got := terms.Amount(10000, date("2026-04-03"), date("2026-04-06")); got != (DueAmount{Original: 10000, Final: 10000}) {
+		t.Errorf("paid the business day after Good Friday = %+v", got)
+	}
+	if got := terms.Amount(10000, date("2026-04-03"), date("2026-04-07")); got != (DueAmount{Original: 10000, Fine: 200, Interest: 100, Final: 10300}) {
+		t.Errorf("paid a day late from Good Friday = %+v", got)
+	}
+}
+
+func TestDueAmountSkipsCarnival(t *testing.T) {
+	terms := DueTerms{Multa: &DueTerm{2, "2.00"}, Juros: &DueTerm{5, "1.00"}}
+	// Friday to Wednesday: one business day late, the two Carnival days are not counted.
+	want := DueAmount{Original: 10000, Fine: 200, Interest: 100, Final: 10300}
+	if got := terms.Amount(10000, date("2027-02-05"), date("2027-02-10")); got != want {
+		t.Errorf("Amount = %+v; want %+v", got, want)
+	}
+}
+
 func TestDueAmount(t *testing.T) {
 	due := date("2020-12-10") // a Thursday
 	tests := []struct {

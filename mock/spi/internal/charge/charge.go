@@ -69,6 +69,9 @@ type Charge struct {
 	Terms            string // the JSON of DueTerms: multa, juros, abatimento, desconto
 	DebtorName       string
 	DebtorTaxID      string
+
+	// Of a Pix Saque or Pix Troco only.
+	Withdrawal Withdrawal
 }
 
 // Due tells a charge with a due date.
@@ -161,6 +164,9 @@ type Input struct {
 	Terms            DueTerms
 	DebtorName       string
 	DebtorTaxID      string // CPF or CNPJ
+
+	// A Pix Saque or Pix Troco when Withdrawal.Kind is set; the facilitator defaults to the bank.
+	Withdrawal Withdrawal
 }
 
 // Create makes a charge and returns it with its BR Code.
@@ -170,7 +176,7 @@ func (s *Service) Create(ctx context.Context, in Input) (Charge, string, error) 
 		return Charge{}, "", fmt.Errorf("%w: participant must be a simulated bank", ErrInvalid)
 	case in.Key == "" || len(in.Key) > 77:
 		return Charge{}, "", fmt.Errorf("%w: key required, up to 77 characters", ErrInvalid)
-	case in.AmountCents < 0 || (in.AmountCents == 0 && !in.Editable):
+	case in.AmountCents < 0 || (in.AmountCents == 0 && !in.Editable && in.Withdrawal.Kind != KindSaque):
 		return Charge{}, "", fmt.Errorf("%w: amount must be positive unless the payer may change it", ErrInvalid)
 	case in.TxID != "" && !txIDPattern.MatchString(in.TxID):
 		return Charge{}, "", fmt.Errorf("%w: txid has 26 to 35 letters and digits", ErrInvalid)
@@ -181,6 +187,9 @@ func (s *Service) Create(ctx context.Context, in Input) (Charge, string, error) 
 	}
 	due, err := checkDue(in)
 	if err != nil {
+		return Charge{}, "", err
+	}
+	if err := checkWithdrawal(&in); err != nil {
 		return Charge{}, "", err
 	}
 	acct, err := s.accounts.GetAccount(ctx, in.Participant, in.Account)
@@ -203,6 +212,7 @@ func (s *Service) Create(ctx context.Context, in Input) (Charge, string, error) 
 		Participant: in.Participant, TxID: in.TxID, Token: randomText(tokenLen), Account: acct.Number, Name: acct.HolderName,
 		Key: in.Key, AmountCents: in.AmountCents, Editable: in.Editable, Expiration: in.Expiration,
 		PayerRequest: in.PayerRequest, Status: Active, CreatedAt: s.now().UTC().Truncate(time.Millisecond),
+		Withdrawal: in.Withdrawal,
 	}
 	if c.TxID == "" {
 		c.TxID = randomText(32)

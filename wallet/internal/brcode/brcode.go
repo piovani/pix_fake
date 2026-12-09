@@ -11,10 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-var (
-	ErrInvalid     = errors.New("brcode: invalid")
-	ErrUnsupported = errors.New("brcode: not supported")
-)
+var ErrInvalid = errors.New("brcode: invalid")
 
 const (
 	GUI = "br.gov.bcb.pix"
@@ -33,13 +30,19 @@ const (
 var (
 	txIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
 	amountPattern = regexp.MustCompile(`^[0-9]{1,10}(\.[0-9]{1,2})?$`)
+	ispbPattern   = regexp.MustCompile(`^[0-9]{8}$`)
 )
 
-// Code is a static QR code (Key set) or a dynamic one (URL set, the location of the charge's payload).
+// Code is a static QR code (Key set) or a dynamic one (URL set, the location of the charge's payload). A composite code
+// (RecURL set, section 2.8) offers a recurrence of the Pix Automático, with either of those payments or with none.
 type Code struct {
 	Key  string
 	Info string // infoAdicional, shown to the payer
 	URL  string // without the protocol
+	// RecURL is the location of the recurrence's payload, without the protocol.
+	RecURL string
+	// FSS is the ISPB of the withdrawal service facilitator: a static code that has one is of a Pix Saque (section 2.6.1).
+	FSS string
 	// 0 lets the payer type it. In a dynamic code the payload's amount prevails.
 	AmountCents int64
 	// The receiver's reconciliation id; empty is "***". In a dynamic code the payload's txid prevails.
@@ -52,6 +55,8 @@ type Code struct {
 }
 
 func (c Code) Dynamic() bool { return c.URL != "" }
+
+func (c Code) Composite() bool { return c.RecURL != "" }
 
 // Name is the holder's name as the BR Code takes it. The cut can leave a space at its end, which TrimSpace drops.
 func Name(s string) string {
@@ -76,14 +81,17 @@ func Encode(c Code) (string, error) {
 	field(&account, "00", GUI)
 	if c.Dynamic() {
 		field(&account, "25", c.URL)
-	} else {
+	} else if c.Key != "" {
 		field(&account, "01", c.Key)
 		if c.Info != "" {
 			field(&account, "02", c.Info)
 		}
+		if c.FSS != "" {
+			field(&account, "03", c.FSS)
+		}
 	}
 	if account.Len() > maxTemplate {
-		return "", fmt.Errorf("%w: key and info do not fit in %d characters", ErrInvalid, maxTemplate)
+		return "", fmt.Errorf("%w: key, info and fss do not fit in %d characters", ErrInvalid, maxTemplate)
 	}
 
 	var b strings.Builder
@@ -107,16 +115,30 @@ func Encode(c Code) (string, error) {
 	var extra strings.Builder
 	field(&extra, "05", txID)
 	field(&b, "62", extra.String())
+	if c.Composite() {
+		var rec strings.Builder
+		field(&rec, "00", GUI)
+		field(&rec, "25", c.RecURL)
+		field(&b, "80", rec.String())
+	}
 	b.WriteString("6304")
 	return b.String() + crcOf(b.String()), nil
 }
 
 func (c Code) check() error {
 	switch {
-	case c.Dynamic() && (c.Key != "" || c.Info != ""):
+	case c.Dynamic() && (c.Key != "" || c.Info != "" || c.FSS != ""):
 		return fmt.Errorf("%w: a dynamic code carries the URL only", ErrInvalid)
-	case !c.Dynamic() && c.Key == "":
+	case !c.Dynamic() && c.Key == "" && !c.Composite():
 		return fmt.Errorf("%w: key or URL required", ErrInvalid)
+	case c.Key == "" && (c.Info != "" || c.FSS != ""):
+		return fmt.Errorf("%w: info and fss go with a key", ErrInvalid)
+	case c.Composite() && c.FSS != "":
+		return fmt.Errorf("%w: a composite code has no Pix Saque", ErrInvalid)
+	case len(c.RecURL) > MaxURL || strings.Contains(c.RecURL, "://"):
+		return fmt.Errorf("%w: recurrence URL without protocol, up to %d characters", ErrInvalid, MaxURL)
+	case c.FSS != "" && !ispbPattern.MatchString(c.FSS):
+		return fmt.Errorf("%w: fss is the ISPB of 8 digits", ErrInvalid)
 	case len(c.Key) > MaxKey:
 		return fmt.Errorf("%w: key over %d characters", ErrInvalid, MaxKey)
 	case len(c.URL) > MaxURL || strings.Contains(c.URL, "://"):
@@ -132,7 +154,7 @@ func (c Code) check() error {
 	case len(c.MCC) != 4 || !digits(c.MCC):
 		return fmt.Errorf("%w: MCC has 4 digits", ErrInvalid)
 	}
-	for _, s := range []string{c.Key, c.Info, c.URL, c.Name, c.City} {
+	for _, s := range []string{c.Key, c.Info, c.URL, c.RecURL, c.Name, c.City} {
 		if !printable(s) {
 			return fmt.Errorf("%w: only printable ASCII", ErrInvalid)
 		}
@@ -140,7 +162,7 @@ func (c Code) check() error {
 	return nil
 }
 
-// Parse reads a payload. Composite codes (recurrence) and Pix Saque are ErrUnsupported.
+// Parse reads a payload.
 func Parse(payload string) (Code, error) {
 	payload = strings.TrimSpace(payload)
 	if !printable(payload) {
@@ -186,8 +208,8 @@ func Parse(payload string) (Code, error) {
 			}
 			pix = pix || ok
 		case id >= 80 && id <= 99:
-			if sub, err := tlv(f.value); err == nil && len(sub) > 0 && sub[0].id == "00" && strings.EqualFold(sub[0].value, GUI) {
-				return Code{}, fmt.Errorf("%w: composite QR codes (Pix Automático)", ErrUnsupported)
+			if err := c.recurrence(f.value); err != nil {
+				return Code{}, err
 			}
 		case f.id == "52":
 			c.MCC = f.value
@@ -242,14 +264,13 @@ func (c *Code) account(v string) (bool, error) {
 		case "02":
 			c.Info = f.value
 		case "03":
-			return false, fmt.Errorf("%w: Pix Saque (fss)", ErrUnsupported)
+			c.FSS = f.value
 		case "25":
 			c.URL = f.value
 		}
 	}
+	// neither is a composite code that only offers a recurrence: check refuses it otherwise
 	switch {
-	case c.Key == "" && c.URL == "":
-		return false, fmt.Errorf("%w: Pix template without key or URL", ErrInvalid)
 	case c.Key != "" && c.URL != "":
 		return false, fmt.Errorf("%w: Pix template with both key and URL", ErrInvalid)
 	case len(c.Key) > MaxKey || len(c.URL) > MaxURL:
@@ -258,6 +279,28 @@ func (c *Code) account(v string) (bool, error) {
 		return false, fmt.Errorf("%w: URL must come without protocol", ErrInvalid)
 	}
 	return true, nil
+}
+
+// recurrence reads an unreserved template; one of another GUI is not read.
+func (c *Code) recurrence(v string) error {
+	sub, err := tlv(v)
+	if err != nil || len(sub) == 0 || sub[0].id != "00" || !strings.EqualFold(sub[0].value, GUI) {
+		return nil
+	}
+	url := ""
+	for _, f := range sub[1:] {
+		if f.id == "25" {
+			url = f.value
+		}
+	}
+	switch {
+	case url == "":
+		return fmt.Errorf("%w: recurrence template without URL", ErrInvalid)
+	case c.RecURL != "":
+		return fmt.Errorf("%w: two recurrence templates", ErrInvalid)
+	}
+	c.RecURL = url
+	return nil
 }
 
 func (c *Code) additional(v string) error {

@@ -61,3 +61,16 @@ func TestLoadCobV(t *testing.T) {
 		t.Fatalf("overrides: got %q %v", c.PayerMunicipality, c.CobVAllowPastDue)
 	}
 }
+
+func TestLoadWithdrawalLimits(t *testing.T) {
+	t.Setenv("WALLET_WITHDRAWAL_DAY_LIMIT_CENTS", "")
+	t.Setenv("WALLET_WITHDRAWAL_NIGHT_LIMIT_CENTS", "")
+	if c := Load(); c.WithdrawalDayLimitCents != 50000 || c.WithdrawalNightLimitCents != 10000 {
+		t.Fatalf("defaults: got %d %d", c.WithdrawalDayLimitCents, c.WithdrawalNightLimitCents)
+	}
+	t.Setenv("WALLET_WITHDRAWAL_DAY_LIMIT_CENTS", "30000")
+	t.Setenv("WALLET_WITHDRAWAL_NIGHT_LIMIT_CENTS", "abc")
+	if c := Load(); c.WithdrawalDayLimitCents != 30000 || c.WithdrawalNightLimitCents != 10000 {
+		t.Fatalf("overrides: got %d %d", c.WithdrawalDayLimitCents, c.WithdrawalNightLimitCents)
+	}
+}

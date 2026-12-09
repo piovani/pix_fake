@@ -1,11 +1,11 @@
-// Command worker is the wallet's second process. It applies what the SPI stream says about the payments the wallet sent,
-// and runs the periodic jobs: resend what the SPI did not take, finish interrupted book transfers, report them,
+// Command worker is the wallet's second process. It applies what the SPI stream says about the payments the wallet
+// sent, and runs the periodic jobs: resend what the SPI did not take, finish interrupted book transfers, report them,
 // reconcile the wallet's keys with the DICT every 6 hours, and execute the scheduled payments that are due (Pix
-// Agendado). It also answers the payments and returns other banks send to the wallet and credits them when the SPI
-// settles. For the MED, it follows the infraction reports and refunds the DICT has against the wallet: blocks the money
-// reported, and returns it when a refund asks; and the contests of its customers: reports them (or opens a funds
-// recovery), asks for the refund when the other bank agrees, and records what came back. The DICT's event
-// notifications tell it when a funds recovery moves on.
+// Agendado) and the charges of the Pix Automático. It also answers the payments and returns other banks send to the
+// wallet and credits them when the SPI settles. For the MED, it follows the infraction reports and refunds the DICT has
+// against the wallet: blocks the money reported, and returns it when a refund asks; and the contests of its customers:
+// reports them (or opens a funds recovery), asks for the refund when the other bank agrees, and records what came back.
+// The DICT's event notifications tell it when a funds recovery moves on.
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"pixfake/wallet/internal/automatic"
 	"pixfake/wallet/internal/cob"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/med"
@@ -77,6 +78,15 @@ func main() {
 		os.Exit(1)
 	}
 	scheduled.Handle(schedule.KindKey, schedule.PayKey(payments))
+	// Pix Automático: the pain.* of the stream, and the charges paid on their date
+	auto := automatic.New(accounts, scheduled, payments, spi, automatic.NewPostgres(pool), cfg.ISPB).
+		WithCity(cfg.PayerMunicipality).WithRetries(cfg.AutomaticRetries, cfg.AutomaticRetryEvery).
+		WithAllowToday(cfg.ScheduleAllowToday)
+	// ...and as the receiver's PSP: the answers to its customers' recurrences, and the pacs.008 AUTO that pay them
+	recurrences := automatic.NewReceiver(accounts, payments, spi, automatic.NewPostgres(pool), cfg.ISPB)
+	auto.WithReceiver(recurrences)
+	payments.WithMessages(auto).WithRecurringCharges(recurrences)
+	scheduled.Handle(automatic.Kind, auto)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -122,6 +132,7 @@ func main() {
 				return
 			case <-tick.C:
 				sweep(ctx, "scheduled", scheduled.RunDue)
+				sweep(ctx, "automatic-track", auto.Track)
 			}
 		}
 	}()

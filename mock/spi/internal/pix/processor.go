@@ -29,6 +29,9 @@ type Processor struct {
 	// OnRejected, when set, hears of every payment that ends rejected, timeouts included (the simulated banks release
 	// the charge the payment held).
 	OnRejected func(context.Context, Payment) error
+	// Automatic, when set, routes the messages of the Pix Automático (pain.009, pain.011 to pain.014, and the camt.055
+	// and camt.029 that cancel a charge).
+	Automatic spi.Handler
 
 	svc          *spi.Service
 	payments     PaymentStore
@@ -78,6 +81,19 @@ func (p *Processor) Handle(ctx context.Context, sender string, m spi.Message) {
 		p.handleTrck002(ctx, sender, m)
 	case iso.Pacs002ID:
 		p.handlePacs002(ctx, sender, m)
+	case iso.Pain009ID, iso.Pain011ID, iso.Pain012ID, iso.Pain013ID, iso.Pain014ID:
+		if p.Automatic == nil {
+			p.sendError(ctx, sender, m, "Mensagem não suportada", "AppHdr/MsgDefIdr", "Pix Automático is not enabled")
+			return
+		}
+		p.Automatic.Handle(ctx, sender, m)
+	case iso.Camt055ID, iso.Camt029ID:
+		// the catalog's other uses of these messages are not supported
+		if p.Automatic == nil || !iso.SchedulingCancellation(hdr.MsgDefIdr, m.Body) {
+			p.sendError(ctx, sender, m, "Mensagem não suportada", "AppHdr/MsgDefIdr", hdr.MsgDefIdr+" is not supported by the mock")
+			return
+		}
+		p.Automatic.Handle(ctx, sender, m)
 	default:
 		p.sendError(ctx, sender, m, "Mensagem não suportada", "AppHdr/MsgDefIdr", hdr.MsgDefIdr+" is not supported by the mock")
 	}
@@ -125,7 +141,9 @@ func (p *Processor) handlePacs008(ctx context.Context, sender string, m spi.Mess
 			p.resendOutcome(ctx, existing)
 			continue
 		}
-		body, err := iso.NewPacs008(SPIISPB, pay.PayeeISPB, newMsgID(), iso.FormatTime(p.now()), "HIGH", "PAGPRI", tx).Marshal()
+		pay.Priority = msg.Group().PmtTpInf.SvcLvl.Proprietary
+		body, err := iso.NewPacs008(SPIISPB, pay.PayeeISPB, newMsgID(), iso.FormatTime(p.now()), msg.Group().PmtTpInf.Priority,
+			pay.Priority, tx).Marshal()
 		if err != nil {
 			p.log.ErrorContext(ctx, "encode pacs.008", "end_to_end_id", e2e, "error", err)
 			continue
@@ -165,6 +183,7 @@ func (p *Processor) newPayment(tx iso.CreditTransfer) Payment {
 	if tx.RmtInf != nil {
 		pay.Info = tx.RmtInf.Ustrd
 	}
+	pay.Withdrawal = withdrawalOf(tx)
 	return pay
 }
 

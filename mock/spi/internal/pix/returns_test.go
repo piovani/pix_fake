@@ -286,7 +286,7 @@ func TestReturnRejected(t *testing.T) {
 		{"zero amount", returnReq{amount: "0.00"}, "AM01"},
 		{"invalid amount", returnReq{amount: "1.234"}, "CH16"},
 		{"normal priority", returnReq{mutate: func(r *iso.Return) { r.Priority = "NORM" }}, "CH16"},
-		{"reason SL02 (Pix Saque)", returnReq{mutate: func(r *iso.Return) { r.RtrRsnInf.Rsn.Cd = "SL02" }}, "CH16"},
+		{"unknown reason", returnReq{mutate: func(r *iso.Return) { r.RtrRsnInf.Rsn.Cd = "AC03" }}, "CH16"},
 		{"charge bearer", returnReq{mutate: func(r *iso.Return) { r.ChrgBr = "DEBT" }}, "CH16"},
 		{"RtrId 13 hours old", returnReq{id: "D99000002202611132300CCCCCCCCCCC"}, "FF08"},
 		{"debited participant is not the sender", returnReq{remetente: beta}, "AGNT"},
