@@ -57,10 +57,11 @@ type Accounts interface {
 }
 
 type Server struct {
-	charges  Charges
-	payments Payments
-	accounts Accounts
-	jwks     []byte
+	charges     Charges
+	payments    Payments
+	accounts    Accounts
+	recurrences Recurrences
+	jwks        []byte
 }
 
 func New(charges Charges, payments Payments, jwks []byte) *Server {
@@ -91,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v2/loc/{id}/txid", s.auth(s.unbindLoc))
 	mux.HandleFunc("GET /api/v2/pix", s.auth(s.listPix))
 	mux.HandleFunc("GET /api/v2/pix/{e2eid}", s.auth(s.getPix))
+	s.recurrenceRoutes(mux)
 	mux.HandleFunc("GET /qr/v2/cob/{token}", s.location)
 	mux.HandleFunc("GET /qr/v2/cobv/{token}", s.dueLocation)
 	mux.HandleFunc("GET /qr/v2/jwks", func(w http.ResponseWriter, _ *http.Request) {

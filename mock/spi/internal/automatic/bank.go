@@ -271,9 +271,9 @@ func (s *Service) receive(ctx context.Context, bank, def string, body []byte) {
 	case iso.Pain014ID:
 		err = s.onInstructionStatus(ctx, body)
 	case iso.Pain009ID:
-		err = s.refuseRequest(ctx, bank, body)
+		err = s.onRequest(ctx, bank, body)
 	case iso.Pain013ID:
-		err = s.refuseInstruction(ctx, bank, body)
+		err = s.onInstruction(ctx, bank, body)
 	}
 	if err != nil {
 		s.log.ErrorContext(ctx, "simulated bank could not handle a pain message", "bank", bank, "type", def, "error", err)
@@ -290,6 +290,12 @@ func (s *Service) onReport(ctx context.Context, bank string, body []byte) error 
 	}
 	for _, a := range m.Reports() {
 		mndt := a.OrgnlMndt.OrgnlMndt
+		if mndt.DbtrAgt.ISPB() == bank {
+			if err := s.onPayerReport(ctx, bank, a); err != nil {
+				return err
+			}
+			continue
+		}
 		r, err := s.store.Recurrence(ctx, mndt.MndtID)
 		if errors.Is(err, ErrNotFound) || (err == nil && r.Participant != bank) {
 			s.log.WarnContext(ctx, "pain.012 of an unknown recurrence", "bank", bank, "mandate", mndt.MndtID)
@@ -371,6 +377,12 @@ func (s *Service) onCancellation(ctx context.Context, bank string, body []byte) 
 	}
 	for _, c := range m.Cancellations() {
 		mndt := c.OrgnlMndt.OrgnlMndt
+		if mndt.DbtrAgt.ISPB() == bank {
+			if err := s.onPayerCancellation(ctx, bank, c); err != nil {
+				return err
+			}
+			continue
+		}
 		cancelled := false
 		r, err := s.store.UpdateRecurrence(ctx, mndt.MndtID, func(r *Recurrence) bool {
 			if r.Participant != bank || r.Status == Cancelled || r.Status == Rejected {
@@ -424,40 +436,6 @@ func (s *Service) onInstructionStatus(ctx context.Context, body []byte) error {
 			continue
 		}
 		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// A simulated bank does not offer the Pix Automático to its customers as payers (AP15).
-func (s *Service) refuseRequest(ctx context.Context, bank string, body []byte) error {
-	m, err := iso.ParsePain009(body)
-	if err != nil {
-		return err
-	}
-	for _, r := range m.Mandates() {
-		answer := r.Mandate
-		answer.MndtReqID, answer.MndtRef = s.dated("IS", bank), r.MndtReqID
-		now := iso.FormatTime(s.now())
-		body, err := iso.NewPain012(bank, pix.SPIISPB, msgID(bank), now, bank, iso.Refused(answer, "AP15")).Marshal()
-		if err := s.send(ctx, bank, body, err); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ...nor does it know any authorization of a payer (MIDI).
-func (s *Service) refuseInstruction(ctx context.Context, bank string, body []byte) error {
-	m, err := iso.ParsePain013(body)
-	if err != nil {
-		return err
-	}
-	for _, p := range m.Instructions() {
-		now := iso.FormatTime(s.now())
-		body, err := iso.NewPain014(bank, pix.SPIISPB, msgID(bank), now, iso.NewInstructionStatus(p, "MIDI", now)).Marshal()
-		if err := s.send(ctx, bank, body, err); err != nil {
 			return err
 		}
 	}

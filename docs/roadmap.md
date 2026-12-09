@@ -168,7 +168,7 @@ missing pieces of the real contract are webhooks, devolutions and the receiver's
 - [ ] Webhooks: `PUT`/`GET`/`DELETE /api/v2/webhook/{chave}`, with delivery and retries
 - [ ] Push to the receiver when a `cob`/`cobv` is paid (the notification the webhook carries)
 - [ ] Devolutions through the API Pix: `PUT /api/v2/pix/{e2eid}/devolucao/{id}` and its `GET`
-- [ ] Pix Automático as the receiver's participant: `/rec`, `/solicrec` and `/cobr`
+- [x] Pix Automático as the receiver's participant: `/rec`, `/solicrec` and `/cobr` (Jornada 1)
 - [ ] Closing e2e test for them
 
 ## Phase 11: Simulator / control dashboard refresh (planned)

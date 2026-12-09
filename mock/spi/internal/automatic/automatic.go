@@ -1,9 +1,8 @@
 // Package automatic is the Pix Automático in the SPI mock (catalog spi.5.13.2, Manual de Fluxos 5): the SPI forwards the
 // pain.009, pain.011, pain.012, pain.013 and pain.014 between the two participants, and the simulated banks play the
 // receiver's PSP: they ask a payer to authorize a recurrence, send its charges, cancel it, answer what the payer's PSP
-// sends, and settle the pacs.008 of a charge against the instruction it pays.
-//
-// A simulated bank does not play the payer's PSP: a pain.009 or pain.013 sent to one is refused.
+// sends, and settle the pacs.008 of a charge against the instruction it pays. They play the payer's PSP too (payer.go):
+// they take a request for a customer, schedule its charges and pay them on their date.
 package automatic
 
 import (
@@ -105,6 +104,7 @@ type Store interface {
 	Instruction(ctx context.Context, endToEndID string) (Instruction, error)
 	UpdateInstruction(ctx context.Context, endToEndID string, change func(*Instruction) bool) (Instruction, error)
 	Instructions(ctx context.Context, mandateID string) ([]Instruction, error)
+	PayerStore
 }
 
 // Service routes the Pix Automático messages and plays the simulated banks.

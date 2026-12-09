@@ -221,6 +221,7 @@ type Service struct {
 	codMun   string // of the wallet's payers, told to the receiver of a cobv
 	charges  Charges
 	own      OwnCharges
+	cobr     RecurringCharges
 	others   MessageHandler
 	now      func() time.Time
 
