@@ -120,3 +120,39 @@ func TestAutomaticReceiverRefusedAndCancelledByThePayer(t *testing.T) {
 	e.mockAutomatic(t, http.MethodDelete, "/authorizations/"+rec.IDRec, "", http.StatusOK, nil)
 	eventually(t, "the recurrence cancelled by Carlos", func() bool { return e.recStatus(t, rec.IDRec) == "CANCELADA" })
 }
+
+func TestAutomaticReceiverCancelsCharge(t *testing.T) {
+	e := needPixAPI(t)
+	rec := e.requestRecurrence(t, carlosCPF, "Carlos Mendes", bankAlfa, carlosAccount)
+	eventually(t, "the recurrence approved by Carlos", func() bool { return e.recStatus(t, rec.IDRec) == "APROVADA" })
+
+	// due in two days: within the cancellation deadline whatever the time of day
+	txID := fmt.Sprintf("cancela%019d", time.Now().UnixNano())
+	body := fmt.Sprintf(`{"idRec":%q,"calendario":{"dataDeVencimento":%q},"valor":{"original":"49.90"},"ajusteDiaUtil":false,
+		"recebedor":{"agencia":"0001","conta":"00345678","tipoConta":"CORRENTE"}}`, rec.IDRec, brasiliaDay(t, 2))
+	var c walletCobR
+	if st := e.pixAPIDo(t, http.MethodPut, "/api/v2/cobr/"+txID, seed.PadariaID, body, &c); st != http.StatusCreated {
+		t.Fatalf("PUT /cobr: %d %+v", st, c)
+	}
+	get := func() walletCobR {
+		var c walletCobR
+		e.pixAPIDo(t, http.MethodGet, "/api/v2/cobr/"+txID, seed.PadariaID, "", &c)
+		return c
+	}
+	eventually(t, "the charge scheduled at Banco Alfa", func() bool { return get().Status == "ATIVA" })
+
+	if st := e.pixAPIDo(t, http.MethodPatch, "/api/v2/cobr/"+txID, seed.PadariaID, `{"status":"CANCELADA"}`, &c); st != http.StatusOK {
+		t.Fatalf("PATCH /cobr: %d %+v", st, c)
+	}
+	eventually(t, "the charge cancelled", func() bool { return get().Status == "CANCELADA" })
+	if c = get(); len(c.Tentativas) != 1 || c.Tentativas[0].Status != "CANCELADA" {
+		t.Fatalf("tries: %+v", c.Tentativas)
+	}
+	var a struct {
+		Charges []map[string]any `json:"charges"`
+	}
+	e.mockAutomatic(t, http.MethodGet, "/authorizations/"+rec.IDRec, "", http.StatusOK, &a)
+	if len(a.Charges) != 1 || a.Charges[0]["status"] != "CANCELLED" {
+		t.Fatalf("at Banco Alfa: %+v", a.Charges)
+	}
+}

@@ -254,3 +254,78 @@ func TestReceiverCancellations(t *testing.T) {
 		t.Fatalf("pain.011: %+v", sent)
 	}
 }
+
+func TestReceiverCancelsItsCharge(t *testing.T) {
+	f := newReceiverFixture(t)
+	ctx := context.Background()
+	f.svc.SetClock(func() time.Time { return f.clock })
+	rec := f.approved(t)
+	const txID = "cancelcancelcancelcancelcancel"
+	c, err := f.recv.CreateCharge(ctx, padariaID, txID, ChargeInput{RecurrenceID: rec.ID, DueDate: "2026-12-12",
+		AmountCents: 4990, ReceiverAccount: "00345678", ReceiverAccountType: "CACC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := func(rejection string) RecurringCharge {
+		t.Helper()
+		got, err := f.recv.CancelCharge(ctx, padariaID, txID)
+		if err != nil || got.Status != ChargeCreated {
+			t.Fatalf("asked: %+v, %v", got, err)
+		}
+		sent, err := pix.ParseCamt055(f.bank.last(t, pix.KindCamt055))
+		if err != nil || sent.FromPayer || sent.To != payerISPB || sent.EndToEndID != c.Attempts[0].EndToEndID {
+			t.Fatalf("camt.055 = %+v, %v", sent, err)
+		}
+		if err := f.svc.OnCancellationAnswer(ctx, pix.CancellationAnswer{ID: sent.ID, Rejection: rejection, From: payerISPB,
+			To: walletISPB}); err != nil {
+			t.Fatal(err)
+		}
+		got, err = f.recv.Charge(ctx, padariaID, txID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := answer("FBRD"); got.Status != ChargeCreated {
+		t.Fatalf("rejected: %+v", got)
+	}
+	due := f.clock
+	f.clock = CancellationDeadline(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)).Add(time.Minute)
+	if _, err := f.recv.CancelCharge(ctx, padariaID, txID); !errors.Is(err, ErrDeadline) {
+		t.Fatalf("late: %v", err)
+	}
+	f.clock = due
+	got := answer("")
+	if got.Status != ChargeCancelled || got.Closing.By != ByReceiver || got.Attempts[0].Status != TryCancelled {
+		t.Fatalf("accepted: %+v", got)
+	}
+	if _, err := f.recv.CancelCharge(ctx, padariaID, txID); !errors.Is(err, ErrStatus) {
+		t.Fatalf("again: %v", err)
+	}
+}
+
+func TestReceiverTakesThePayersCancellation(t *testing.T) {
+	f := newReceiverFixture(t)
+	ctx := context.Background()
+	rec := f.approved(t)
+	const txID = "payerpayerpayerpayerpayerpayer"
+	c, err := f.recv.CreateCharge(ctx, padariaID, txID, ChargeInput{RecurrenceID: rec.ID, DueDate: "2026-12-12",
+		AmountCents: 4990, ReceiverAccount: "00345678", ReceiverAccountType: "CACC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := pix.CancellationRequest{ID: "CA" + payerISPB + "20261210payercancel", TxID: txID, EndToEndID: c.Attempts[0].EndToEndID,
+		Reason: CancelByPayerRequest, FromPayer: true, From: bankISPB, To: walletISPB}
+	if code, err := f.recv.PayerCancelled(ctx, r); err != nil || code != "DENC" {
+		t.Fatalf("another PSP: %q, %v", code, err)
+	}
+	r.From = payerISPB
+	for range 2 {
+		if code, err := f.recv.PayerCancelled(ctx, r); err != nil || code != "" {
+			t.Fatalf("cancel: %q, %v", code, err)
+		}
+	}
+	if got, _ := f.recv.Charge(ctx, padariaID, txID); got.Status != ChargeCancelled || got.Closing.By != ByPayer {
+		t.Fatalf("charge = %+v", got)
+	}
+}

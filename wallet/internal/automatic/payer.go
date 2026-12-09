@@ -561,6 +561,14 @@ func (s *Service) check(ctx context.Context, p pix.Instruction, m Mandate, found
 			return "NIPA", nil
 		case Scheduled:
 			return "NIEC", nil
+		case Dropped:
+			c, asked, err := s.payerCancellation(ctx, in.EndToEndID)
+			if err != nil {
+				return "", err
+			}
+			if asked && c.Reason == CancelByPayerRequest {
+				return "NITX", nil // no code says "cancelled by the payer": the charge takes no new tries
+			}
 		}
 		if in.Purpose == pix.PurposeSchedule && first == nil {
 			first = &list[i]

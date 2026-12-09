@@ -131,7 +131,7 @@ func (s *Receiver) CreateCharge(ctx context.Context, accountID, txID string, in 
 	if err := s.send(ctx, pix.KindPain013, body, err); err != nil {
 		// never sent: the charge does not hold its cycle
 		if _, uerr := s.store.UpdateCharge(ctx, txID, func(c *RecurringCharge) bool {
-			s.cancelCharge(c, &Closing{By: ByReceiverPSP, Code: "FAIL", Detail: "the SPI did not take the pain.013"})
+			s.markCancelled(c, &Closing{By: ByReceiverPSP, Code: "FAIL", Detail: "the SPI did not take the pain.013"})
 			return true
 		}); uerr != nil {
 			err = errors.Join(err, uerr)

@@ -114,7 +114,7 @@ func TestPayerCancelsInstruction(t *testing.T) {
 	if code := notify("another", in.EndToEndID, iso.CancelledByPayerPSP); code != "CH16" {
 		t.Fatalf("txid: %s", code)
 	}
-	// a simulated bank is no payer's PSP
+	// the bank got no such charge as the payer's PSP
 	if code := notify(in.TxID, in.EndToEndID, iso.RequestedByReceiverPSP); code != "FF08" {
 		t.Fatalf("as payer: %s", code)
 	}

@@ -194,7 +194,13 @@ func (s *Service) sendCancellation(ctx context.Context, c Cancellation) error {
 		return s.settleCancellation(ctx, c.ID, rejection)
 	}
 	_, body, err := pix.NewCamt055(s.ispb, r, s.now())
-	return s.send(ctx, pix.KindCamt055, body, err)
+	if err != nil {
+		return err
+	}
+	if err := s.send(ctx, pix.KindCamt055, body, nil); err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return nil
 }
 
 // ChargeCancellation is what the wallet, as the receiver's PSP, knows of a charge it sent (pain.013).

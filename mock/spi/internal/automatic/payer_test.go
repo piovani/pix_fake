@@ -62,8 +62,9 @@ func TestSimulatedPayer(t *testing.T) {
 	e.nothing()
 
 	// a charge for today is scheduled, one of another amount refused
+	due := "2026-12-10"
 	instr := func(e2e, txID, amount string) iso.InstructionStatus {
-		p := iso.NewPaymentInstruction(txID, e2e, m.MndtID, "2026-12-10", amount, "AGND")
+		p := iso.NewPaymentInstruction(txID, e2e, m.MndtID, due, amount, "AGND")
 		p.SetDebtor("39053344705", alfa)
 		p.SetCreditor(padaria, wallet, "0001", "00345678", "CACC")
 		e.send(iso.NewPain013(wallet, pix.SPIISPB, walletMsgID(), at(), p).Marshal())
@@ -94,6 +95,32 @@ func TestSimulatedPayer(t *testing.T) {
 	e.send(iso.NewPacs002(wallet, pix.SPIISPB, walletMsgID(), at(), iso.NewTxStatus(e2e, "ACSP")).Marshal())
 	e.next() // the SPI's pacs.002 to the wallet
 	if c, _ := e.auto.PayerCharge(ctx, e2e); c.Status != automatic.ChargePaid {
+		t.Fatalf("charge = %+v", c)
+	}
+
+	// the receiver's PSP cancels a charge not yet due; a paid one stays
+	cancel := func(id, txID, e2e string) string {
+		t.Helper()
+		x := iso.NewPaymentCancellation("CA"+wallet+"20261210"+id, txID, e2e, padaria, "SLCR", iso.RequestedByReceiverPSP, at())
+		e.send(iso.NewCamt055(wallet, pix.SPIISPB, walletMsgID(), at(), wallet, alfa, x).Marshal())
+		a, err := iso.ParseCamt029(e.next())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.Status().Rejection()
+	}
+	if code := cancel("paidpaidpai", "abcdefghijklmnopqrstuvwxyz", e2e); code != "PRJL" {
+		t.Fatalf("paid: %q", code)
+	}
+	due = "2026-12-12"
+	later := "E" + wallet + "202612121500abcdefghijk"
+	if st := instr(later, "latertxidlatertxidlatertxid", "49.90"); st.Reason() != "" {
+		t.Fatalf("later: %+v", st)
+	}
+	if code := cancel("laterlaterl", "latertxidlatertxidlatertxid", later); code != "" {
+		t.Fatalf("cancel: %q", code)
+	}
+	if c, _ := e.auto.PayerCharge(ctx, later); c.Status != automatic.ChargeCancelled {
 		t.Fatalf("charge = %+v", c)
 	}
 

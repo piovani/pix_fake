@@ -252,3 +252,24 @@ func TestWalletAsReceiver(t *testing.T) {
 		t.Fatalf("late: %v", err)
 	}
 }
+
+func TestNoNewTryOfAChargeThePayerCancelled(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	r := request(4990)
+	f.active(t, r, 0)
+	in := f.scheduled(t, r, "E99000003202612121500thencancel1", "2026-12-12")
+	if _, err := f.svc.CancelCharge(ctx, anaID, r.ID, in.EndToEndID); err != nil {
+		t.Fatal(err)
+	}
+	for _, purpose := range []string{"NTAG", "RIFL"} {
+		try := charge(r, "E99000003202612131500newtry"+purpose+"x", "2026-12-13", 4990, purpose)
+		try.TxID = in.TxID
+		if err := f.svc.OnInstruction(ctx, try); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.status(t).Reason; got != "NITX" {
+			t.Fatalf("%s: %q, want NITX", purpose, got)
+		}
+	}
+}

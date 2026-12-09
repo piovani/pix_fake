@@ -180,6 +180,27 @@ func (s *Server) getCobR(w http.ResponseWriter, r *http.Request, accountID strin
 	write(w, http.StatusOK, cobrViewOf(c))
 }
 
+// patchCobR asks for the cancellation of a charge: it answers the charge as it is, CANCELADA only once the payer's PSP
+// accepted.
+func (s *Server) patchCobR(w http.ResponseWriter, r *http.Request, accountID string) {
+	var b struct {
+		Status string `json:"status"`
+	}
+	if !decode(w, r, &b, cobrInvalid) {
+		return
+	}
+	if b.Status != automatic.ChargeCancelled {
+		problem(w, http.StatusBadRequest, cobrInvalid, "Cobrança inválida.", "only status CANCELADA can be revised here")
+		return
+	}
+	c, err := s.recurrences.CancelCharge(r.Context(), accountID, r.PathValue("txid"))
+	if err != nil {
+		s.cobrError(w, r, err)
+		return
+	}
+	write(w, http.StatusOK, cobrViewOf(c))
+}
+
 func (s *Server) listCobR(w http.ResponseWriter, r *http.Request, accountID string) {
 	const kind = "CobRConsultaInvalida"
 	q := r.URL.Query()
@@ -233,7 +254,7 @@ func (s *Server) cobrError(w http.ResponseWriter, r *http.Request, err error) {
 		problem(w, http.StatusNotFound, "CobRNaoEncontrado", "Cobrança não encontrada.", "no recurring charge with that txid")
 	case errors.Is(err, automatic.ErrRecurrenceNotFound):
 		problem(w, http.StatusBadRequest, cobrInvalid, "Cobrança inválida.", "cobr.idRec is not a recurrence of this receiver")
-	case errors.Is(err, automatic.ErrInvalid), errors.Is(err, automatic.ErrStatus):
+	case errors.Is(err, automatic.ErrInvalid), errors.Is(err, automatic.ErrStatus), errors.Is(err, automatic.ErrDeadline):
 		problem(w, http.StatusBadRequest, cobrInvalid, "Cobrança inválida.", err.Error())
 	case errors.Is(err, automatic.ErrUnavailable):
 		problem(w, http.StatusServiceUnavailable, "ServicoIndisponivel", "Serviço Indisponível", err.Error())

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"pixfake/mock/spi/internal/iso"
 	"pixfake/mock/spi/internal/pix"
@@ -61,8 +62,8 @@ func (s *Service) CancelInstruction(ctx context.Context, endToEndID, reason stri
 	return in, s.send(ctx, r.Participant, body, err)
 }
 
-// onPaymentCancellation answers a camt.055 the bank got: the payer's PSP informing it cancelled a charge. The bank is
-// never the payer's PSP, so it knows none a receiver asks it to cancel.
+// onPaymentCancellation answers a camt.055 the bank got: the payer's PSP informing it cancelled a charge, or the
+// receiver's asking the bank, as the payer's, to cancel one.
 func (s *Service) onPaymentCancellation(ctx context.Context, bank string, body []byte) error {
 	m, err := iso.ParseCamt055(body)
 	if err != nil {
@@ -70,19 +71,59 @@ func (s *Service) onPaymentCancellation(ctx context.Context, bank string, body [
 	}
 	c, from := m.Cancellation(), m.Assignment().From()
 	rejection := "FF08"
-	in, err := s.store.Instruction(ctx, c.TxInf.OrgnlEndToEnd)
-	switch {
-	case errors.Is(err, ErrNotFound):
-	case err != nil:
-		return err
-	case c.Type() == iso.CancelledByPayerPSP && in.Participant == bank:
-		if rejection, err = s.payerCancelled(ctx, from, in, c); err != nil {
+	if c.Type() == iso.CancelledByPayerPSP {
+		in, err := s.store.Instruction(ctx, c.TxInf.OrgnlEndToEnd)
+		switch {
+		case errors.Is(err, ErrNotFound):
+		case err != nil:
 			return err
+		case in.Participant == bank:
+			if rejection, err = s.payerCancelled(ctx, from, in, c); err != nil {
+				return err
+			}
 		}
+	} else if rejection, err = s.receiverCancels(ctx, bank, from, c); err != nil {
+		return err
 	}
 	now := iso.FormatTime(s.now())
 	answer, err := iso.NewCamt029(bank, pix.SPIISPB, msgID(bank), now, bank, from, iso.NewCancellationStatus(c, rejection)).Marshal()
 	return s.send(ctx, bank, answer, err)
+}
+
+// receiverCancels drops a scheduled charge of a customer of the bank, up to 22:00 of the day before its date, or returns
+// the code that rejects it.
+func (s *Service) receiverCancels(ctx context.Context, bank, from string, c iso.PaymentCancellation) (string, error) {
+	ch, err := s.store.PayerCharge(ctx, c.TxInf.OrgnlEndToEnd)
+	switch {
+	case errors.Is(err, ErrNotFound) || (err == nil && ch.Participant != bank):
+		return "FF08", nil
+	case err != nil:
+		return "", err
+	case ch.ReceiverISPB != from:
+		return "CRNC", nil
+	case ch.TxID != c.OrgnlPmtInfID:
+		return "CH16", nil
+	}
+	date, err := time.ParseInLocation(time.DateOnly, ch.Date, s.loc)
+	if err != nil {
+		return "", err
+	}
+	late := s.now().After(date.Add(-2 * time.Hour))
+	rejection := ""
+	_, err = s.store.UpdatePayerCharge(ctx, ch.EndToEndID, func(ch *Charge) bool {
+		switch {
+		case ch.Status == ChargeSent || ch.Status == ChargePaid:
+			rejection = "PRJL"
+		case ch.Status != ChargeScheduled: // nothing left to debit
+		case late:
+			rejection = "FBRD"
+		default:
+			ch.Status, ch.Reason, ch.UpdatedAt = ChargeCancelled, c.CxlRsnInf.Rsn.Prtry, s.now()
+			return true
+		}
+		return false
+	})
+	return rejection, err
 }
 
 func (s *Service) payerCancelled(ctx context.Context, from string, in Instruction, c iso.PaymentCancellation) (string, error) {

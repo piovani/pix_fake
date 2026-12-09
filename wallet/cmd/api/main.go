@@ -88,6 +88,12 @@ func main() {
 	payments.WithOwnCharges(charges)
 	recurrences := automatic.NewReceiver(accounts, payments, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), automatic.NewPostgres(pool),
 		cfg.ISPB).WithAllowToday(cfg.ScheduleAllowToday)
+	schedules := schedule.New(accounts, schedule.NewPostgres(pool)).WithAllowToday(cfg.ScheduleAllowToday)
+	auto := automatic.New(accounts, schedules, payments, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB),
+		automatic.NewPostgres(pool), cfg.ISPB).WithCity(cfg.PayerMunicipality).
+		WithLocations(pix.NewLocationClient(cfg.QRLocationScheme))
+	payments.WithRecurrences(auto)
+	auto.WithReceiver(recurrences)
 	web := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).WithRecurrences(recurrences).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -101,12 +107,7 @@ func main() {
 
 	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()))
 	grpcapi.RegisterContests(srv, med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone}))
-	schedules := schedule.New(accounts, schedule.NewPostgres(pool)).WithAllowToday(cfg.ScheduleAllowToday)
 	grpcapi.RegisterSchedules(srv, schedules)
-	auto := automatic.New(accounts, schedules, payments, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB),
-		automatic.NewPostgres(pool), cfg.ISPB).WithCity(cfg.PayerMunicipality).
-		WithLocations(pix.NewLocationClient(cfg.QRLocationScheme))
-	payments.WithRecurrences(auto)
 	grpcapi.RegisterAutomatic(srv, auto)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -258,6 +258,7 @@ type Receiver struct {
 	ispb       string
 	allowToday bool
 	journeys   Journeys
+	cancels    *Service // sends the camt.055; set by Service.WithReceiver
 	loc        *time.Location
 	now        func() time.Time
 }
@@ -649,7 +650,7 @@ func (s *Receiver) afterCancel(ctx context.Context, rec Recurrence, code, by str
 			if c.Status != ChargeCreated && c.Status != ChargeActive {
 				return false
 			}
-			s.cancelCharge(c, &Closing{By: by, Code: "SLCR", Detail: "the recurrence was cancelled (" + code + ")"})
+			s.markCancelled(c, &Closing{By: by, Code: "SLCR", Detail: "the recurrence was cancelled (" + code + ")"})
 			return true
 		}); err != nil {
 			return err
@@ -658,7 +659,7 @@ func (s *Receiver) afterCancel(ctx context.Context, rec Recurrence, code, by str
 	return nil
 }
 
-func (s *Receiver) cancelCharge(c *RecurringCharge, why *Closing) {
+func (s *Receiver) markCancelled(c *RecurringCharge, why *Closing) {
 	now := s.stamp()
 	for i := range c.Attempts {
 		if a := &c.Attempts[i]; a.Status == TryRequested || a.Status == TryScheduled {
@@ -674,7 +675,8 @@ func (s *Receiver) cancelCharge(c *RecurringCharge, why *Closing) {
 var closingDetail = map[string]string{
 	"AP13": "the payer does not know the receiver", "AP14": "the payer refused the recurrence",
 	"AP15": "the payer's PSP does not offer the Pix Automático", "SLCR": "cancelled by the receiver",
-	"SLDB": "cancelled by the payer", "ERSL": "the request was cancelled by the receiver",
+	"SLDB": "cancelled by the payer", "SLBD": "cancelled by the payer", "CCLD": "the recurrence was cancelled",
+	"ACCT": "the account was closed", "BLCK": "the account is blocked", "OTHR": "cancelled", "ERSL": "the request was cancelled by the receiver",
 	"ACCL": "the payer's account was closed", "FRUD": "cancelled for suspected fraud", "DCSD": "the payer died",
 	"PCFD": "cancelled by the payer's PSP", "CPCL": "cancelled by the payer's PSP",
 	"AB10": "the payer's account cannot be debited", "AC05": "the payer's account is closed",

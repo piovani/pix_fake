@@ -28,7 +28,7 @@ flowchart LR
 | 3 | Wallet, its Pix integration and key reconciliation | Done |
 | 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
-| 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático on the payer side only) |
+| 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático as the payer's participant; the receiver's side is in phase 10) |
 | 7 | Security testing: attack plan against the wallet and mocks | Planned |
 | 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Planned |
 | 9 | Key claims and portability in the DICT | Planned |

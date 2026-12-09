@@ -31,7 +31,14 @@ func (s *Service) Execute(ctx context.Context, run schedule.Run) (string, error)
 	if !found {
 		return "", schedule.Fail(ReasonInvalid)
 	}
-	if run.Occurrence.Progress == "" {
+	// A try waiting for balance keeps its progress: only a payment already made skips the checks.
+	paid := false
+	if run.Occurrence.Progress != "" {
+		if _, paid, err = s.payments.PaymentOfResolution(ctx, run.Occurrence.Progress); err != nil {
+			return "", err
+		}
+	}
+	if !paid {
 		m, _, err := s.store.Mandate(ctx, in.MandateID)
 		if err != nil {
 			return "", err

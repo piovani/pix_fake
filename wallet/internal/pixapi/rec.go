@@ -24,6 +24,7 @@ type Recurrences interface {
 	CreateCharge(ctx context.Context, accountID, txID string, in automatic.ChargeInput) (automatic.RecurringCharge, error)
 	Charge(ctx context.Context, accountID, txID string) (automatic.RecurringCharge, error)
 	Charges(ctx context.Context, q automatic.ChargeQuery) ([]automatic.RecurringCharge, int, error)
+	CancelCharge(ctx context.Context, accountID, txID string) (automatic.RecurringCharge, error)
 }
 
 // WithRecurrences serves /rec, /solicrec and /cobr.
@@ -45,6 +46,7 @@ func (s *Server) recurrenceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v2/cobr/{txid}", s.auth(s.putCobR))
 	mux.HandleFunc("POST /api/v2/cobr", s.auth(s.postCobR))
 	mux.HandleFunc("GET /api/v2/cobr/{txid}", s.auth(s.getCobR))
+	mux.HandleFunc("PATCH /api/v2/cobr/{txid}", s.auth(s.patchCobR))
 	mux.HandleFunc("GET /api/v2/cobr", s.auth(s.listCobR))
 }
 

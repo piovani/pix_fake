@@ -223,9 +223,10 @@ func (s *Service) WithAllowToday(allow bool) *Service {
 	return s
 }
 
-// WithReceiver hands r the messages about the recurrences of the wallet's customers as receivers.
+// WithReceiver hands r the messages about the recurrences and charges of the wallet's customers as receivers, and has r
+// ask through s for the cancellation of a charge.
 func (s *Service) WithReceiver(r *Receiver) *Service {
-	s.receiver = r
+	s.receiver, s.charges, r.cancels = r, r, s
 	return s
 }
 

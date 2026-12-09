@@ -371,6 +371,8 @@ The request comes by message (Jornada 1) or from a QR code the customer reads (J
   - The receiver's PSP asks (`SLCR`...): taken up to 22:00 (Brasília) of the day before the due date (`FBRD` after
     that). Otherwise refused with `FF08` (unknown charge), `CRNC` (another receiver's PSP), `CH16` (another `txid`) or
     `PRJL` (paid or already sent). The same `camt.055` again gets the same answer.
+  - A charge the customer cancelled takes no new try or resend: `NTAG` and `RIFL` are refused with `NITX` (the catalog has
+    no code of its own for it).
 
 **By QR code** (Manual de Padrões para Iniciação do Pix 2.10.0, section 2.8). A composite code carries the location of
 a recurrence, alone or with a payment. `ResolveQRCode` reads the location (a JWS, checked like that of a charge; on the
@@ -420,13 +422,17 @@ Pix (2.10.0), Jornada 1:
   recurrence; one charge per cycle. `ATIVA` when the payer's PSP schedules it (`pain.014` `ACSP`), `REJEITADA` with its
   code otherwise, `CONCLUIDA` once its `pacs.008` settles. `GET /cobr/{txid}` and `GET /cobr` list it with its
   `tentativas`.
+- `PATCH /api/v2/cobr/{txid}` with `{"status":"CANCELADA"}` asks the payer's PSP to cancel a charge not yet paid
+  (`camt.055` `SLCR`), up to 22:00 (Brasília) of the day before its date (`400` after that). The answer is the charge as it
+  is: it goes `CANCELADA` only when the payer's PSP accepts (`camt.029`); a rejection leaves it. A charge the payer's PSP
+  cancels (`camt.055`) goes `CANCELADA` too.
 - A `pacs.008` `AUTO` is checked against the charge before the account: `UPAY` (no try with that `EndToEndId`, the
   recurrence not approved, the charge refused or cancelled) or `INDT` (`txid`, amount or payer differ).
 
 The payer must be at another PSP: the SPI does not route Pix Automático messages from a participant to itself, so a
 `destinatario` at the wallet is refused (`SolicRecOperacaoInvalida`). Not built: generating the composite QR
 code (`/locrec`), so the QR journeys 2 to 4 work only on the payer's side, with a receiver at another PSP; retries
-(`PERMITE_3R_7D` is kept but no new try is sent), cancelling a `cobr`, resending a `pain.013`, `EXPIRADA` of a
+(`PERMITE_3R_7D` is kept but no new try is sent), resending a `pain.013`, `EXPIRADA` of a
 recurrence, and webhooks.
 
 ## MED

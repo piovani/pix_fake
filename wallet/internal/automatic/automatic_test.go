@@ -589,3 +589,28 @@ func TestHandleMessage(t *testing.T) {
 		t.Fatalf("unreadable: %v %v", handled, err)
 	}
 }
+
+// A charge waiting for balance keeps its progress: a later try must still see the authorization was cancelled.
+func TestExecuteRetryAfterCancellation(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.svc.WithAllowToday(true)
+	r := request(0)
+	m := f.active(t, r, 0)
+	p := f.scheduled(t, r, "E99000003202612101500retrycancel", "2026-12-10")
+	in, _, _ := f.store.Instruction(ctx, p.EndToEndID)
+
+	f.payments.payErr = ledger.ErrInsufficientFunds
+	rn, saved := run(in, "", 1)
+	if _, err := f.svc.Execute(ctx, rn); !isRetry(err) || *saved == "" {
+		t.Fatalf("short balance: %v, progress %q", err, *saved)
+	}
+	if _, err := f.svc.Cancel(ctx, anaID, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.payments.payErr = nil
+	rn, _ = run(in, *saved, 2)
+	if id, err := f.svc.Execute(ctx, rn); err == nil || isRetry(err) || len(f.payments.paid) != 0 {
+		t.Fatalf("paid a cancelled charge: %q, %v", id, err)
+	}
+}

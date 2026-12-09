@@ -37,7 +37,7 @@ Metrics of its own: `spi.payments.finalized`, `spi.orders.refused`, `spi.dict.no
 | `trck.002` report / `camt.025` receipt | yes |
 | `admi.002` error notification | invalid XML, unsupported message, bad identifier |
 | `pain.009`, `pain.011`, `pain.012`, `pain.013`, `pain.014`, `camt.055`, `camt.029` (Pix Automático) | routed between the two participants; the simulated banks act as receivers and as payers (see below) |
-| `pibr.*`, `camt.0xx` queries, `reda.*`, cancellation | not built (`admi.002`) |
+| `pibr.*`, `camt.0xx` queries, `reda.*`, other cancellations | not built (`admi.002`) |
 
 A return `SL02` of a payment that is not a Pix Saque or Troco is refused with `SL02` by the original payer's participant.
 Split Payment, scheduled payments, QR/NFC initiation and `PAGFRD` get `CH16`. Rules per
@@ -200,7 +200,9 @@ The simulated banks also play the **payer's PSP**, for a receiver at the wallet:
   `AM02`, `DTED`, `FCD1`, `FCD2` (only for a past date: today is taken, unlike a real PSP) or `IRNT`. Every second the
   bank pays the charges due today with a `pacs.008` `AUTO` (`NORM`, `PAGAGD`, the charge's `TxId`); one whose day went by
   fails.
-- As the payer's PSP the simulated banks do not take a receiver's `camt.055` yet: it is refused with `FF08`.
+- A receiver's `camt.055` cancels a scheduled charge, up to 22:00 (Brasília) of the day before its date, and is answered
+  `ACCR`, or `RJCR` with `FF08` (unknown), `CRNC` (another receiver's participant), `CH16` (another `txid`), `PRJL`
+  (already sent or paid) or `FBRD` (too late).
 
 **By QR code** (Jornadas 2 to 4), with no `pain.009`: `POST /mock/automatic/qr-recurrences` creates a recurrence
 `OFFERED` and returns its composite BR Code (`payload`, the "Pix Copia e Cola") and `location`:
