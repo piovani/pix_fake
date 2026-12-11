@@ -636,12 +636,11 @@ Differences the simulation keeps on purpose, written in the profile: `O=ICP-Bras
 ### Where the registry lives
 
 The Bacen keeps **one base of certificates**, fed by the STA, outside the SPI and the DICT, and published through
-other interfaces (ARQ, the RSFN portal, the SPB-Web). The SPI and the DICT read from it; they do not own it. The
-simulation does the same with a new mock, `mock/sta`, with its own PostgreSQL and seed, like the others. `mock/spi`
-and `mock/dict` consult it **over HTTP** (the ARQ-like published files, cached as the manual says) the way `mock/spi`
-already calls the DICT: no shared database, no shared code. This is the one place where two mocks depend on a third;
-the alternative, if that is too much coupling, is for each mock to have its own upload endpoint and registry, and for a
-participant to send its certificate to both.
+other interfaces (ARQ, the RSFN portal, the SPB-Web). The SPI and the DICT read from it; they do not own it. Decided:
+the simulation does the same with a third mock, **`mock/sta`**, with its own module, PostgreSQL, seed and control API,
+like `mock/dict` and `mock/spi`. Those two consult it **over HTTP** (the ARQ-like published files, cached as the manual
+says), the way `mock/spi` already calls the DICT: no shared database, no shared code. The wallet reaches it the same way,
+as any participant does, to send its certificates and to read the Bacen's.
 
 - [ ] **32.1 Profile document.** Write `docs/security/pki-profile.md` from the table above: for each certificate type,
   the subject, key, usages (`CERTPIC`: client authentication; `CERTPIA`: digital signature, no `DataEncipherment`;
@@ -659,22 +658,34 @@ participant to send its certificate to both.
   `x509.Verify`, each type against its chain and usage, a `pic` cannot be used as a `pia`, a reused key and a reused CSR
   are refused, and the deliberately bad ones (expired, not yet valid, wrong usage, wrong chain) fail for the stated
   reason.
-- [ ] **32.3 `mock/sta`.** A new mock (own module, PostgreSQL, seed, control API, like the others) standing in for the
-  STA, the ARQ files and the SPB-Web SPI module. It has:
-  - **Upload** by file code (`CPIC`, `CPIA`, `CQRC`), applying the rules above (PEM, no chain, no private key, valid
-    chain and usage for the code, environment letter matching the instance, duplicate public key refused), answering
-    with the manual's states.
-  - **Activation** after a configurable delay (default `0` in dev, `7d` documented), and **automatic deactivation 24
-    hours before `NotAfter`**, both using the injected `now`.
-  - **Published files**, ARQ-like: the active certificates per participant, the Bacen's own, and the QR code site
-    certificates (`certqrc.zip`), each with `ETag`/`Last-Modified` so the callers can ask "modified?".
-  - **SPB-Web-like operations**: the allowed IP list per participant, and **deactivation proposals** with a proponent,
-    a justification and an operator with the "Confirmação" role who approves or rejects, all in an audit log; revocation
-    from a CRL file.
-  Done when: tests for each upload rule, each state change, the 7-day delay and the 24-hour rule with a fake clock,
-  the proposal flow with both roles, the conditional download, and the duplicate key.
+- [ ] **32.3 `mock/sta`: the skeleton.** `mock/sta/` like the other mocks: Go, `net/http`, PostgreSQL, its own `docs/`
+  (with the manual versions of the table above), seed, control API (reset, faults), `/healthz`, telemetry, Dockerfile,
+  a service in `docker-compose.yml` and a line in `make setup`, `make reset` and `make check`. The injected `now`. It
+  reads the simulated root from config (`PKI_ROOT` path) and takes an environment letter (`STA_ENV=p|t`). Done when: it
+  starts under `make setup`, `make reset` empties it, and the README says what it stands in for (the STA, the ARQ files,
+  the SPB-Web SPI module) and what it does not.
+- [ ] **32.3a `mock/sta`: upload.** The STA's file transfer by file code (`CPIC`, `CPIA`, `CQRC`), applying the rules:
+  PEM; no chain; no private key; valid chain, key usage and subject for the code; environment letter equal to the
+  instance's; duplicate public key refused. The answer carries the manual's states ("Arquivo aceito" / "Certificado
+  digital aceito e ativado" / a rejection with the reason). Stored with: CA, serial, institution (ISPB), validity,
+  status, public key (Vol. I 4.4.9). Done when: a test per rule, accepted and rejected, and the stored fields.
+- [ ] **32.3b `mock/sta`: activation and deactivation.** A certificate is accepted, then **activated** after a
+  configurable delay (default `0`; the documented real value is `7d`), several can be active per participant and per
+  purpose, and every certificate is deactivated automatically **24 hours before `NotAfter`**; a CRL file (`pki crl`)
+  read by the same sweep deactivates the revoked. All on the injected `now`, in a sweep like the other services'.
+  Done when: tests with a fake clock for the delay, two active at once, the 24-hour rule, the CRL, and a sweep run
+  twice changing nothing.
+- [ ] **32.3c `mock/sta`: published files.** The ARQ-like reads: the active certificates per participant, the
+  simulated Bacen's own, and the QR code site certificates (`/api/v1/download/pub/cert/certqrc.zip`, `-h` on the
+  homologation instance), each with `ETag` and `Last-Modified` and a `304` when nothing changed. Done when: tests for
+  each file's content, only active ones appearing, and the conditional request.
+- [ ] **32.3d `mock/sta`: the SPB-Web operations.** The allowed IP list per participant (add, remove, list); the
+  deactivation **proposal** (a proponent, an optional justification up to 1000 characters) that an operator with the
+  "Confirmação" role approves or rejects, a proponent being unable to confirm their own; and the audit log of all of it
+  (certificate and connection kinds). Done when: tests for both roles, the self-confirmation refused, the log, and an
+  approved proposal turning the certificate inactive on the next published file.
 - [ ] **32.4 mTLS in `mock/dict` and `mock/spi`.** Serve TLS 1.2 or later with a required client certificate, checked
-  against the simulated chain and the active `CERTPIC` list read from `mock/sta`, with at least the suite above. The
+  against the simulated chain and the active `CERTPIC` list read from `mock/sta` (`32.3c`), with at least the suite above. The
   caller's ISPB comes from the certificate's `OU=ISPB-...`; a different ISPB in `X-Participant-ISPB` or in the path
   `{ispb}` is `403` (the spoofing of phase 7 stops working). The IP list of `mock/sta` is enforced. `/healthz` and the
   control API move to a plain listener on another port inside the container, so the compose healthchecks keep working.
