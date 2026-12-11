@@ -90,6 +90,10 @@ not read another's data).
   built from in its `docs/`, with version and date.
 - **Fixed, shared test data**: a key found in the DICT can be paid in the SPI.
 - **Tests at three levels**: unit, PostgreSQL, end to end.
+- **Confirm before developing.** No phase, step or decision in this file is started before the owner confirms it
+  (in the conversation or in the pull request). A step marked **[judgment]** needs the owner's answer to its open
+  choice, and a step that depends on a decision listed here needs that decision written down first. When in doubt
+  about scope, ask; do not assume.
 
 ## Done
 
@@ -175,7 +179,7 @@ a local-dev switch that still runs without certificates.
 - [ ] mTLS between the wallet and the DICT/SPI (and between participants), replacing the header/path identity: **moved to phase 32**
 - [ ] ICP-Brasil certificate chain validation (the real trust anchor): **moved to phase 32**, with a simulated chain
 - [ ] XML digital signatures (XMLDSig) on the DICT and SPI messages: **moved to phase 32**
-- [ ] OAuth 2.0 over mTLS on the API Pix, replacing the `X-Account-Id` stand-in
+- [ ] OAuth 2.0 over mTLS on the API Pix, replacing the `X-Account-Id` stand-in (on the chain and tools of phase 32)
 - [ ] Real authentication and object-level authorization in the wallet (closes the BOLA findings of phase 7)
 - [ ] A local-dev switch to keep `make up`/`make sim` working without certificates (phase 32 builds it: `PKI_MODE=off`)
 
@@ -266,6 +270,9 @@ carefully. Untagged steps are mechanical once the earlier steps are in.
 
 Rules for every step:
 
+- **Confirm first.** Before writing code, say which step you are about to do, what it will touch, and any choice it
+  leaves open, and wait for the owner's confirmation. This is the first rule and it applies to every phase of this
+  file, not only 18 to 32.
 - Read the files the step lists before changing anything. If a file, function or table the step names does not exist,
   stop and report instead of inventing a replacement.
 - Touch only what the step lists. A new need found on the way becomes a note in the pull request, not code.
@@ -283,7 +290,7 @@ Rules for every step:
 - Done means: the "Done when" line holds, the commands above pass, and the checkbox here is ticked in the same pull
   request.
 
-Prompt template for a step: "Do step X.Y of docs/roadmap.md. Follow 'How to run phases 18 to 32'. Do not start the
+Prompt template for a step: "Confirm with me first, then do step X.Y of docs/roadmap.md. Follow 'How to run phases 18 to 32'. Do not start the
 next step."
 
 ## Phase 18: Payer-side limits (planned)
@@ -598,6 +605,19 @@ around it.
 - **Time is injected, never controlled from outside**, like the Bacen's systems read their own clock: every service takes
   `now` as a field (the pattern the wallet and the mocks already use), and tests give it a fake one. End-to-end tests
   that need time to pass use short validities and short delays set in config, not a clock endpoint.
+- **Decided** (by the owner, 2026-12-11):
+  1. `PKI_MODE=on` is the default in `make up` and in CI; `off` is an explicit option. CI runs both.
+  2. One environment per run, homologation (`STA_ENV=t`) by default; a mismatched environment letter is refused and
+     covered by a test, but compose does not start a production and a homologation pair.
+  3. The first certificates enter `mock/sta` through its **upload** flow, run by `make setup` in this order: `pki`,
+     `sta`, then the other services. The seed does not register certificates directly.
+  4. Operators of `mock/sta` come from a list in config, each with a role (proponent, "Confirmação") and a token. Real
+     authentication is phase 8.
+  5. Default certificate validity is one year in dev, set by `--not-after`; the profile says it is our choice, because
+     the manuals read do not state one.
+  6. Phase 32 covers what the systems say to each other (wallet, SPI, DICT, QR code sites). The **API Pix as the
+     receiver's PSP** (the customer's application calling the wallet, with OAuth 2.0 over mTLS) stays in phase 8, which
+     uses the chain and the tools built here.
 - The hostnames are the ones each service already has (compose service names and `localhost`); the certificates name
   them in the SAN. There is no domain to own or reserve.
 
@@ -714,6 +734,12 @@ as any participant does, to send its certificates and to read the Bacen's.
   the QR code file; the participant keeps its base of the Bacen's certificates), requires purpose `CERTPIA`, active
   and not expired, and that the signer's ISPB is the message's sender. Done when: one test per failed check, the XSD
   contract tests still pass with a signature present, and an end-to-end payment signed in both directions.
+- [ ] **32.7a The Bacen's own certificate rotation.** `mock/spi` and `mock/dict` can hold more than one signing
+  certificate of the simulated Bacen, announce a change at least 7 days ahead (a notice the participants can read from
+  `mock/sta`, standing for the Comunicado Sisbacen; the delay is configurable and short in tests), and then roll the new
+  certificate out gradually (a percentage of messages signed with it, raised by the control API). Participants keep
+  verifying with every active Bacen certificate they know. Done when: tests for the notice, the percentage, a participant
+  that has not refreshed its base failing on the new certificate, and one that has, passing on both.
 - [ ] **32.8 DICT messages.** The same for the DICT in its layout: the wallet's DICT client signs every request except
   key lookups, `mock/dict` verifies them and **signs every response**, and the wallet verifies the responses. Includes
   the MED and the reconciliation calls. Done when: the failure tests of 32.7 and the e2e flows (keys, MED,
@@ -741,7 +767,8 @@ as any participant does, to send its certificates and to read the Bacen's.
 - [ ] **32.13 Docs, simulator and CI.** Remove the "no mTLS / no signatures" lines (`docs/architecture.md`,
   `docs/integration-guide.md`, `mock/dict/README.md`, `mock/spi/README.md`, `wallet/README.md`) and replace them with how
   the simulation works and how to turn it off. The simulator shows each participant's certificates and their state, and
-  can send the deactivation proposals. The integration guide gets a section for a client that connects with its own
+  can send the deactivation proposals. The "Principles" section of this file stops saying that security is simplified
+  on purpose and says it is simulated, and how to turn it off. The integration guide gets a section for a client that connects with its own
   certificate (the `pki` tool, plus `openssl` commands as the manual route). CI runs the end-to-end tests in both
   modes. Done when: `e2e/closing_test.go` and `e2e/med_test.go` pass with `PKI_MODE=on` and `off` in CI, and a grep for
   "no mTLS" in the docs finds nothing stale.
