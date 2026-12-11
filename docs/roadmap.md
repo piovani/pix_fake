@@ -25,6 +25,15 @@ flowchart LR
     P20 --> P21["21. Contacts<br/>Planned"]
     P4 --> P22["22. Privacy and audit<br/>Planned"]
     P4 --> P23["23. Contract and test hardening<br/>Planned"]
+    P18 --> P24["24. Payer risk signals<br/>Planned"]
+    P4 --> P25["25. Time control and scenarios<br/>Planned"]
+    P10 --> P26["26. API Pix conformance and client kit<br/>Planned"]
+    P3 --> P27["27. Customers and accounts<br/>Planned"]
+    P27 --> P8
+    P22 --> P28["28. Back office<br/>Planned"]
+    P22 --> P29["29. Data lifecycle<br/>Planned"]
+    P4 --> P30["30. Performance baseline<br/>Planned"]
+    P4 --> P31["31. Release engineering<br/>Planned"]
 ```
 
 | Phase | What | Status |
@@ -51,11 +60,21 @@ flowchart LR
 | 21 | Contacts (saved keys) | Planned |
 | 22 | Privacy (masked logs) and audit trail | Planned |
 | 23 | Contract and test hardening: fuzzing, spec drift | Planned |
+| 24 | Payer risk signals: fraud markers, statistics, velocity | Planned |
+| 25 | Time control and a scenario library | Planned |
+| 26 | API Pix conformance to the official OpenAPI, and a client kit | Planned |
+| 27 | Customers and accounts model (before phase 8) | Planned |
+| 28 | Back office: MED queue and operations | Planned |
+| 29 | Data lifecycle (LGPD): retention, export, anonymization | Planned |
+| 30 | Performance baseline | Planned |
+| 31 | Release engineering: images, versions, SBOM | Planned |
 
 Phase 17 (notification mock) is in [PR #18](https://github.com/piovani/pix_fake/pull/18); the numbers 18 and up were
-chosen to not collide with it. Phases 18 to 23 are independent of each other, except 21 after 20, and of phases 7 to 16:
-they can run in any order, one at a time. Phases 20 and 21 add reads and writes by account, so run them after phase 8 if
-possible, or ship them with a cross-account test (a customer must not read another's data).
+chosen to not collide with it. Phases 18 to 31 are independent of each other and of phases 7 to 16, with these
+exceptions: 21 after 20, 24 after 18, 26 after 10, 28 and 29 after 22. Phase 27 is meant to come **before phase 8**
+(real authentication needs the customer model). Run one at a time. Phases 20 and 21 add reads and writes by account,
+so run them after phase 27 (its `Authorize` hook) if possible, or ship them with a cross-account test (a customer must
+not read another's data).
 
 ## Principles
 
@@ -235,9 +254,9 @@ On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
 - [ ] Open Finance payment initiation (PISP), the wallet as initiator
 - [ ] Pix Internacional (cross-border), once a spec is published
 
-## How to run phases 18 to 23 (a guide for a smaller model)
+## How to run phases 18 to 31 (a guide for a smaller model)
 
-Phases 18 to 23 are cut into steps small enough to give to a cheaper model, one step per branch and per pull request.
+Phases 18 to 31 are cut into steps small enough to give to a cheaper model, one step per branch and per pull request.
 Steps tagged **[judgment]** need a design decision or an audit: give them to a stronger model, or review the result
 carefully. Untagged steps are mechanical once the earlier steps are in.
 
@@ -260,7 +279,7 @@ Rules for every step:
 - Done means: the "Done when" line holds, the commands above pass, and the checkbox here is ticked in the same pull
   request.
 
-Prompt template for a step: "Do step X.Y of docs/roadmap.md. Follow 'How to run phases 18 to 23'. Do not start the
+Prompt template for a step: "Do step X.Y of docs/roadmap.md. Follow 'How to run phases 18 to 31'. Do not start the
 next step."
 
 ## Phase 18: Payer-side limits (planned)
@@ -395,12 +414,167 @@ none, and the Bacen spec versions are re-checked by hand.
   (`test-integration`) and the end-to-end run do too, and add it where it is missing, fixing the races it finds.
   Done when: all three run with `-race` in CI, green.
 
+## Phase 24: Payer risk signals (planned)
+
+The DICT mock already keeps fraud markers and statistics (`POST /fraud-markers`, `GET /persons/{TaxIdNumber}/statistics`,
+`GET /entries/{Key}/statistics`, and `getEntry` with `IncludeStatistics=true`), but the wallet never reads them, so a
+customer pays a key with a fraud marker as if nothing was known. After phase 18, so it reuses its payment checks.
+
+- [ ] **24.1 [judgment] Rules.** Decide which signals the wallet acts on and how: a fraud marker on the payee, a key
+  registered very recently, a high count of rejected or reported payments, an amount far above the payer's usual, and
+  many payments in a short window (velocity). For each: warn, ask for confirmation, or refuse. Write the table in
+  `wallet/docs/risk.md` with the DICT field each one comes from. Done when: every rule has a source field, a decision
+  and a configurable threshold.
+- [ ] **24.2 Read the DICT signals.** `ResolveKey` asks the DICT with `IncludeStatistics=true` (see
+  `wallet/internal/pix/dict.go`) and keeps the numbers in the resolution; no extra call per payment. The decision is
+  not stored in the DICT types: a small `risk` function takes the statistics and the payer's history and returns a
+  verdict. Done when: unit tests per rule at the threshold boundary, and the DICT being down gives the documented
+  fallback (default: allow and log), tested.
+- [ ] **24.3 API.** `ResolveKeyResponse` gains `risk` (level and reasons), `CreatePayment` takes an explicit
+  `acknowledge_risk` for the "confirm" level and refuses the "refuse" level. Same for `ResolveQRCode`. Done when: gRPC
+  tests for each level and an end-to-end test where the seed has a key with a fraud marker created through the DICT
+  control API: the payment is refused, then allowed after the marker is cancelled.
+- [ ] **24.4 Velocity.** Count of payments per account per window in one SQL query (index on account and time),
+  checked in the same transaction as the limits of phase 18. Done when: a PostgreSQL test with concurrent payments, as
+  in 18.3.
+
+## Phase 25: Time control and scenario library (planned)
+
+Pix Automático, scheduled payments, limits (night, daily), charge due dates and MED deadlines all depend on the clock.
+Tests wait for real time or inject a clock in unit tests only, and no mock can be told that "tomorrow" has come.
+
+- [ ] **25.1 [judgment] Design.** One way to move time in the whole environment: a control endpoint in each mock
+  (`POST /mock/clock` with a fixed instant or an offset, `DELETE` to go back to the real clock), and the same for the
+  wallet processes through an env var read at startup plus an ops command. Decide whether the wallet takes the time from
+  the mocks or has its own. Write it in `docs/architecture.md`. Done when: the doc answers how each deadline kind
+  (SPI timeouts, charge due dates, claim and MED deadlines, schedule sweeps) sees the controlled time.
+- [ ] **25.2 Mock clocks.** The `now` already injected in the services reads the controlled clock, in `mock/dict` and
+  `mock/spi` (the `charge` package already has `Today`). Done when: control API tests, and `make reset` also puts the
+  clock back.
+- [ ] **25.3 Wallet clock.** The same for `cmd/api` and `cmd/worker` (the `now` field each service has), with a clear
+  failure when a controlled clock is set outside the dev environment (a config flag that is off by default). Done
+  when: tests that move the clock and see a schedule and a limit change react.
+- [ ] **25.4 Scenarios.** A `scenarios/` folder of named, versioned scripts (JSON or Go) the simulator and the e2e
+  tests both run: "scheduled payment on a holiday", "Pix Automático without balance, then with", "contest then funds
+  recovery", "night limit". A `make scenario NAME=...` target and a list in the simulator. Done when: every scenario
+  runs green on `make e2e` and is listed in the simulator.
+- [ ] **25.5 Remove sleeps.** The end-to-end tests use waits and polling in several places (`wallet/e2e`); replace them
+  with clock moves where the wait was for time to pass. Done when: no `time.Sleep` for business time is left in
+  `wallet/e2e`.
+
+## Phase 26: API Pix conformance and client kit (planned)
+
+The official OpenAPI of the API Pix (`wallet/docs/api-pix/openapi-2.10.0.yaml`) is only mentioned in docs; no test checks
+the wallet against it. After phase 10, so webhooks and devolutions are in the check too.
+
+- [ ] **26.1 Contract test.** Every response of the wallet's `/api/v2` routes, in the existing tests, is validated
+  against the schema of that operation (an OpenAPI validator library already in `go.mod` of some module, or the one the
+  project picks, with the reason in the PR). Done when: the test fails on a renamed field or a wrong type, and a list
+  of the operations not yet covered is printed.
+- [ ] **26.2 Fix the gaps.** Each difference the test finds becomes a fix or an entry in "Left out on purpose" with the
+  reason. Done when: the uncovered list is empty or explained.
+- [ ] **26.3 Version register.** The API Pix version moves into `docs/specs.md` (phase 23.3), and a re-check names the
+  OpenAPI file to compare. Done when: the file has the row.
+- [ ] **26.4 Client kit.** A Postman collection of the wallet's API Pix and gRPC examples (a `docs/examples/` folder
+  with `curl` and `grpcurl` for each flow of the integration guide), kept running by a CI job that runs them against
+  `make up`. Done when: the job is green and a broken example fails it.
+
+## Phase 27: Customers and accounts model (planned)
+
+The wallet has accounts that carry the holder (`holder_name`, `tax_id` in `accounts`). There is no customer, so no one
+person with two accounts, no joint account and no company with people allowed to act for it. Phase 8 needs this to say
+who is authenticated and what they may do, so it comes first.
+
+- [ ] **27.1 [judgment] Model.** Decide: `customers` (a person or a company), `accounts` owned by one or more customers
+  (joint), and `access` (who may act on an account and with what role: owner, delegate with limits, read only). Keys
+  stay tied to an account. Write the decision and what happens to the existing rows in `docs/architecture.md`. Done
+  when: the migration path from the current table is written, with the rollback.
+- [ ] **27.2 Migration.** New tables, existing accounts become one customer each with an `owner` access, the old
+  columns stay until 27.4. Done when: a PostgreSQL test migrates a database filled with the old shape and every account
+  has exactly one customer and one owner access.
+- [ ] **27.3 Module.** A `customer` module (own repository, no access to other modules' tables) with create, read,
+  link account, grant and revoke access. The ledger reads the holder through it. Done when: unit and PostgreSQL tests,
+  including a joint account and a delegate.
+- [ ] **27.4 Use it.** `ResolveKey` and the statement show the holder from the customer, the seed creates customers
+  and a joint account and a company, and the old columns are dropped in a later migration. Done when: all existing
+  tests pass without edits to their expectations (if one needs an edit, the PR says why), and an end-to-end test pays
+  from and to a joint account.
+- [ ] **27.5 Authorization hook.** One function `Authorize(ctx, actor, account, action)` in the module, returning
+  allow or deny from the `access` table, called by every gRPC handler that takes an `account_id` (the handlers listed
+  in `wallet/internal/grpcapi`). No authentication yet: the actor still comes from the stand-in. Done when: every
+  handler has a test of an actor without access being refused, which phase 8 and the BOLA tests of phase 7 reuse.
+
+## Phase 28: Back office (planned)
+
+The analysis of MED reports is the CLI `cmd/med` (`list`, `agree`, `disagree`), and report resend is `cmd/reports`. An
+operator has no single place to see what needs a decision. After phase 22, so every action is audited.
+
+- [ ] **28.1 Operator API.** HTTP endpoints, separate from the customer's gRPC and on another port, for: the queue of
+  reports under analysis with the blocked amount and the deadline, agree and disagree, the book transfers whose report
+  the SPI refused and their resend, accounts in a blocked state. Each action writes the audit row of 22.3 with the
+  operator. Done when: handler tests, and the CLIs call the same functions (no duplicated logic).
+- [ ] **28.2 Operator identity.** A simple operator list in config with a role each (analyst, supervisor); a refusal
+  of a supervisor-only action by an analyst. Real authentication stays with phase 8. Done when: tests per role.
+- [ ] **28.3 Screens.** A back-office page in the simulator (or beside it), with the queue and the actions, following
+  the existing page's style. Done when: the page drives an end-to-end MED case from report to closed.
+- [ ] **28.4 Deadline alerts.** A metric and a Grafana panel for reports near the MED's response deadline, in the
+  existing `monitoring/dashboards`. Done when: a test of the metric with a fake clock, and the dashboard file lints.
+
+## Phase 29: Data lifecycle (planned)
+
+How long personal data stays and how a person gets it or loses it, as an actual rule in code. After phase 22.
+
+- [ ] **29.1 [judgment] Policy.** Per table with personal data (accounts, customers, contacts, payments, the audit
+  log, the DICT and SPI mocks' own data): retention period, what is anonymized and what is kept for the Pix's own
+  record-keeping duties. Write it in `docs/security/`. Done when: every table with personal data has a row.
+- [ ] **29.2 Export.** `reports export-customer <id>` (a JSON file with the customer's own data: accounts, keys,
+  contacts, payments with the other party's data masked). Done when: a golden-file test and a test that nothing of
+  another customer is in the file.
+- [ ] **29.3 Anonymize and retention sweep.** A worker sweep that anonymizes what the policy says after its period
+  (names and tax ids replaced, amounts and dates kept) and never touches rows still needed by an open payment, MED
+  case or charge. Done when: tests with a fake clock, an open-case row left alone, and running the sweep twice changing
+  nothing the second time.
+
+## Phase 30: Performance baseline (planned)
+
+Phase 15 asks for Pix-scale load. Before that, a small repeatable measurement tells whether a change made things
+slower.
+
+- [ ] **30.1 Scenarios.** A `load/` folder with k6 (or the Go tool the project prefers, with the reason) scripts for
+  the wallet's hot paths: resolve a key, pay (book transfer and through the SPI), read the statement, create a `cob`.
+  Seeded accounts with balance. Done when: each script runs for 60 seconds against `make up` and prints latency
+  percentiles and the error rate.
+- [ ] **30.2 Baseline file.** The numbers of one reference run in `docs/performance.md` with the machine and the
+  date, and a `make load` target. Done when: the doc says how to repeat it.
+- [ ] **30.3 Regression gate.** A manual or scheduled workflow (not on pull requests) that runs it and fails when p95
+  is more than a configurable percentage above the baseline. Done when: the workflow runs by hand.
+- [ ] **30.4 Fix the first bottleneck.** The first run will show one; fix it (an index, a lock, a missing batch) with
+  a before and after. Done when: the doc has both numbers.
+
+## Phase 31: Release engineering (planned)
+
+Today the mocks have a Dockerfile each (`mock/dict`, `mock/spi`) but the wallet has none and nothing is versioned or
+published. This matters when other teams run the mocks as their own test environment.
+
+- [ ] **31.1 Wallet Dockerfile.** `wallet/Dockerfile` for `cmd/api`, `cmd/worker` and the ops commands, small and
+  non-root like the mocks', and the wallet in `docker-compose.yml` as an option beside the mocks. Done when: `docker
+  compose up` runs the wallet and `make check` passes against it.
+- [ ] **31.2 Versioning.** Semantic version tags per component (`dict/vX.Y.Z`, `spi/vX.Y.Z`, `wallet/vX.Y.Z`) and a
+  `CHANGELOG.md` written from the pull requests. Done when: the release rule is in `CONTRIBUTING` or the README.
+- [ ] **31.3 Publish.** A workflow that on a tag builds the images, scans them (Trivy or the project's scanner),
+  generates an SBOM and pushes to the GitHub registry. Done when: a tag on a fork runs it green (the real push may be
+  skipped without credentials, and says so).
+- [ ] **31.4 Consumer guide.** In the integration guide, how another project runs only the mocks from the published
+  images with the seed and the control API. Done when: the commands in it were run from an empty folder.
+
 ## Left out on purpose
 
 | Item | Why |
 |------|-----|
 | Claims (ownership, portability) | Not needed to pay or receive |
 | Rate-limit policies | Failure simulation covers the `429` case |
+| Pix Parcelado, Pix Garantido | On the Bacen's agenda but no spec checked yet; they wait for one like phases 5 and 16 |
+| Reconciliation with SPI statements | Same: the spec was not checked; phase 13 is where it would come in |
 | Receipts as PDF | The structured receipt (phase 20) is what a front end needs; a PDF is presentation |
 | Indirect participants | Only direct participants exist |
 
