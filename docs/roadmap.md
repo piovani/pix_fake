@@ -34,6 +34,8 @@ flowchart LR
     P22 --> P29["29. Data lifecycle<br/>Planned"]
     P4 --> P30["30. Performance baseline<br/>Planned"]
     P4 --> P31["31. Release engineering<br/>Planned"]
+    P4 --> P32["32. Simulated PKI and certificates<br/>Planned"]
+    P32 --> P8
 ```
 
 | Phase | What | Status |
@@ -68,10 +70,12 @@ flowchart LR
 | 29 | Data lifecycle (LGPD): retention, export, anonymization | Planned |
 | 30 | Performance baseline | Planned |
 | 31 | Release engineering: images, versions, SBOM | Planned |
+| 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | Planned |
 
 Phase 17 (notification mock) is in [PR #18](https://github.com/piovani/pix_fake/pull/18); the numbers 18 and up were
-chosen to not collide with it. Phases 18 to 31 are independent of each other and of phases 7 to 16, with these
-exceptions: 21 after 20, 24 after 18, 26 after 10, 28 and 29 after 22. Phase 27 is meant to come **before phase 8**
+chosen to not collide with it. Phases 18 to 32 are independent of each other and of phases 7 to 16, with these
+exceptions: 21 after 20, 24 after 18, 26 after 10, 28 and 29 after 22. Phase 32 comes **before phase 8** and takes over
+its certificate items. Phase 27 is meant to come **before phase 8**
 (real authentication needs the customer model). Run one at a time. Phases 20 and 21 add reads and writes by account,
 so run them after phase 27 (its `Authorize` hook) if possible, or ship them with a cross-account test (a customer must
 not read another's data).
@@ -168,12 +172,12 @@ Undo the simplifications that are "on purpose" today, so the security layer matc
 Phase 7 findings are closed. This flips the **"Security is simplified on purpose"** principle, so it keeps
 a local-dev switch that still runs without certificates.
 
-- [ ] mTLS between the wallet and the DICT/SPI (and between participants), replacing the header/path identity
-- [ ] ICP-Brasil certificate chain validation (the real trust anchor)
-- [ ] XML digital signatures (XMLDSig) on the DICT messages, checked against the signer's certificate
+- [ ] mTLS between the wallet and the DICT/SPI (and between participants), replacing the header/path identity: **moved to phase 32**
+- [ ] ICP-Brasil certificate chain validation (the real trust anchor): **moved to phase 32**, with a simulated chain
+- [ ] XML digital signatures (XMLDSig) on the DICT and SPI messages: **moved to phase 32**
 - [ ] OAuth 2.0 over mTLS on the API Pix, replacing the `X-Account-Id` stand-in
 - [ ] Real authentication and object-level authorization in the wallet (closes the BOLA findings of phase 7)
-- [ ] A local-dev switch to keep `make up`/`make sim` working without certificates
+- [ ] A local-dev switch to keep `make up`/`make sim` working without certificates (phase 32 builds it: `PKI_MODE=off`)
 
 ## Phase 9: Key claims and portability (planned)
 
@@ -254,9 +258,9 @@ On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
 - [ ] Open Finance payment initiation (PISP), the wallet as initiator
 - [ ] Pix Internacional (cross-border), once a spec is published
 
-## How to run phases 18 to 31 (a guide for a smaller model)
+## How to run phases 18 to 32 (a guide for a smaller model)
 
-Phases 18 to 31 are cut into steps small enough to give to a cheaper model, one step per branch and per pull request.
+Phases 18 to 32 are cut into steps small enough to give to a cheaper model, one step per branch and per pull request.
 Steps tagged **[judgment]** need a design decision or an audit: give them to a stronger model, or review the result
 carefully. Untagged steps are mechanical once the earlier steps are in.
 
@@ -279,7 +283,7 @@ Rules for every step:
 - Done means: the "Done when" line holds, the commands above pass, and the checkbox here is ticked in the same pull
   request.
 
-Prompt template for a step: "Do step X.Y of docs/roadmap.md. Follow 'How to run phases 18 to 31'. Do not start the
+Prompt template for a step: "Do step X.Y of docs/roadmap.md. Follow 'How to run phases 18 to 32'. Do not start the
 next step."
 
 ## Phase 18: Payer-side limits (planned)
@@ -567,6 +571,117 @@ published. This matters when other teams run the mocks as their own test environ
 - [ ] **31.4 Consumer guide.** In the integration guide, how another project runs only the mocks from the published
   images with the seed and the control API. Done when: the commands in it were run from an empty folder.
 
+## Phase 32: Simulated PKI, production-like certificates (planned)
+
+Production Pix is secured in three layers (Manual de Segurança do SFN, Vol. II, v6.01, 2026-11-09): **mTLS** over the
+RSFN (TLS 1.2 or later, `ECDHE-RSA-AES-128-GCM-SHA256` at least, certificates on both sides), **XMLDSig** on every SPI
+and DICT message (exclusive c14n, SHA-256, RSA-SHA256, signer identified by issuer and serial) and **ICP-Brasil
+certificates in the SPB standard, one per purpose** (`CERTPIC` for the channel, `CERTPIA` for message signing,
+`CERTQRC` for the dynamic QR code sites), sent through the STA, activated by the Bacen after up to 7 days, and
+deactivated automatically 24 hours before they expire. This project does none of it: the caller is a header or a path
+segment, and the SPI's `Sgntr` is empty. Phase 8 listed it as "later"; this phase is the work, and it moves out of
+phase 8 everything about certificates.
+
+**Nothing here costs money or needs the Bacen.** A real ICP-Brasil certificate, homologation, the RSFN, the STA and the
+SPB-Web are paid, regulated or closed. The project builds a **simulated** chain with Go's standard library
+(`crypto/x509`), keeps the same shape (a root, an intermediate, one certificate per purpose and participant) and
+simulates the services around it (STA, SPB-Web, the Bacen's own certificates). Rules that keep it honest:
+
+- Every simulated authority has `SIMULATED - NOT ICP-BRASIL` in its subject name, so no certificate can pass for a real
+  one. The simulated root is never trusted outside this project.
+- The private keys are generated at `make setup`/`make pki` time into a git-ignored folder, never committed.
+- `PKI_MODE=off` keeps today's behaviour (header and path identity, no signatures), so `make up` and the simulator work
+  without certificates, and every existing test must pass in both modes.
+- Where the real profile is not public or was not read, the project makes a choice, writes it as a choice in
+  `docs/security/pki-profile.md`, and does not claim it is the Bacen's.
+- Not read yet, to read in 32.1: Manual de Segurança do SFN **Vol. I** (the SPB certificate profile), the DICT's own
+  signing flow (the Vol. II sections after 3.2), the SPI errors for an invalid signature, and the Manual de Redes.
+
+Decisions that apply to the whole phase:
+
+- **Where the code lives.** The modules are self-contained (`mock/dict`, `mock/spi`, `wallet`), and each Docker build
+  uses its own folder as context, so a shared Go module referenced with `replace` would not build in the images.
+  Either the XML signature code is copied per module (and kept equal by a test), or the compose build contexts move to
+  the repository root. Decided in 32.5.
+- **Hostnames.** The real Pix host is `*.pi.rsfn.net.br` and the participant must check it in the CN. The simulation
+  uses a reserved domain, `pi.rsfn.test` (configurable), with the compose service names as aliases, and `localhost` in
+  the SAN for runs on the host. It never uses a real domain.
+
+- [ ] **32.1 [judgment] Profile and gap list.** Read the documents listed above. Write `docs/security/pki-profile.md`
+  with: per certificate (`CERTPIC`, `CERTPIA`, `CERTQRC`, the Bacen's channel and signing certificates, the JWS one)
+  the key type and size, key usage, extended key usage, validity, subject fields and where the participant's ISPB is
+  carried; the chain depth; what the simulation copies and what it chooses on its own (marked as such). Include the
+  list of Vol. II sections that become tests. Done when: every number in the later steps has a source line or a
+  "chosen here" mark.
+- [ ] **32.2 The `pki` tool.** A Go command in its own module, `pki/`, standard library only, no network:
+  `pki init` (simulated root and "AC SPB" intermediate), `pki csr` (the participant makes the key and the request, so
+  the private key never leaves it), `pki sign` (the simulated authority issues from a request), `pki issue` (both in
+  one for the seed and tests: `--type pic|pia|qrc|jws|bc-channel|bc-sign`, `--ispb`, `--not-before`, `--not-after`),
+  `pki revoke`, and `pki list`. Output PEM in `.pki/` (git-ignored). Targets `make pki` and `make pki-clean`, and
+  `make setup` runs `make pki` first. Deliberately bad certificates for the tests: expired, not yet valid, wrong
+  usage, wrong chain. Done when: tests check each issued type with `x509.Verify` against the chain and its key usages,
+  a `pic` cannot verify as a `pia`, and the bad ones fail for the stated reason.
+- [ ] **32.3 STA and registry mock.** A new mock, `mock/sta` (own module, PostgreSQL and seed, as the others),
+  standing in for what the Bacen runs beside the SPI. It takes a certificate upload by purpose code (`CPIC`, `CPIA`,
+  `CQRC`) and applies the Vol. II 5.2 rules: PEM, no chain, no private key, valid chain and usage for the purpose. It
+  answers with the same states as the manual ("Arquivo aceito" / "Certificado digital aceito e ativado"), activates
+  after a delay (default instant in dev, `7d` as an option, read from the clock of phase 25 when it exists), and
+  deactivates every certificate 24 hours before it expires. It keeps the participants' registered IPs (Vol. II 2.1)
+  and publishes: the active certificates per participant, the Bacen's own, and the deactivations. A control API like
+  the other mocks (reset, move a certificate's state, faults). Done when: tests for each upload rule, each state, the
+  activation delay and the 24-hour rule with a fake clock. Alternative to weigh in the PR: put the registry inside
+  `mock/spi`; it is smaller but the DICT would then depend on the SPI.
+- [ ] **32.4 mTLS in the mocks.** `mock/dict` and `mock/spi` serve TLS 1.2 or later and require a client certificate
+  (`RequireAndVerifyClientCert`), checked against the simulated chain **and** the registry (active, purpose `CERTPIC`,
+  not deactivated), with at least the suite above. The caller's ISPB comes from the certificate, and a different ISPB in
+  the header (`X-Participant-ISPB`) or in the path `{ispb}` is `403`: the spoofing of phase 7 stops working. The
+  allowed IP list of 32.3 is enforced too. `/healthz` and the control API move to a separate plain listener inside the
+  container (compose healthchecks keep working). The simulated banks inside `mock/spi` get their own certificates from
+  the seed. Done when: tests for no certificate, wrong chain, wrong purpose, expired, deactivated, ISPB mismatch and IP
+  not allowed, plus `PKI_MODE=off` unchanged.
+- [ ] **32.5 [judgment] XML signature spike.** Go's standard library has no XMLDSig. Choose between a maintained open
+  source library (check that it supports exclusive c14n, RSA-SHA256, several `Reference` with enveloped-signature
+  transforms and the Pix's detached `AppHdr` and `Document` layout, with the licence and maintenance checked) and a
+  small implementation of exactly the profile. Also decide where the code lives (decision above). Done when: a throwaway
+  test signs and verifies the manual's example `pacs.008` (section 3.2) and rejects it after one changed byte, in the
+  chosen approach, and the decision and the rejected option are written in the PR.
+- [ ] **32.6 Sign and verify SPI messages.** The signing and verifying code of 32.5, used by the wallet (signs what it
+  sends with its `CERTPIA`, verifies what the SPI forwards), by `mock/spi` (verifies the sender, signs what it sends
+  with the Bacen's signing certificate, including the simulated banks with their own keys) and `Sgntr` filled in.
+  The verifier checks: digests, signature, the signer's certificate by issuer and serial in the registry, purpose
+  `CERTPIA`, not deactivated, and that the signer's ISPB is the message's sender. Rejection follows the SPI's own error
+  (found in 32.1). Done when: tests for each failed check, the XSD contract tests still pass with a signature present,
+  and an end-to-end payment signed in both directions.
+- [ ] **32.7 Sign and verify DICT messages.** The same for the DICT, in its own layout (read in 32.1), in `mock/dict`
+  and in the wallet's DICT client, including the MED and reconciliation calls. Done when: the same failure tests as
+  32.6 and the e2e flows (keys, MED, reconciliation) green with signatures on.
+- [ ] **32.8 The wallet's client side.** The HTTP clients of the wallet (SPI, DICT) present its `CERTPIC`, and check the
+  server as the manual says (5.4.3): the chain, the host in the CN, not expired, accepting **more than one** active
+  certificate from the Bacen. Keys and certificates are read from files (paths in config), reloaded without restart when
+  the file changes. An ops command `cmd/certs` shows what the wallet has, when each expires and what the registry says.
+  Done when: tests for a server with the wrong host, an expired one, a second active one, and a reload.
+- [ ] **32.9 QR code sites and the JWS certificate.** Dynamic QR code locations are served over HTTPS with a `CERTQRC`
+  like certificate (a "-h" suffix on the homologation host, no wildcard, 5.1) and the JWS carries `x5c` with the whole
+  chain (and `x5t`), as 5.1 and 4.2 ask. The wallet's JWS check (today without `x5t`) validates the chain against the
+  simulated public authority, not only the key at `jku`. Done when: tests for a wrong chain, a wildcard host, a
+  missing `x5c`, and an end-to-end dynamic QR code payment.
+- [ ] **32.10 Lifecycle scenarios.** In the STA mock's control API and the simulator, and as the named scenarios of
+  phase 25 when they exist: rotation of a participant's certificate with both active at once; a certificate expiring
+  and being deactivated 24 hours before; the Bacen activating a new channel or signing certificate one site at a time
+  after a notice of at least 7 days; a revoked certificate (the mocks read the deactivations from the registry, there
+  is no online CRL or OCSP, as in 5.6); a participant's certificate uploaded with the wrong purpose. Done when: an e2e
+  test per scenario, and each leaves the wallet paying again after the fix.
+- [ ] **32.11 Failure injection for signatures.** Faults in both mocks' control APIs for: the signature removed, the
+  digest altered, the content changed after signing, the wrong signer, the expired signer; and a test client (in `e2e/`)
+  that sends such messages. Done when: each fault is refused as the profile says and shows in the metrics.
+- [ ] **32.12 Docs, simulator and CI.** Remove the "no mTLS / no signatures" lines (`docs/architecture.md`,
+  `docs/integration-guide.md`, `mock/dict/README.md`, `mock/spi/README.md`, `wallet/README.md`) and replace them with how
+  the simulation works and how to turn it off. The simulator shows each participant's certificates and their state.
+  The integration guide gets a section for a client that connects to the mocks with its own certificate (using the
+  `pki` tool, and `openssl` commands as the manual route). CI runs the end-to-end tests in both modes. Done when: the
+  closing tests (`e2e/closing_test.go`, `e2e/med_test.go`) pass with `PKI_MODE=on` and `off` in CI, and a grep for
+  "no mTLS" in the docs finds nothing stale.
+
 ## Left out on purpose
 
 | Item | Why |
@@ -575,6 +690,8 @@ published. This matters when other teams run the mocks as their own test environ
 | Rate-limit policies | Failure simulation covers the `429` case |
 | Pix Parcelado, Pix Garantido | On the Bacen's agenda but no spec checked yet; they wait for one like phases 5 and 16 |
 | Reconciliation with SPI statements | Same: the spec was not checked; phase 13 is where it would come in |
+| Real ICP-Brasil certificates, Bacen homologation, RSFN | Paid, regulated or closed; phase 32 simulates the chain and the services around it |
+| Online certificate revocation checks (CRL, OCSP) | The Pix does not do them either (Vol. II 5.6); revocation comes from the registry |
 | Receipts as PDF | The structured receipt (phase 20) is what a front end needs; a PDF is presentation |
 | Indirect participants | Only direct participants exist |
 
