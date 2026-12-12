@@ -30,7 +30,8 @@ func Run(t *testing.T, newStore func(t *testing.T) Resetter) {
 	in := automatic.Instruction{
 		EndToEndID: "E9900000320261210150012345678901", Participant: r.Participant, TxID: "abcdefghijklmnopqrstuvwxyz12",
 		MandateID: r.ID, Date: "2026-12-10", AmountCents: 4990, Purpose: "AGND", Message: "Dezembro", Status: automatic.InstructionSent,
-		CreatedAt: at, UpdatedAt: at,
+		CreatedAt: at, UpdatedAt: at, CancellationID: "CA9900000320261210abcdefghijk", CancellationBy: "RECEIVER",
+		CancellationReason: "SLCR", CancellationStatus: automatic.CancellationRejected, CancellationRejection: "FBRD",
 	}
 
 	t.Run("recurrences", func(t *testing.T) {
@@ -71,6 +72,31 @@ func Run(t *testing.T, newStore func(t *testing.T) Resetter) {
 		}
 		if _, err := s.UpdateRecurrence(ctx, "nope", func(*automatic.Recurrence) bool { return true }); !errors.Is(err, automatic.ErrNotFound) {
 			t.Fatalf("update unknown: %v", err)
+		}
+	})
+
+	t.Run("recurrences offered by QR code", func(t *testing.T) {
+		s := newStore(t)
+		if err := s.CreateRecurrence(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		offer := r
+		offer.ID, offer.Status, offer.Journey, offer.Token = "RR9900000320261210qrqrqrqrqrq", automatic.Offered, 4, "tok"
+		offer.RequestID, offer.PayerISPB, offer.PayerBranch, offer.PayerAccount, offer.PayerTaxID = "", "", "", "", ""
+		offer.ChargeTxID, offer.StaticKey, offer.StaticAmountCents = "tx", "key", 100
+		offer.DebtorName, offer.DebtorTaxID = "Carlos Mendes", "39053344705"
+		if err := s.CreateRecurrence(ctx, offer); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.RecurrenceByToken(ctx, "tok")
+		got.CreatedAt, got.ExpiresAt, got.UpdatedAt = offer.CreatedAt, offer.ExpiresAt, offer.UpdatedAt
+		if err != nil || got != offer {
+			t.Fatalf("by token = %+v, %v", got, err)
+		}
+		for _, token := range []string{"nope", ""} {
+			if _, err := s.RecurrenceByToken(ctx, token); !errors.Is(err, automatic.ErrNotFound) {
+				t.Fatalf("token %q: %v", token, err)
+			}
 		}
 	})
 

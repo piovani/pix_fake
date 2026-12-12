@@ -86,8 +86,18 @@ func (s *Service) mandateOf(m Mandate, requestID, ref string, events ...pix.Mand
 		ID: m.ID, RequestID: requestID, Ref: ref, Frequency: m.Frequency, FirstDate: m.FirstDate, FinalDate: m.FinalDate,
 		AmountCents: m.AmountCents, CreditorName: m.CreditorName, CreditorTaxID: m.CreditorTaxID, CreditorISPB: m.CreditorISPB,
 		PayerTaxID: m.PayerTaxID, PayerISPB: s.ispb, PayerBranch: m.PayerBranch, PayerAccount: m.PayerAccount,
-		Contract: m.Contract, Description: m.Description, Events: events,
+		Contract: m.Contract, Description: m.Description, DebtorName: m.DebtorName, DebtorTaxID: m.DebtorTaxID,
+		Events: events,
 	}
+}
+
+// created is the CRTN of a recurrence: the receiver's, when a QR code told it.
+func (m Mandate) created() pix.MandateEvent {
+	at := m.RecCreatedAt
+	if at.IsZero() {
+		at = m.CreatedAt
+	}
+	return pix.MandateEvent{Type: "CRTN", At: at}
 }
 
 func (s *Service) acknowledge(ctx context.Context, m Mandate) error {
@@ -185,6 +195,7 @@ func (s *Service) Accept(ctx context.Context, accountID, id string, maxCents int
 			return false
 		}
 		m.Status, m.MaxCents, m.ScheduleID, m.ConfirmationID, m.UpdatedAt = Active, maxCents, series.ID, confirmation, s.now()
+		m.Journey, m.AuthorizedAt = 1, m.UpdatedAt
 		changed = true
 		return true
 	})
@@ -202,8 +213,12 @@ func (s *Service) Accept(ctx context.Context, accountID, id string, maxCents int
 
 func (s *Service) confirm(ctx context.Context, m Mandate) error {
 	now := s.now()
-	c := s.mandateOf(m, m.ConfirmationID, "", pix.MandateEvent{Type: "CRTN", At: m.CreatedAt},
-		pix.MandateEvent{Type: "UPDT", At: m.UpdatedAt}, pix.MandateEvent{Type: "AUT1", At: m.UpdatedAt})
+	authorized := m.AuthorizedAt
+	if authorized.IsZero() {
+		authorized = m.UpdatedAt
+	}
+	c := s.mandateOf(m, m.ConfirmationID, "", m.created(), pix.MandateEvent{Type: "UPDT", At: m.UpdatedAt},
+		pix.MandateEvent{Type: fmt.Sprintf("AUT%d", max(m.Journey, 1)), At: authorized})
 	c.PayerCity = s.city
 	_, body, err := pix.NewPain012(s.ispb, pix.MandateReport{Accepted: true, Status: pix.MandateConfirmed, Mandate: c}, now)
 	return s.send(ctx, pix.KindPain012, body, err)
@@ -269,7 +284,7 @@ func (s *Service) Cancel(ctx context.Context, accountID, id string) (Mandate, er
 	if err != nil {
 		return m, err
 	}
-	c := s.mandateOf(m, reqID, "", pix.MandateEvent{Type: "CRTN", At: m.CreatedAt}, pix.MandateEvent{Type: "CLTN", At: m.UpdatedAt})
+	c := s.mandateOf(m, reqID, "", m.created(), pix.MandateEvent{Type: "CLTN", At: m.UpdatedAt})
 	_, body, err := pix.NewPain011(s.ispb, pix.MandateCancellation{Originator: m.PayerTaxID, Reason: "SLDB", Mandate: c}, now)
 	return m, s.send(ctx, pix.KindPain011, body, err)
 }
@@ -299,17 +314,18 @@ func (s *Service) cancel(ctx context.Context, id, reason, by string) (Mandate, e
 		if in.Status != Scheduled || in.PaymentID != "" {
 			continue // a payment already made is followed to its end
 		}
-		if _, err := s.store.UpdateInstruction(ctx, in.EndToEndID, func(i *Instruction) bool {
-			if i.Status != Scheduled || i.PaymentID != "" {
-				return false
+		if _, asked, err := s.payerCancellation(ctx, in.EndToEndID); err != nil {
+			return m, err
+		} else if !asked {
+			if _, err := s.newPayerCancellation(ctx, m, in, CancelMandateEnded); err != nil {
+				return m, err
 			}
-			i.Status, i.Reason, i.UpdatedAt = Dropped, "MANDATE_CANCELLED", s.now()
-			return true
-		}); err != nil {
+		}
+		if _, err := s.drop(ctx, in.EndToEndID, ReasonMandateCancelled); err != nil {
 			return m, err
 		}
 	}
-	return m, nil
+	return m, s.informMandateEnded(ctx, list)
 }
 
 // OnCancellation handles the receiver's PSP cancelling an authorization or a pending request (pain.011): the wallet
@@ -350,7 +366,7 @@ func (s *Service) OnCancellation(ctx context.Context, c pix.MandateCancellation)
 	if m, err = s.cancel(ctx, m.ID, c.Reason, "RECEIVER"); err != nil {
 		return err
 	}
-	answer := s.mandateOf(m, reqID, r.RequestID, pix.MandateEvent{Type: "CRTN", At: m.CreatedAt}, pix.MandateEvent{Type: "UPDT", At: now})
+	answer := s.mandateOf(m, reqID, r.RequestID, m.created(), pix.MandateEvent{Type: "UPDT", At: now})
 	_, body, err := pix.NewPain012(s.ispb, pix.MandateReport{Accepted: true, Status: pix.MandateCancelled, Mandate: answer}, now)
 	return s.send(ctx, pix.KindPain012, body, err)
 }
@@ -545,6 +561,14 @@ func (s *Service) check(ctx context.Context, p pix.Instruction, m Mandate, found
 			return "NIPA", nil
 		case Scheduled:
 			return "NIEC", nil
+		case Dropped:
+			c, asked, err := s.payerCancellation(ctx, in.EndToEndID)
+			if err != nil {
+				return "", err
+			}
+			if asked && c.Reason == CancelByPayerRequest {
+				return "NITX", nil // no code says "cancelled by the payer": the charge takes no new tries
+			}
 		}
 		if in.Purpose == pix.PurposeSchedule && first == nil {
 			first = &list[i]

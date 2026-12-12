@@ -44,8 +44,10 @@ type PaymentServiceClient interface {
 	// or formed, or the cash of a Pix Saque or Troco above the wallet's limit for the time of day), FAILED_PRECONDITION
 	// (the charge was paid, removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain
 	// "pixfake.wallet" tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND),
-	// UNIMPLEMENTED (composite QR codes, and a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
-	// location).
+	// UNIMPLEMENTED (a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
+	// location). A composite code (Pix Automático) comes with recurrence; one that only offers it has no resolution_id.
+	// When the code pays a charge with a due date or is static, a recurrence that cannot be read is left out; otherwise it
+	// is FAILED_PRECONDITION (no longer authorizable) or the errors above.
 	ResolveQRCode(ctx context.Context, in *ResolveQRCodeRequest, opts ...grpc.CallOption) (*ResolveQRCodeResponse, error)
 	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
 	// Errors: INVALID_ARGUMENT (the key is not of the account, or the fields do not fit in the code).
@@ -59,7 +61,7 @@ type PaymentServiceClient interface {
 	GetPayment(ctx context.Context, in *GetPaymentRequest, opts ...grpc.CallOption) (*GetPaymentResponse, error)
 	// ListPayments lists payments sent and received, newest first.
 	ListPayments(ctx context.Context, in *ListPaymentsRequest, opts ...grpc.CallOption) (*ListPaymentsResponse, error)
-	// ReturnPayment sends back a received payment, in whole or in part. Errors: FAILED_PRECONDITION (not received, not
+	// ReturnPayment sends back a received payment, in whole or in part; a Pix Saque or Troco goes with the reason SL02. Errors: FAILED_PRECONDITION (not received, not
 	// settled, older than 90 days, or more than what is left to return).
 	ReturnPayment(ctx context.Context, in *ReturnPaymentRequest, opts ...grpc.CallOption) (*ReturnPaymentResponse, error)
 }
@@ -158,8 +160,10 @@ type PaymentServiceServer interface {
 	// or formed, or the cash of a Pix Saque or Troco above the wallet's limit for the time of day), FAILED_PRECONDITION
 	// (the charge was paid, removed or expired, or its location does not know it: a google.rpc.ErrorInfo detail of domain
 	// "pixfake.wallet" tells which, with reason CHARGE_CONCLUDED, CHARGE_REMOVED, CHARGE_EXPIRED or CHARGE_NOT_FOUND),
-	// UNIMPLEMENTED (composite QR codes, and a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
-	// location).
+	// UNIMPLEMENTED (a Pix Saque by static QR code), NOT_FOUND, UNAVAILABLE (the DICT or the
+	// location). A composite code (Pix Automático) comes with recurrence; one that only offers it has no resolution_id.
+	// When the code pays a charge with a due date or is static, a recurrence that cannot be read is left out; otherwise it
+	// is FAILED_PRECONDITION (no longer authorizable) or the errors above.
 	ResolveQRCode(context.Context, *ResolveQRCodeRequest) (*ResolveQRCodeResponse, error)
 	// CreateStaticQRCode makes a static QR code for a key of the account. Received payments of it carry its tx_id.
 	// Errors: INVALID_ARGUMENT (the key is not of the account, or the fields do not fit in the code).
@@ -173,7 +177,7 @@ type PaymentServiceServer interface {
 	GetPayment(context.Context, *GetPaymentRequest) (*GetPaymentResponse, error)
 	// ListPayments lists payments sent and received, newest first.
 	ListPayments(context.Context, *ListPaymentsRequest) (*ListPaymentsResponse, error)
-	// ReturnPayment sends back a received payment, in whole or in part. Errors: FAILED_PRECONDITION (not received, not
+	// ReturnPayment sends back a received payment, in whole or in part; a Pix Saque or Troco goes with the reason SL02. Errors: FAILED_PRECONDITION (not received, not
 	// settled, older than 90 days, or more than what is left to return).
 	ReturnPayment(context.Context, *ReturnPaymentRequest) (*ReturnPaymentResponse, error)
 	mustEmbedUnimplementedPaymentServiceServer()

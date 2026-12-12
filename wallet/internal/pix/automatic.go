@@ -75,7 +75,10 @@ type Mandate struct {
 	PayerCity     string // codMun IBGE of the payer, in the payer's confirmation
 	Contract      string
 	Description   string
-	Events        []MandateEvent
+	// who owes, when it is not the payer (UltmtDbtr)
+	DebtorName  string
+	DebtorTaxID string
+	Events      []MandateEvent
 }
 
 // Retries tells whether the recurrence allows new tries after a due date.
@@ -164,8 +167,12 @@ type mandateXML struct {
 			Othr accountIDXML `xml:"Othr"`
 		} `xml:"Id"`
 	} `xml:"DbtrAcct"`
-	DbtrAgt agentXML `xml:"DbtrAgt"`
-	MndtRef string   `xml:"MndtRef,omitempty"`
+	DbtrAgt   agentXML `xml:"DbtrAgt"`
+	UltmtDbtr *struct {
+		Nm string       `xml:"Nm"`
+		ID privateIDXML `xml:"Id"`
+	} `xml:"UltmtDbtr,omitempty"`
+	MndtRef string `xml:"MndtRef,omitempty"`
 	RfrdDoc struct {
 		Nb      string `xml:"Nb"`
 		CdtrRef string `xml:"CdtrRef,omitempty"`
@@ -229,6 +236,12 @@ func (m Mandate) toXML(floor, city bool) mandateXML {
 	x.Dbtr.ID, x.DbtrAgt = privateID(m.PayerTaxID), agentOf(m.PayerISPB)
 	x.DbtrAcct.ID.Othr = accountIDXML{ID: m.PayerAccount, Issr: m.PayerBranch}
 	x.RfrdDoc.Nb, x.RfrdDoc.CdtrRef = m.Contract, m.Description
+	if m.DebtorTaxID != "" && m.DebtorTaxID != m.PayerTaxID {
+		x.UltmtDbtr = &struct {
+			Nm string       `xml:"Nm"`
+			ID privateIDXML `xml:"Id"`
+		}{m.DebtorName, privateID(m.DebtorTaxID)}
+	}
 	return x
 }
 
@@ -239,6 +252,9 @@ func (x mandateXML) mandate(s *supplementXML) (Mandate, error) {
 		CreditorISPB: x.CdtrAgt.FinInstnId.ClrSysMmbId.MmbID, PayerTaxID: x.Dbtr.ID.PrvtId.Othr.ID,
 		PayerISPB: x.DbtrAgt.FinInstnId.ClrSysMmbId.MmbID, PayerBranch: x.DbtrAcct.ID.Othr.Issr,
 		PayerAccount: x.DbtrAcct.ID.Othr.ID, Contract: x.RfrdDoc.Nb, Description: x.RfrdDoc.CdtrRef, Events: s.events(),
+	}
+	if x.UltmtDbtr != nil {
+		m.DebtorName, m.DebtorTaxID = x.UltmtDbtr.Nm, x.UltmtDbtr.ID.PrvtId.Othr.ID
 	}
 	if x.Dbtr.PstlAdr != nil {
 		m.PayerCity = x.Dbtr.PstlAdr.TwnNm

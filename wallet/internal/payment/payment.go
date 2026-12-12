@@ -95,7 +95,7 @@ type Payment struct {
 	ReservationID     string
 	OriginalPaymentID string
 	RequestID         string
-	ReturnReason      string // of a return: MD06, BE08 or FR01
+	ReturnReason      string // of a return: MD06, SL02, BE08 or FR01
 	ReturnedCents     int64
 	Initiation        string // MANU, DICT, QRES or QRDN; empty for a return
 	TxID              string
@@ -221,8 +221,11 @@ type Service struct {
 	codMun   string // of the wallet's payers, told to the receiver of a cobv
 	charges  Charges
 	own      OwnCharges
+	cobr     RecurringCharges
 	others   MessageHandler
 	now      func() time.Time
+
+	recurrences Recurrences
 
 	withdrawalDay, withdrawalNight int64 // most cash of a Pix Saque or Troco, in cents
 }
@@ -399,6 +402,9 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 
 // checkOwnCharge refuses a book transfer that pays a charge of the payee which cannot be paid, as the SPI path does.
 func (s *Service) checkOwnCharge(ctx context.Context, res Resolution, cents int64) error {
+	if s.staticWithdrawalReason(res.Initiation, res.Withdrawal) != "" {
+		return fmt.Errorf("%w: the wallet is not the withdrawal service facilitator of this code", ErrInvalid)
+	}
 	if s.own == nil || res.Initiation != InitiationDynamic {
 		return nil
 	}

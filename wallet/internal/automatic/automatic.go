@@ -5,7 +5,9 @@
 // wallet tells the receiver's PSP (pain.012 CFDB, or a refusal). Each charge then comes as a pain.013, which the wallet
 // checks against the authorization and schedules (pain.014 ACSP) or refuses (pain.014 RJCT). On the due date the
 // scheduled payments (package schedule) pay it with a pacs.008 AUTO, trying again along the day while the balance is
-// short. Either side may cancel the authorization (pain.011).
+// short. Either side may cancel the authorization (pain.011) or one charge (camt.055, see cancel.go).
+//
+// The receiver's side, where a customer of the wallet charges a payer of another PSP, is in receiver*.go.
 package automatic
 
 import (
@@ -26,6 +28,8 @@ var (
 	ErrNotFound = errors.New("automatic: authorization not found")
 	ErrStatus   = errors.New("automatic: not possible in the current status")
 	ErrExpired  = errors.New("automatic: the request expired")
+
+	ErrChargeNotFound = errors.New("automatic: charge not found")
 )
 
 // Kind is the kind of the scheduled series that pays the charges of an authorization.
@@ -65,6 +69,11 @@ type Mandate struct {
 	ExpiresAt      time.Time
 	Reason         string // of a rejection or cancellation
 	CancelledBy    string // PAYER or RECEIVER
+	Journey        int    // of the authorization: 1 (pain.009) to 4; 0 reads as 1
+	DebtorName     string // who owes, when not the payer
+	DebtorTaxID    string
+	RecCreatedAt   time.Time // of the recurrence at the receiver, from a QR code
+	AuthorizedAt   time.Time // when the customer authorized
 	ScheduleID     string
 	ConfirmationID string // the IS... of the wallet's confirmation, which the receiver's answer refers to
 	ConfirmedAt    time.Time
@@ -115,6 +124,19 @@ type Store interface {
 	Instructions(ctx context.Context, mandateID string) ([]Instruction, error)
 	// Unfinished lists scheduled instructions that already have a payment, oldest first.
 	Unfinished(ctx context.Context, limit int) ([]Instruction, error)
+
+	CreateCancellation(ctx context.Context, c Cancellation) (stored Cancellation, created bool, err error)
+	Cancellation(ctx context.Context, id string) (Cancellation, bool, error)
+	// Cancellations lists those of a charge, oldest first.
+	Cancellations(ctx context.Context, endToEndID string) ([]Cancellation, error)
+	UpdateCancellation(ctx context.Context, id string, change func(*Cancellation) bool) (Cancellation, error)
+
+	SaveOffer(ctx context.Context, o Offer) (Offer, error)
+	Offer(ctx context.Context, id string) (Offer, bool, error)
+	// UpdateOffer is UpdateMandate for offers.
+	UpdateOffer(ctx context.Context, id string, change func(*Offer) bool) (Offer, error)
+	// AcceptedOffers lists the offers still ACCEPTED, the longest untouched first.
+	AcceptedOffers(ctx context.Context, limit int) ([]Offer, error)
 }
 
 type Accounts interface {
@@ -126,12 +148,14 @@ type Schedules interface {
 	CreateSeries(ctx context.Context, in schedule.SeriesInput) (schedule.Schedule, error)
 	AddOccurrence(ctx context.Context, in schedule.OccurrenceInput) (schedule.Occurrence, error)
 	Cancel(ctx context.Context, scheduleID string) (schedule.Schedule, error)
+	CancelOccurrence(ctx context.Context, occurrenceID string) (schedule.Schedule, error)
 }
 
 type Payments interface {
 	ResolveAutomatic(ctx context.Context, o payment.AutomaticOrder) (payment.Resolution, error)
 	Pay(ctx context.Context, in payment.PayInput) (payment.Payment, error)
 	Get(ctx context.Context, id string) (payment.Payment, error)
+	PaymentOfResolution(ctx context.Context, resolutionID string) (payment.Payment, bool, error)
 }
 
 type Bank interface {
@@ -151,6 +175,9 @@ type Service struct {
 	allowToday bool
 	loc        *time.Location
 	now        func() time.Time
+	receiver   *Receiver      // the wallet as the receiver's PSP; nil when it is not
+	charges    ChargeReceiver // takes the cancellations of the charges the wallet sends; nil when it sends none
+	locations  Locations
 }
 
 const (
@@ -196,6 +223,18 @@ func (s *Service) WithAllowToday(allow bool) *Service {
 	return s
 }
 
+// WithReceiver hands r the messages about the recurrences and charges of the wallet's customers as receivers, and has r
+// ask through s for the cancellation of a charge.
+func (s *Service) WithReceiver(r *Receiver) *Service {
+	s.receiver, s.charges, r.cancels = r, r, s
+	return s
+}
+
+// receives tells whether m is a recurrence the wallet holds as the receiver's PSP.
+func (s *Service) receives(m pix.Mandate) bool {
+	return s.receiver != nil && m.CreditorISPB == s.ispb && m.PayerISPB != s.ispb
+}
+
 // SetClock replaces the clock, for tests.
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
@@ -223,7 +262,7 @@ func (s *Service) send(ctx context.Context, kind string, body []byte, err error)
 	return nil
 }
 
-// HandleMessage reads the pain.* of the stream (payment.MessageHandler). A message it cannot read is skipped.
+// HandleMessage reads the pain.*, camt.055 and camt.029 of the stream (payment.MessageHandler). A message it cannot read is skipped.
 func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message) (bool, error) {
 	var err error
 	switch kind {
@@ -240,7 +279,11 @@ func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message)
 		var list []pix.MandateCancellation
 		if list, err = pix.ParsePain011(m.Body); err == nil {
 			for _, c := range list {
-				if err := s.OnCancellation(ctx, c); err != nil {
+				handle := s.OnCancellation
+				if s.receives(c.Mandate) {
+					handle = s.receiver.OnCancellation
+				}
+				if err := handle(ctx, c); err != nil {
 					return true, err
 				}
 			}
@@ -249,7 +292,11 @@ func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message)
 		var list []pix.MandateReport
 		if list, err = pix.ParsePain012(m.Body); err == nil {
 			for _, r := range list {
-				if err := s.OnReport(ctx, r); err != nil {
+				handle := s.OnReport
+				if s.receives(r.Mandate) {
+					handle = s.receiver.OnReport
+				}
+				if err := handle(ctx, r); err != nil {
 					return true, err
 				}
 			}
@@ -263,14 +310,38 @@ func (s *Service) HandleMessage(ctx context.Context, kind string, m pix.Message)
 				}
 			}
 		}
+	case pix.KindCamt055:
+		var r pix.CancellationRequest
+		if r, err = pix.ParseCamt055(m.Body); err == nil {
+			if err := s.OnCancellationRequest(ctx, r); err != nil {
+				return true, err
+			}
+		}
+	case pix.KindCamt029:
+		var r pix.CancellationAnswer
+		if r, err = pix.ParseCamt029(m.Body); err == nil {
+			if err := s.OnCancellationAnswer(ctx, r); err != nil {
+				return true, err
+			}
+		}
 	case pix.KindPain014:
-		// the wallet sends no pain.013: it is not a receiver of the Pix Automático
-		slog.WarnContext(ctx, "skip pain.014: the wallet sends no charges", "resource", m.ResourceID)
+		if s.receiver == nil {
+			slog.WarnContext(ctx, "skip pain.014: the wallet sends no charges", "resource", m.ResourceID)
+			break
+		}
+		var list []pix.InstructionStatus
+		if list, err = pix.ParsePain014(m.Body); err == nil {
+			for _, st := range list {
+				if err := s.receiver.OnInstructionStatus(ctx, st); err != nil {
+					return true, err
+				}
+			}
+		}
 	default:
 		return false, nil
 	}
 	if err != nil {
-		slog.ErrorContext(ctx, "skip bad pain message", "kind", kind, "resource", m.ResourceID, "err", err)
+		slog.ErrorContext(ctx, "skip bad Pix Automático message", "kind", kind, "resource", m.ResourceID, "err", err)
 	}
 	return true, nil
 }

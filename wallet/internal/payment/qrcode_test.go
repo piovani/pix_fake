@@ -160,8 +160,6 @@ func TestResolveQRCodeRefused(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	dynamic, _ := brcode.Encode(brcode.Code{URL: "pix.example.com/cob/abc", Name: "Carla Dias", City: "Recife"})
-	saque := "00020126450014br.gov.bcb.pix0111123456789000308999999995204000053039865802BR5903Ana6006Recife6304"
-	saque += crc(saque)
 	tests := map[string]struct {
 		payload string
 		want    error
@@ -169,7 +167,6 @@ func TestResolveQRCodeRefused(t *testing.T) {
 		"not a BR Code":   {"hello", ErrQRCodeInvalid},
 		"broken CRC":      {carlaCode(t, 0, "")[:20] + "x", ErrQRCodeInvalid},
 		"dynamic for now": {dynamic, ErrQRCodeUnsupported},
-		"Pix Saque":       {saque, ErrQRCodeUnsupported},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -194,22 +191,6 @@ func TestReceiveQRCodePayment(t *testing.T) {
 	if len(in) != 1 || in[0].Initiation != InitiationStatic || in[0].TxID != "pedido42" {
 		t.Fatalf("received = %+v", in)
 	}
-}
-
-// crc is the BR Code's CRC-16/CCITT-FALSE, to finish a payload written by hand.
-func crc(s string) string {
-	c := uint16(0xFFFF)
-	for i := 0; i < len(s); i++ {
-		c ^= uint16(s[i]) << 8
-		for range 8 {
-			if c&0x8000 != 0 {
-				c = c<<1 ^ 0x1021
-			} else {
-				c <<= 1
-			}
-		}
-	}
-	return fmt.Sprintf("%04X", c)
 }
 
 type fakeCharges struct {

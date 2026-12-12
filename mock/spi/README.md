@@ -33,13 +33,14 @@ Metrics of its own: `spi.payments.finalized`, `spi.orders.refused`, `spi.dict.no
 |---------|--------|
 | `pacs.008` credit transfer | `IPAY`, `OTHR` (Pix Saque) and `GSCB` (Pix Troco), `HIGH` priority |
 | `pacs.002` status | `ACSP`, `ACSC`, `ACCC`, `RJCT` |
-| `pacs.004` return | `MD06`, and `BE08`/`FR01` of the MED; partial returns |
+| `pacs.004` return | `MD06`, `SL02` (Pix Saque and Troco), and `BE08`/`FR01` of the MED; partial returns |
 | `trck.002` report / `camt.025` receipt | yes |
 | `admi.002` error notification | invalid XML, unsupported message, bad identifier |
-| `pain.009`, `pain.011`, `pain.012`, `pain.013`, `pain.014` (Pix Automático) | routed between the two participants; the simulated banks act as receivers (see below) |
-| `pibr.*`, `camt.0xx` queries, `reda.*`, cancellation | not built (`admi.002`) |
+| `pain.009`, `pain.011`, `pain.012`, `pain.013`, `pain.014`, `camt.055`, `camt.029` (Pix Automático) | routed between the two participants; the simulated banks act as receivers and as payers (see below) |
+| `pibr.*`, `camt.0xx` queries, `reda.*`, other cancellations | not built (`admi.002`) |
 
-Returns of Pix Saque/Troco (`SL02`), Split Payment, scheduled payments, QR/NFC initiation and `PAGFRD` get `CH16`. Rules per
+A return `SL02` of a payment that is not a Pix Saque or Troco is refused with `SL02` by the original payer's participant.
+Split Payment, scheduled payments, QR/NFC initiation and `PAGFRD` get `CH16`. Rules per
 field: [`docs/catalog/data-contract.md`](docs/catalog/data-contract.md).
 
 ## Endpoints
@@ -118,7 +119,7 @@ mock's port, so a wallet can pay a dynamic QR code (Manual de Padrões para Inic
   (`"multa":{"modalidade":2,"valorPerc":"2.00"}`), are optional; `editable` and `expiration` do not apply. Any due date
   is taken, past ones included, so a late payment can be tried. The answer adds `due_date`, `terms` and `final_today`
   (`valor.final` if paid today). The calculation is the wallet's (see the wallet's README, Pix Cobrança): business days
-  Monday to Friday, no holidays.
+  Monday to Friday, less the national bank holidays (no state or municipal ones).
 - With `SPI_DICT_URL` set, the key must be registered in the DICT mock for that participant and account (read from its
   `GET /mock/entries`), or the charge is refused with `422`: a payer resolves the key and would pay whoever holds it,
   leaving the charge active. The DICT not answering is `503`. Without `SPI_DICT_URL` any key is taken.
@@ -150,9 +151,10 @@ participant to the other, rewriting the `AppHdr` (`Fr` the SPI, `To` the other p
 `pain.013` go to the payer's participant (`DbtrAgt`), a `pain.014` to the receiver's (`OrgnlTxRef/CdtrAgt`), a `pain.011`
 and a `pain.012` to the other agent of the recurrence. It checks only what it needs to route them; a sender that is not an
 agent of the recurrence, or a recurrence whose two agents are the same participant, gets an `admi.002`. The business
-rules are the participants'.
+rules are the participants'. The `camt.055` and `camt.029` that cancel one charge go from `Assgnr` (the sender) to
+`Assgne`; other uses of those two messages are not supported.
 
-The simulated banks play the **receiver's PSP** (Jornada 1), for a company of the seed (Mercadinho do Zé at Banco Beta):
+The simulated banks play the **receiver's PSP**, for a company of the seed (Mercadinho do Zé at Banco Beta):
 
 - `POST /mock/automatic/recurrences` creates a recurrence and sends the `pain.009`:
   `{"participant":"99000003","account":"00678901","payerIspb":"99000001","payerBranch":"0001","payerAccount":"00123456","payerTaxId":"52998224725","firstDate":"2026-12-10","amount":"49.90"}`;
@@ -177,7 +179,40 @@ The simulated banks play the **receiver's PSP** (Jornada 1), for a company of th
   `txid` as `TxId`. The bank checks it before the account, and rejects it with `UPAY` (no instruction with that
   `EndToEndId`, the recurrence not approved, or the instruction cancelled or refused) or `INDT` (`TxId`, amount, payer
   or creditor account other than the instruction's).
-- A simulated bank does not play the payer's PSP: it refuses a `pain.009` (`AP15`) and a `pain.013` (`MIDI`).
+- `DELETE /mock/automatic/instructions/{endToEndId}[?reason=]` asks the payer's participant to cancel a charge sent or
+  scheduled (`camt.055`, `SLCR` by default, or `ACCT`, `BLCK`, `OTHR`). The instruction's `cancellation` is `PENDING`
+  until the `camt.029`: `ACCEPTED` (the instruction goes `CANCELLED`) or `REJECTED` with its code. The bank does not
+  check the deadline (22:00 of the day before the due date): the payer's participant does.
+- A `camt.055` of the payer's participant cancels the instruction, whatever the date, and is answered `ACCR`, or `RJCR`
+  with `FF08` (unknown), `CH16` (another `txid`), `DENC` (another payer's participant) or `PRJL` (already paid).
+
+The simulated banks also play the **payer's PSP**, for a receiver at the wallet:
+
+- A `pain.009` for one of their customers is refused (`pain.012`) with `AC01` (no such account), `AC04`/`AC06` (closed or
+  blocked), `AP02` (another holder) or `AM05` (the same recurrence again); otherwise it is kept `PENDING` and
+  acknowledged (`PDNG`). Carlos Mendes (Banco Alfa, `00456789`) accepts at once; any other customer waits for
+  `POST /mock/automatic/authorizations/{id}/accept` (optional `{"max_amount":"80.00"}` when the amount varies) or
+  `/reject` (`{"reason":"AP13"}` or `AP14`). Accepting sends `pain.012` `CFDB` with `AUT1` and the municipality.
+- `DELETE /mock/automatic/authorizations/{id}` has the customer cancel (`pain.011` `SLDB`); the receiver's `pain.011`
+  is answered `CCLD` (`MD01` when there is nothing to cancel). `GET /mock/automatic/authorizations/{id}` shows it with
+  its charges.
+- A `pain.013` is scheduled (`pain.014` `ACSP`) or refused with `MIDI`, `MSUC`, `DENC`, `CRNC`, `AC05`, `AC06`, `AM09`,
+  `AM02`, `DTED`, `FCD1`, `FCD2` (only for a past date: today is taken, unlike a real PSP) or `IRNT`. Every second the
+  bank pays the charges due today with a `pacs.008` `AUTO` (`NORM`, `PAGAGD`, the charge's `TxId`); one whose day went by
+  fails.
+- A receiver's `camt.055` cancels a scheduled charge, up to 22:00 (Brasília) of the day before its date, and is answered
+  `ACCR`, or `RJCR` with `FF08` (unknown), `CRNC` (another receiver's participant), `CH16` (another `txid`), `PRJL`
+  (already sent or paid) or `FBRD` (too late).
+
+**By QR code** (Jornadas 2 to 4), with no `pain.009`: `POST /mock/automatic/qr-recurrences` creates a recurrence
+`OFFERED` and returns its composite BR Code (`payload`, the "Pix Copia e Cola") and `location`:
+`{"participant":"99000003","account":"00678901","firstDate":"2026-12-10","amount":"9.90","debtorName":"Ana Souza","debtorTaxId":"52998224725"}`,
+with the optional fields above. That alone is journey 2; `chargeTxid` (a charge of the account made with
+`POST /mock/charges`) adds an immediate payment (journey 3) or a due-date one (journey 4); `key` and `keyAmount` a
+static one (journey 4). The location (`GET /qr/v2/{ispb}/rec/{token}`) serves the recurrence as a JWS signed with the
+bank's key. The payer's `pain.012` `CFDB` (`AUT2`, `AUT3` or `AUT4`) approves it and is confirmed back; it is refused
+with `AP07` (expired, cancelled or already taken), `AP08` (journey 3, the charge not paid through the payer's
+participant), `CH16` (another journey) or `AP06` (another receiver). Cancelling an `OFFERED` one sends nothing.
 
 ## Seed data
 
@@ -214,10 +249,12 @@ JSON under `/mock`, not part of Bacen's contract. Examples in the [integration g
 | `GET /mock/payments[?status=&kind=&participant=&limit=]`, `/mock/payments/{id}` | payments and returns |
 | `GET /mock/reports/{id}` | a reported transaction |
 | `GET /mock/messages[?participant=&direction=in\|out&limit=]` | messages with their XML |
-| `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code |
-| `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `BE08` or `FR01`) |
+| `POST /mock/inbound/payments` | a simulated bank pays someone (the wallet, usually); `initiation` `QRES` or `QRDN` with `key` and `tx_id` pays a QR code; `withdrawal` makes it a Pix Saque, or a Troco with `purchase` (`agent_mode`, default `AGTEC`; `facilitator`, default `to`) |
+| `POST /mock/inbound/returns` | a simulated bank returns a payment it received (`reason` `MD06`, `SL02`, `BE08` or `FR01`) |
 | `POST /mock/charges`, `GET`, `DELETE /mock/charges/{ispb}/{txid}` | charges of a dynamic QR code of a simulated bank (see above) |
-| `POST`, `GET`, `DELETE /mock/automatic/recurrences[/{id}]`, `POST .../{id}/instructions`, `GET /mock/automatic/instructions/{e2e}` | the simulated banks as receivers of the Pix Automático (see above) |
+| `POST /mock/automatic/qr-recurrences` | a recurrence offered by composite QR code (see above) |
+| `POST`, `GET`, `DELETE /mock/automatic/recurrences[/{id}]`, `POST .../{id}/instructions`, `GET`, `DELETE /mock/automatic/instructions/{e2e}` | the simulated banks as receivers of the Pix Automático (see above) |
+| `GET`, `DELETE /mock/automatic/authorizations/{id}`, `POST .../{id}/accept`, `POST .../{id}/reject` | the simulated banks as payers of the Pix Automático |
 | `POST /mock/reset` | clears messages, payments, reports, charges, recurrences and faults |
 | `POST /mock/faults`, `GET`, `DELETE /mock/faults[/{id}]` | `429`/`503` with `Retry-After`, or slow answers |
 

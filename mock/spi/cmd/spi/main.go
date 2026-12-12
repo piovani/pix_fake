@@ -67,7 +67,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	svc := spi.NewService(repo, cfg.PollWait)
 	participants := pix.DefaultParticipants()
 	charges := charge.New(repo, repo, participants, cfg.PublicURL)
-	auto := automatic.New(svc, repo, repo, participants, log)
+	auto := automatic.New(svc, repo, repo, participants, log).WithQR(charges)
 	proc := pix.NewProcessor(svc, repo, participants, automatic.Responder{Automatic: auto,
 		Next: charge.Responder{Charges: charges, Next: pix.AccountResponder{Accounts: repo}}}, log)
 	proc.Timeout = cfg.Timeout
@@ -75,9 +75,12 @@ func run(cfg config.Config, log *slog.Logger) error {
 	proc.OnSettled = func(ctx context.Context, p pix.Payment) error {
 		return errors.Join(charges.OnSettled(ctx, p), auto.OnSettled(ctx, p))
 	}
-	proc.OnRejected = charges.OnRejected
+	proc.OnRejected = func(ctx context.Context, p pix.Payment) error {
+		return errors.Join(charges.OnRejected(ctx, p), auto.OnRejected(ctx, p))
+	}
 	svc.SetHandler(proc)
 	go proc.RunExpiry(ctx, min(time.Second, cfg.Timeout/2))
+	go auto.RunPayer(ctx, time.Second)
 	if cfg.DICTURL != "" {
 		go dictfeed.New(cfg.DICTURL, repo, log).Run(ctx, time.Second)
 		charges.WithKeys(charge.NewDICT(cfg.DICTURL))
@@ -91,7 +94,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		}
 	})
 	faults := &fault.Set{}
-	api := httpapi.New(svc, log, pool.Ping).WithParticipants(participants.Known).WithFaults(faults).WithSites(charges.Public())
+	api := httpapi.New(svc, log, pool.Ping).WithParticipants(participants.Known).WithFaults(faults).WithSites(auto.Public(charges.Public()))
 	if cfg.Control {
 		ctl := control.New(svc, repo, participants, faults)
 		ctl.Charges = charges.Control()

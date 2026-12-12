@@ -143,8 +143,12 @@ func TestPayRejected(t *testing.T) {
 			if err != nil {
 				t.Fatalf("CreatePayment: %v", err)
 			}
+			// the refusal can arrive before the balance is read, so the hold is only required while still pending
 			if got := e.balance(t); got.ReservedCents != before.ReservedCents+100 {
-				t.Errorf("the money must be held while the SPI decides: %v -> %v", before, got)
+				now, err := e.payments.GetPayment(ctx(t), &walletv1.GetPaymentRequest{PaymentId: p.Id})
+				if err != nil || now.Payment.Status == walletv1.PaymentStatus_PAYMENT_STATUS_PENDING {
+					t.Errorf("the money must be held while the SPI decides: %v -> %v (%v)", before, got, err)
+				}
 			}
 
 			done := e.waitFinished(t, p.Id, tt.within)

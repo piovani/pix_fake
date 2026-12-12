@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
@@ -110,7 +112,24 @@ func (p *payments) Get(_ context.Context, id string) (payment.Payment, error) {
 	return payment.Payment{}, payment.ErrPaymentNotFound
 }
 
+func (p *payments) PaymentOfResolution(_ context.Context, resolutionID string) (payment.Payment, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	pay, ok := p.paid[resolutionID]
+	if ok {
+		pay.Status, pay.SubmittedAt = p.status, start
+		if p.status == payment.Settled {
+			pay.FinishedAt = start.Add(time.Minute)
+		}
+		if p.status == payment.Rejected {
+			pay.RejectCode = "AC06"
+		}
+	}
+	return pay, ok, nil
+}
+
 type fixture struct {
+	pool      *pgxpool.Pool
 	svc       *Service
 	store     *Postgres
 	bank      *bank
@@ -129,7 +148,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{
-		store: NewPostgres(pool), bank: &bank{}, clock: start,
+		pool: pool, store: NewPostgres(pool), bank: &bank{}, clock: start,
 		payments:  &payments{resolved: map[string]payment.Resolution{}, paid: map[string]payment.Payment{}, status: payment.Pending},
 		schedules: schedule.New(accounts, schedule.NewPostgres(pool)),
 	}
@@ -568,5 +587,30 @@ func TestHandleMessage(t *testing.T) {
 	}
 	if handled, err := f.svc.HandleMessage(context.Background(), pix.KindPain013, pix.Message{Body: []byte("<x")}); !handled || err != nil {
 		t.Fatalf("unreadable: %v %v", handled, err)
+	}
+}
+
+// A charge waiting for balance keeps its progress: a later try must still see the authorization was cancelled.
+func TestExecuteRetryAfterCancellation(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.svc.WithAllowToday(true)
+	r := request(0)
+	m := f.active(t, r, 0)
+	p := f.scheduled(t, r, "E99000003202612101500retrycancel", "2026-12-10")
+	in, _, _ := f.store.Instruction(ctx, p.EndToEndID)
+
+	f.payments.payErr = ledger.ErrInsufficientFunds
+	rn, saved := run(in, "", 1)
+	if _, err := f.svc.Execute(ctx, rn); !isRetry(err) || *saved == "" {
+		t.Fatalf("short balance: %v, progress %q", err, *saved)
+	}
+	if _, err := f.svc.Cancel(ctx, anaID, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.payments.payErr = nil
+	rn, _ = run(in, *saved, 2)
+	if id, err := f.svc.Execute(ctx, rn); err == nil || isRetry(err) || len(f.payments.paid) != 0 {
+		t.Fatalf("paid a cancelled charge: %q, %v", id, err)
 	}
 }

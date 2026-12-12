@@ -17,15 +17,23 @@ import (
 //
 //	SPI rejects:                    AG12 same participant, AG13 return of a return, DT05 past 90 days, and
 //	                                the content rules shared with payments (AM01, FF08, AGNT, RC09, RC10, CH16)
-//	original payer's participant:   AM09 amount above the original payment, plus the account rules of payments
+//	original payer's participant:   AM09 amount above the original payment, SL02 a return SL02 of a payment that is
+//	                                not a Pix Saque or Troco, plus the account rules of payments
 
 // returnLimit is how long after settling a payment it can still be returned (regulated by the Pix scheme).
 const returnLimit = 90 * 24 * time.Hour
 
-// returnReasons are the return reasons the mock accepts: MD06, the receiver asked for the money back, and the two of
-// the MED, BE08 (an operational flaw) and FR01 (a well-founded suspicion of fraud). SL02 belongs to Pix Saque/Troco,
-// which is out of scope. The MED returns follow the same rules as the others.
-var returnReasons = map[string]bool{"MD06": true, "BE08": true, "FR01": true}
+// ReturnReasonWithdrawal is the receiver returning a Pix Saque or Troco over an error or a disagreement about it. It is
+// also the code the payer's participant rejects it with when the payment is neither.
+const ReturnReasonWithdrawal = "SL02"
+
+// returnReasons are the return reasons of the catalog: MD06, the receiver asked for the money back, SL02, the same for a
+// Pix Saque or Troco, and the two of the MED, BE08 (an operational flaw) and FR01 (a well-founded suspicion of fraud).
+// They all follow the same rules in the SPI.
+var returnReasons = map[string]bool{"MD06": true, ReturnReasonWithdrawal: true, "BE08": true, "FR01": true}
+
+// ValidReturnReason reports whether code is a return reason.
+func ValidReturnReason(code string) bool { return returnReasons[code] }
 
 var returnIDPattern = regexp.MustCompile(`^D[0-9A-Z]{8}[0-9]{4}[0-1][0-9][0-3][0-9][0-2][0-9][0-5][0-9][a-zA-Z0-9]{11}$`)
 
@@ -178,7 +186,7 @@ func checkReturnContent(r iso.Return, now time.Time) *rejection {
 	case r.ChrgBr != "SLEV":
 		return reject(reasonInvalidContent, "ChrgBr must be SLEV")
 	case !returnReasons[r.Reason()]:
-		return reject(reasonInvalidContent, "only the return reasons MD06, BE08 and FR01 are supported")
+		return reject(reasonInvalidContent, "the return reason must be MD06, SL02, BE08 or FR01")
 	case len(r.RtrRsnInf.AddtlInf) > 105:
 		return reject(reasonInvalidContent, "return reason text is longer than 105 characters")
 	case len(r.Info()) > 140:
@@ -211,6 +219,9 @@ func (p *Processor) decideReturn(ctx context.Context, pay Payment) Decision {
 	orig, err := p.payments.GetPayment(ctx, pay.EndToEndID)
 	if err != nil {
 		return decline("ED05", "could not read the original payment")
+	}
+	if pay.ReturnReason == ReturnReasonWithdrawal && orig.Purpose != PurposeWithdrawal && orig.Purpose != PurposeChange {
+		return decline(ReturnReasonWithdrawal, "the original payment is not a Pix Saque or Troco")
 	}
 	returns, err := p.payments.ReturnsOf(ctx, pay.EndToEndID)
 	if err != nil {

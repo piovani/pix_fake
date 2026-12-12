@@ -31,12 +31,21 @@ func (s *Service) Execute(ctx context.Context, run schedule.Run) (string, error)
 	if !found {
 		return "", schedule.Fail(ReasonInvalid)
 	}
-	if run.Occurrence.Progress == "" {
+	// A try waiting for balance keeps its progress: only a payment already made skips the checks.
+	paid := false
+	if run.Occurrence.Progress != "" {
+		if _, paid, err = s.payments.PaymentOfResolution(ctx, run.Occurrence.Progress); err != nil {
+			return "", err
+		}
+	}
+	if !paid {
 		m, _, err := s.store.Mandate(ctx, in.MandateID)
 		if err != nil {
 			return "", err
 		}
 		switch {
+		case in.Status == Dropped:
+			return "", schedule.Fail(in.Reason)
 		case m.Status != Active:
 			return "", s.fail(ctx, in, ReasonMandateCancelled)
 		case s.today().After(in.Date):
@@ -112,8 +121,14 @@ func (s *Service) fail(ctx context.Context, in Instruction, reason string) error
 }
 
 // Track follows the payments of the charges to their end: a settled one marks the charge PAID, a rejected one FAILED.
-// It returns how many it finished.
+// It also finishes the offers of QR codes (TrackOffers). It returns how many it finished.
 func (s *Service) Track(ctx context.Context) (int, error) {
+	offers, offersErr := s.TrackOffers(ctx)
+	charges, err := s.trackCharges(ctx)
+	return offers + charges, errors.Join(offersErr, err)
+}
+
+func (s *Service) trackCharges(ctx context.Context) (int, error) {
 	list, err := s.store.Unfinished(ctx, 100)
 	if err != nil {
 		return 0, err

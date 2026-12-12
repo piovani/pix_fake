@@ -48,8 +48,12 @@ func (r Responder) Decide(ctx context.Context, p pix.Payment) pix.Decision {
 
 func reject(code, detail string) pix.Decision { return pix.Decision{ReasonCode: code, Detail: detail} }
 
-// OnSettled marks paid the instruction a settled payment of the Pix Automático paid. Meant for pix.Processor.OnSettled.
+// OnSettled marks paid the instruction, or the charge of a simulated payer, a settled payment of the Pix Automático
+// paid. Meant for pix.Processor.OnSettled.
 func (s *Service) OnSettled(ctx context.Context, p pix.Payment) error {
+	if err := s.payerSettled(ctx, p, ChargePaid, ""); err != nil {
+		return err
+	}
 	if p.Kind != pix.KindPayment || p.Initiation != "AUTO" || !s.participants.Simulated(p.PayeeISPB) {
 		return nil
 	}

@@ -12,7 +12,7 @@ the sample messages in `spi.5.13.2/exemplos/`.
 
 | Supported | Not supported (rejected or ignored) |
 |-----------|-------------------------------------|
-| Purpose `IPAY` (purchase or transfer), `OTHR` (Pix Saque) and `GSCB` (Pix Troco) with `RmtInf/Strd`, initiation forms `MANU`, `DICT`, `QRES` (static QR code), `QRDN` (dynamic QR code) and `AUTO` (Pix Automático: no key, `TxId` of 26 to 35 characters) | Returns of Pix Saque and Troco (`SL02`), Split Payment (`Tax`), MED refunds (`REFU`, `IPRT`), payment initiation (`INIC`) and NFC forms (`APES`, `APDN`), initiator (`InitgPty`) |
+| Purpose `IPAY` (purchase or transfer), `OTHR` (Pix Saque) and `GSCB` (Pix Troco) with `RmtInf/Strd`, initiation forms `MANU`, `DICT`, `QRES` (static QR code), `QRDN` (dynamic QR code) and `AUTO` (Pix Automático: no key, `TxId` of 26 to 35 characters) | Split Payment (`Tax`), MED refunds (`REFU`, `IPRT`), payment initiation (`INIC`) and NFC forms (`APES`, `APDN`), initiator (`InitgPty`) |
 | Priorities `HIGH` with `PAGPRI` (primary channel), and `NORM` with `PAGAGD` (the payments of the Pix Automático) | Fraud analysis (`PAGFRD`) |
 | Account types `CACC`, `SVGS`, `TRAN` | `OTHR` (PI account) and `SLRY` as creditor |
 
@@ -171,7 +171,7 @@ the money: respectively the receiving and the paying participant of the original
 | `valor` (`RtrdIntrBkSttlmAmt`) | `Ccy="BRL"`, up to 18 digits, 2 decimals. Zero: `AM01` |
 | `prioridadePagamento` (`SttlmPrty`) | `HIGH` (the mock does not support `NORM`) |
 | `participanteTarifado` (`ChrgBr`) | `SLEV` |
-| `codigoDevolucao` (`RtrRsnInf/Rsn/Cd`) | `MD06`, `BE08` and `FR01` (MED). `SL02` (Pix Saque/Troco) is out of scope |
+| `codigoDevolucao` (`RtrRsnInf/Rsn/Cd`) | `MD06`, `SL02` (an error or disagreement about a Pix Saque or Troco, asked by the receiving user), `BE08` and `FR01` (MED) |
 | `motivoDevolucao` (`RtrRsnInf/AddtlInf`) | Optional, up to 105 characters |
 | `informacoesEntreUsuarios` (`OrgnlTxRef/RmtInf/Ustrd`) | Optional, up to 140 characters |
 
@@ -179,7 +179,7 @@ The group header has `MsgId`, `CreDtTm`, `NbOfTxs` and `SttlmMtd` (`CLRG`), like
 
 Rejections of a return: by the SPI, `AG12` (same participant), `AG13` (return of a return), `DT05` (more than 90 days
 after settlement); by the participant that receives it, `AM09` (the returns add up to more than the original payment),
-`AM02`, `SL02`, and the account reasons of payments. The `pacs.002` answering a return uses the `RtrId` as
+`AM02`, `SL02` (a return `SL02` of a payment that is not a Pix Saque or Troco), and the account reasons of payments. The `pacs.002` answering a return uses the `RtrId` as
 `OrgnlInstrId` and the `EndToEndId` of the original payment as `OrgnlEndToEndId`.
 
 ## `trck.002`: report of transactions settled outside the SPI
@@ -231,4 +231,10 @@ send and read, as the receiver's PSP:
 | `pain.014` | never | `ACSP` schedules the instruction, `RJCT` refuses it with its reason |
 
 Not built: several recurrences or charges in one message (one is sent; all are read), `UltmtDbtr`, `Tax`, the journeys
-of a QR code (2 to 4), `camt.055`/`camt.029` (cancelling a scheduled payment).
+of a QR code (2 to 4).
+
+Cancelling one charge (`camt.055.spi.1.1`, answered with `camt.029.spi.1.2`, from `CAMT055.xlsx` and `CAMT029.xlsx`):
+the SPI forwards them from `Assgnr` (which must be the sender) to `Assgne`. Other shapes of these messages (a
+`PmtCxlId` not starting with `CA`, another processing type or status) are not supported (`admi.002`). The `camt.055` has
+the `CA` id, the `txid` and `EndToEndId` of the `pain.013`, the reason and `DHIP` (the payer's PSP informs) or `DHSR`
+(the receiver's PSP asks); the `camt.029` has `ACCR` (`DHAC`) or `RJCR` (`DHRC`) with its code.

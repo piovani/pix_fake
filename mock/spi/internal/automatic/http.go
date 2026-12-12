@@ -54,6 +54,31 @@ type recurrenceView struct {
 	ExpiresAt     time.Time         `json:"expiresAt"`
 	UpdatedAt     time.Time         `json:"updatedAt"`
 	Instructions  []instructionView `json:"instructions"`
+
+	// Of a recurrence offered by QR code.
+	Journey    int    `json:"journey,omitempty"`
+	ChargeTxID string `json:"chargeTxid,omitempty"`
+	Location   string `json:"location,omitempty"`
+	Payload    string `json:"payload,omitempty"` // the composite BR Code
+}
+
+type qrRequest struct {
+	Participant   string `json:"participant"`
+	Account       string `json:"account"`
+	Frequency     string `json:"frequency"`
+	FirstDate     string `json:"firstDate"`
+	FinalDate     string `json:"finalDate"`
+	Amount        string `json:"amount"`
+	MinimumAmount string `json:"minimumAmount"`
+	Contract      string `json:"contract"`
+	Description   string `json:"description"`
+	Retries       bool   `json:"retries"`
+	ExpiresIn     int    `json:"expiresIn"` // seconds
+	DebtorName    string `json:"debtorName"`
+	DebtorTaxID   string `json:"debtorTaxId"`
+	ChargeTxID    string `json:"chargeTxid"` // a charge of the bank (POST /mock/charges): journey 3, or 4 with a due date
+	Key           string `json:"key"`        // a static payment: journey 4
+	KeyAmount     string `json:"keyAmount"`
 }
 
 type instructionRequest struct {
@@ -76,6 +101,16 @@ type instructionView struct {
 	Reason     string    `json:"reason,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
+
+	Cancellation *cancellationView `json:"cancellation,omitempty"`
+}
+
+type cancellationView struct {
+	ID          string `json:"id"`
+	RequestedBy string `json:"requestedBy"`
+	Reason      string `json:"reason"`
+	Status      string `json:"status"`
+	Rejection   string `json:"rejection,omitempty"`
 }
 
 func viewOf(r Recurrence, list []Instruction) recurrenceView {
@@ -100,20 +135,27 @@ func viewOf(r Recurrence, list []Instruction) recurrenceView {
 }
 
 func instructionViewOf(in Instruction) instructionView {
-	return instructionView{
+	v := instructionView{
 		EndToEndID: in.EndToEndID, TxID: in.TxID, MandateID: in.MandateID, Date: in.Date, Amount: money(in.AmountCents),
 		Purpose: in.Purpose, Message: in.Message, Status: in.Status, Reason: in.Reason, CreatedAt: in.CreatedAt,
 		UpdatedAt: in.UpdatedAt,
 	}
+	if in.CancellationID != "" {
+		v.Cancellation = &cancellationView{ID: in.CancellationID, RequestedBy: in.CancellationBy, Reason: in.CancellationReason,
+			Status: in.CancellationStatus, Rejection: in.CancellationRejection}
+	}
+	return v
 }
 
 // Control serves the control routes of the simulated banks as receivers of the Pix Automático:
 //
 //	POST   /mock/automatic/recurrences                     create a recurrence and send the pain.009
+//	POST   /mock/automatic/qr-recurrences                  create one offered by composite QR code (journeys 2 to 4)
 //	GET    /mock/automatic/recurrences/{id}                the recurrence and its instructions
 //	DELETE /mock/automatic/recurrences/{id}                cancel it (pain.011)
 //	POST   /mock/automatic/recurrences/{id}/instructions   send a charge (pain.013)
 //	GET    /mock/automatic/instructions/{endToEndId}       one charge
+//	DELETE /mock/automatic/instructions/{endToEndId}       ask the payer's PSP to cancel it (camt.055); ?reason=
 func (s *Service) Control() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /mock/automatic/recurrences", func(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +180,27 @@ func (s *Service) Control() http.Handler {
 			s.log.ErrorContext(r.Context(), "send pain.009", "recurrence", rec.ID, "error", err)
 			err = nil
 		}
+		s.answer(w, r, rec, err, http.StatusCreated)
+	})
+	mux.HandleFunc("POST /mock/automatic/qr-recurrences", func(w http.ResponseWriter, r *http.Request) {
+		var req qrRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		amount, ok1 := optionalAmount(req.Amount)
+		floor, ok2 := optionalAmount(req.MinimumAmount)
+		keyAmount, ok3 := optionalAmount(req.KeyAmount)
+		if !ok1 || !ok2 || !ok3 {
+			fail(w, http.StatusUnprocessableEntity, `amounts are values such as "10.50"`)
+			return
+		}
+		rec, _, err := s.CreateQRRecurrence(r.Context(), QRInput{
+			Participant: req.Participant, Account: req.Account, Frequency: req.Frequency, FirstDate: req.FirstDate,
+			FinalDate: req.FinalDate, AmountCents: amount, FloorCents: floor, Contract: req.Contract,
+			Description: req.Description, Retries: req.Retries, Expiration: time.Duration(req.ExpiresIn) * time.Second,
+			DebtorName: req.DebtorName, DebtorTaxID: req.DebtorTaxID, ChargeTxID: req.ChargeTxID, Key: req.Key,
+			KeyAmountCents: keyAmount,
+		})
 		s.answer(w, r, rec, err, http.StatusCreated)
 	})
 	mux.HandleFunc("GET /mock/automatic/recurrences/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -187,6 +250,22 @@ func (s *Service) Control() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, instructionViewOf(in))
 	})
+	mux.HandleFunc("DELETE /mock/automatic/instructions/{e2e}", func(w http.ResponseWriter, r *http.Request) {
+		in, err := s.CancelInstruction(r.Context(), r.PathValue("e2e"), r.URL.Query().Get("reason"))
+		if in.EndToEndID != "" && err != nil && !errors.Is(err, ErrConflict) {
+			s.log.ErrorContext(r.Context(), "send camt.055", "end_to_end_id", in.EndToEndID, "error", err)
+			err = nil
+		}
+		if err == nil {
+			in, err = s.store.Instruction(r.Context(), r.PathValue("e2e")) // the camt.029 may have arrived meanwhile
+		}
+		if status, ok := errorStatus(err); ok {
+			fail(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, instructionViewOf(in))
+	})
+	s.payerRoutes(mux)
 	return mux
 }
 
@@ -203,7 +282,17 @@ func (s *Service) answer(w http.ResponseWriter, r *http.Request, rec Recurrence,
 		fail(w, code, err.Error())
 		return
 	}
-	writeJSON(w, status, viewOf(rec, list))
+	v := viewOf(rec, list)
+	if rec.Journey != 0 && s.charges != nil {
+		v.Journey, v.ChargeTxID = rec.Journey, rec.ChargeTxID
+		v.Location = s.charges.RecurrenceLocation(rec.Participant, rec.Token)
+		code, err := s.BRCode(r.Context(), rec)
+		if err != nil {
+			s.log.ErrorContext(r.Context(), "BR code of a recurrence", "recurrence", rec.ID, "error", err)
+		}
+		v.Payload = code
+	}
+	writeJSON(w, status, v)
 }
 
 func errorStatus(err error) (int, bool) {

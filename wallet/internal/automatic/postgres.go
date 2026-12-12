@@ -24,15 +24,16 @@ var _ Store = (*Postgres)(nil)
 const mandateColumns = `id, account_id::text, request_id, status, creditor_name, creditor_tax_id, creditor_ispb, payer_tax_id,
 	payer_branch, payer_account, frequency, first_date, final_date, amount_cents, floor_cents, max_cents, contract, description,
 	retries, expires_at, reason, cancelled_by, COALESCE(schedule_id::text, ''), confirmation_id, confirmed_at, created_at,
-	updated_at`
+	updated_at, journey, debtor_name, debtor_tax_id, rec_created_at, authorized_at`
 
 func scanMandate(row pgx.Row) (Mandate, bool, error) {
 	var m Mandate
-	var expires, confirmed *time.Time
+	var expires, confirmed, recCreated, authorized *time.Time
 	err := row.Scan(&m.ID, &m.AccountID, &m.RequestID, &m.Status, &m.CreditorName, &m.CreditorTaxID, &m.CreditorISPB,
 		&m.PayerTaxID, &m.PayerBranch, &m.PayerAccount, &m.Frequency, &m.FirstDate, &m.FinalDate, &m.AmountCents,
 		&m.FloorCents, &m.MaxCents, &m.Contract, &m.Description, &m.Retries, &expires, &m.Reason, &m.CancelledBy,
-		&m.ScheduleID, &m.ConfirmationID, &confirmed, &m.CreatedAt, &m.UpdatedAt)
+		&m.ScheduleID, &m.ConfirmationID, &confirmed, &m.CreatedAt, &m.UpdatedAt, &m.Journey, &m.DebtorName, &m.DebtorTaxID,
+		&recCreated, &authorized)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Mandate{}, false, nil
 	}
@@ -40,6 +41,7 @@ func scanMandate(row pgx.Row) (Mandate, bool, error) {
 		return Mandate{}, false, err
 	}
 	m.ExpiresAt, m.ConfirmedAt = deref(expires), deref(confirmed)
+	m.RecCreatedAt, m.AuthorizedAt = deref(recCreated), deref(authorized)
 	return m, true, nil
 }
 
@@ -68,13 +70,16 @@ func (p *Postgres) CreateMandate(ctx context.Context, m Mandate) (Mandate, bool,
 	tag, err := p.pool.Exec(ctx, `INSERT INTO automatic_mandates (id, account_id, request_id, status, creditor_name,
 		creditor_tax_id, creditor_ispb, payer_tax_id, payer_branch, payer_account, frequency, first_date, final_date,
 		amount_cents, floor_cents, max_cents, contract, description, retries, expires_at, reason, cancelled_by, schedule_id,
-		confirmation_id, confirmed_at, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
+		confirmation_id, confirmed_at, created_at, updated_at, journey, debtor_name, debtor_tax_id, rec_created_at,
+		authorized_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,
+		$31,$32)
 		ON CONFLICT (id) DO NOTHING`,
 		m.ID, m.AccountID, m.RequestID, m.Status, m.CreditorName, m.CreditorTaxID, m.CreditorISPB, m.PayerTaxID, m.PayerBranch,
 		m.PayerAccount, m.Frequency, m.FirstDate, m.FinalDate, m.AmountCents, m.FloorCents, m.MaxCents, m.Contract,
 		m.Description, m.Retries, nullTime(m.ExpiresAt), m.Reason, m.CancelledBy, nullable(m.ScheduleID), m.ConfirmationID,
-		nullTime(m.ConfirmedAt), m.CreatedAt, m.UpdatedAt)
+		nullTime(m.ConfirmedAt), m.CreatedAt, m.UpdatedAt, max(m.Journey, 1), m.DebtorName, m.DebtorTaxID,
+		nullTime(m.RecCreatedAt), nullTime(m.AuthorizedAt))
 	if err != nil {
 		return Mandate{}, false, err
 	}
@@ -103,9 +108,10 @@ func (p *Postgres) UpdateMandate(ctx context.Context, id string, change func(*Ma
 		return before, nil
 	}
 	if _, err := tx.Exec(ctx, `UPDATE automatic_mandates SET status = $2, max_cents = $3, reason = $4, cancelled_by = $5,
-		schedule_id = $6, confirmation_id = $7, confirmed_at = $8, updated_at = $9 WHERE id = $1`,
+		schedule_id = $6, confirmation_id = $7, confirmed_at = $8, updated_at = $9, journey = $10, authorized_at = $11
+		WHERE id = $1`,
 		id, m.Status, m.MaxCents, m.Reason, m.CancelledBy, nullable(m.ScheduleID), m.ConfirmationID, nullTime(m.ConfirmedAt),
-		m.UpdatedAt); err != nil {
+		m.UpdatedAt, max(m.Journey, 1), nullTime(m.AuthorizedAt)); err != nil {
 		return Mandate{}, err
 	}
 	return m, tx.Commit(ctx)

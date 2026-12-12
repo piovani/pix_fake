@@ -82,7 +82,10 @@ func main() {
 	auto := automatic.New(accounts, scheduled, payments, spi, automatic.NewPostgres(pool), cfg.ISPB).
 		WithCity(cfg.PayerMunicipality).WithRetries(cfg.AutomaticRetries, cfg.AutomaticRetryEvery).
 		WithAllowToday(cfg.ScheduleAllowToday)
-	payments.WithMessages(auto)
+	// ...and as the receiver's PSP: the answers to its customers' recurrences, and the pacs.008 AUTO that pay them
+	recurrences := automatic.NewReceiver(accounts, payments, spi, automatic.NewPostgres(pool), cfg.ISPB)
+	auto.WithReceiver(recurrences)
+	payments.WithMessages(auto).WithRecurringCharges(recurrences)
 	scheduled.Handle(automatic.Kind, auto)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

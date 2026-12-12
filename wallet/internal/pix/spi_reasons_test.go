@@ -9,7 +9,7 @@ import (
 var contractCodes = []string{
 	"AB03", "AB09", "AB11", "AC03", "AC06", "AC07", "AC14", "AG03", "AG12", "AM01", "AM02", "AM04", "AM18", "BE01", "BE17", "CH11", "CH16",
 	"DS04", "DS27", "DT02", "DUPL", "ED05", "FF08", "FRAD", "INDT", "RC09", "RC10", // payments
-	"AG13", "AM09", "DT05", // returns
+	"AG13", "AM09", "DT05", "SL02", // returns
 	"AG01", // reports
 }
 

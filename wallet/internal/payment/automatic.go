@@ -23,6 +23,19 @@ func (s *Service) WithMessages(h MessageHandler) *Service {
 	return s
 }
 
+// RecurringCharges are the Pix Automático charges of the wallet's customers as receivers (cobr), checked when the
+// pacs.008 AUTO that pays one arrives.
+type RecurringCharges interface {
+	// AutomaticPaymentReason is the code o must be refused with; "" accepts it.
+	AutomaticPaymentReason(ctx context.Context, accountID string, o pix.PaymentOrder) (string, error)
+}
+
+// WithRecurringCharges has the wallet refuse the payments of the Pix Automático that pay no charge of its customers.
+func (s *Service) WithRecurringCharges(c RecurringCharges) *Service {
+	s.cobr = c
+	return s
+}
+
 // AutomaticOrder is a payment of the Pix Automático: the receiver's PSP made the EndToEndId and fixes the txid, the
 // amount and the account (pain.013).
 type AutomaticOrder struct {

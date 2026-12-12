@@ -109,6 +109,7 @@ func TestReturnReceivedRefused(t *testing.T) {
 		"unknown payment":     {func(r *pix.PaymentReturn) { r.EndToEndID = "E99000001202611210000zzzzzzzzzzz" }, "DS04"},
 		"another participant": {func(r *pix.PaymentReturn) { r.From = "99000003" }, "DS04"},
 		"above what was paid": {func(r *pix.PaymentReturn) { r.AmountCents = 2591 }, "AM09"},
+		"SL02, not a saque":   {func(r *pix.PaymentReturn) { r.ReasonCode = "SL02" }, "SL02"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)

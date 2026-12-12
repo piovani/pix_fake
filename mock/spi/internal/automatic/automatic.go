@@ -1,9 +1,10 @@
 // Package automatic is the Pix Automático in the SPI mock (catalog spi.5.13.2, Manual de Fluxos 5): the SPI forwards the
 // pain.009, pain.011, pain.012, pain.013 and pain.014 between the two participants, and the simulated banks play the
 // receiver's PSP: they ask a payer to authorize a recurrence, send its charges, cancel it, answer what the payer's PSP
-// sends, and settle the pacs.008 of a charge against the instruction it pays.
+// sends, and settle the pacs.008 of a charge against the instruction it pays. They play the payer's PSP too (payer.go):
+// they take a request for a customer, schedule its charges and pay them on their date.
 //
-// A simulated bank does not play the payer's PSP: a pain.009 or pain.013 sent to one is refused.
+// A recurrence may also be offered by composite QR code instead of asked with a pain.009 (qr.go).
 package automatic
 
 import (
@@ -15,6 +16,7 @@ import (
 	"time"
 	_ "time/tzdata" // the dates of the Pix are days in Brasília
 
+	"pixfake/mock/spi/internal/charge"
 	"pixfake/mock/spi/internal/iso"
 	"pixfake/mock/spi/internal/pix"
 	"pixfake/mock/spi/internal/spi"
@@ -29,6 +31,7 @@ var (
 
 // Status of a recurrence at the simulated bank.
 const (
+	Offered   = "OFFERED"   // by QR code: no payer yet
 	Sent      = "SENT"      // pain.009 sent, no answer yet
 	Received  = "RECEIVED"  // the payer's PSP answered PDNG: waiting for its user
 	Approved  = "APPROVED"  // the payer confirmed (CFDB) and the bank confirmed back
@@ -45,7 +48,8 @@ const (
 	InstructionCancelled = "CANCELLED" // the recurrence was cancelled first
 )
 
-// Recurrence is a recurrence of a customer of a simulated bank, sent to a payer for authorization (Jornada 1).
+// Recurrence is a recurrence of a customer of a simulated bank, sent to a payer for authorization (Jornada 1) or offered
+// by QR code (Jornadas 2 to 4), when the payer is known only once it confirms.
 type Recurrence struct {
 	ID            string // idRecorrencia: R + R/N (retries allowed or not) + ISPB + date + 11
 	Participant   string // the simulated bank
@@ -73,8 +77,17 @@ type Recurrence struct {
 	ConfirmationID string
 	PayerCity      string // codMunIBGE the payer's PSP sent
 	CreatedAt      time.Time
-	ExpiresAt      time.Time // of the pain.009
+	ExpiresAt      time.Time // of the pain.009, or of the offer of a QR code
 	UpdatedAt      time.Time
+
+	// Of a recurrence offered by QR code only: Journey is 0 otherwise.
+	Journey           int
+	Token             string // of its location
+	ChargeTxID        string // the charge paid along (journeys 3 and 4)
+	StaticKey         string // the key of a static code paid along (journey 4)
+	StaticAmountCents int64
+	DebtorName        string
+	DebtorTaxID       string
 }
 
 // Retries tells whether the recurrence allows new tries after a due date (its id is RR...).
@@ -94,17 +107,26 @@ type Instruction struct {
 	Reason      string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+
+	// the last cancellation of this charge, empty when none
+	CancellationID        string
+	CancellationBy        string // PAYER or RECEIVER
+	CancellationReason    string
+	CancellationStatus    string
+	CancellationRejection string // camt.029 code
 }
 
 type Store interface {
 	CreateRecurrence(ctx context.Context, r Recurrence) error // ErrExists
 	Recurrence(ctx context.Context, id string) (Recurrence, error)
+	RecurrenceByToken(ctx context.Context, token string) (Recurrence, error)
 	// UpdateRecurrence applies change under a lock; it stores the result when change returns true.
 	UpdateRecurrence(ctx context.Context, id string, change func(*Recurrence) bool) (Recurrence, error)
 	CreateInstruction(ctx context.Context, in Instruction) error // ErrExists
 	Instruction(ctx context.Context, endToEndID string) (Instruction, error)
 	UpdateInstruction(ctx context.Context, endToEndID string, change func(*Instruction) bool) (Instruction, error)
 	Instructions(ctx context.Context, mandateID string) ([]Instruction, error)
+	PayerStore
 }
 
 // Service routes the Pix Automático messages and plays the simulated banks.
@@ -116,6 +138,7 @@ type Service struct {
 	log          *slog.Logger
 	loc          *time.Location
 	now          func() time.Time
+	charges      *charge.Service // of the QR codes; nil: none
 }
 
 func New(svc *spi.Service, store Store, accounts pix.AccountStore, participants pix.Participants, log *slog.Logger) *Service {
@@ -131,7 +154,7 @@ func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
 var _ spi.Handler = (*Service)(nil)
 
-// Handle forwards a pain message a participant sent to the other side. The SPI reads only what it needs to route it:
+// Handle forwards a pain message, or the camt.055 or camt.029 of a charge, a participant sent to the other side. The SPI reads only what it needs to route it:
 // the business rules are the participants'.
 func (s *Service) Handle(ctx context.Context, sender string, m spi.Message) {
 	hdr, err := iso.Header(m.Body)
@@ -182,6 +205,18 @@ func destination(def, sender string, body []byte) (string, error) {
 		return "", errors.New("the sender is neither participant of the recurrence")
 	}
 	switch def {
+	case iso.Camt055ID:
+		m, err := iso.ParseCamt055(body)
+		if err != nil {
+			return "", err
+		}
+		return assigned(sender, m.Assignment())
+	case iso.Camt029ID:
+		m, err := iso.ParseCamt029(body)
+		if err != nil {
+			return "", err
+		}
+		return assigned(sender, m.Assignment())
 	case iso.Pain009ID:
 		m, err := iso.ParsePain009(body)
 		if err != nil || len(m.Mandates()) == 0 {
@@ -224,6 +259,13 @@ func destination(def, sender string, body []byte) (string, error) {
 		return m.Statuses()[0].TxInfAndSts.OrgnlTxRef.CdtrAgt.ISPB(), nil
 	}
 	return "", errors.New(def + " is not a Pix Automático message")
+}
+
+func assigned(sender string, a iso.Assignment) (string, error) {
+	if a.From() != sender {
+		return "", errors.New("the assigner is not the participant that sent the message")
+	}
+	return a.To(), nil
 }
 
 // send has the simulated bank send body to the SPI, as a real participant would: it goes through the normal path.

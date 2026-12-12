@@ -70,12 +70,19 @@ func (s *paymentService) ResolveQRCode(ctx context.Context, req *walletv1.Resolv
 		out.Withdrawal = toProtoWithdrawal(*r.Withdrawal)
 		out.Withdrawal.CashEditable = r.CashEditable
 	}
+	if r.Recurrence != nil {
+		out.Recurrence = toProtoOffer(*r.Recurrence)
+	}
+	if r.ID == "" { // a code that only offers a recurrence: nothing to pay
+		out.AmountEditable, out.AmountCents = false, 0
+	}
 	return out, nil
 }
 
 func (s *paymentService) CreateStaticQRCode(ctx context.Context, req *walletv1.CreateStaticQRCodeRequest) (*walletv1.CreateStaticQRCodeResponse, error) {
 	payload, err := s.payments.StaticQRCode(ctx, payment.StaticQRInput{
 		AccountID: req.GetAccountId(), Key: req.GetKey(), AmountCents: req.GetAmountCents(), TxID: req.GetTxId(), Info: req.GetInfo(),
+		Withdrawal: req.GetWithdrawal(),
 	})
 	if err != nil {
 		return nil, paymentError("create static qr code", err)
@@ -135,6 +142,8 @@ func paymentError(op string, err error) error {
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, payment.ErrQRCodeUnsupported):
 		return status.Error(codes.Unimplemented, err.Error())
+	case errors.Is(err, payment.ErrRecurrenceUnavailable):
+		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, payment.ErrChargeUnavailable):
 		return chargeUnavailable(err)
 	case errors.Is(err, ledger.ErrAccountNotFound):

@@ -27,7 +27,7 @@ internal/payment       payment flows and their status
 internal/brcode        the BR Code of Pix QR codes (EMV, CRC16)
 internal/med           the MED, as the payer's and as the payee's participant
 internal/schedule      scheduled payments (Pix Agendado) and the occurrences other products schedule
-internal/automatic     Pix Automático as the payer's PSP: authorizations, charges (pain.009 to pain.014)
+internal/automatic     Pix Automático as the payer's and as the receiver's PSP (pain.009 to pain.014)
 internal/pix           DICT and SPI clients, ISO 20022 messages, the location reader of dynamic QR codes
 internal/cob           immediate charges (cob), charges with a due date (cobv) and their locations, as the receiver's PSP
 internal/pixapi        HTTP: the API Pix (/api/v2) and the locations (/qr/v2)
@@ -81,10 +81,12 @@ Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `
   free text; nothing is stored. `ResolveQRCode` reads one (the "Pix Copia e Cola" text) and resolves its key: the
   payment must have the code's amount, if it sets one, and goes as `QRES` with the `tx_id` in the `pacs.008`. A code of
   another customer of the wallet makes a book transfer, reported as `QRES`. Received payments keep their `initiation`
-  and `tx_id`, so the receiver can reconcile them. Composite codes and the Pix Saque of a static code (`fss`) are refused
-  (`UNIMPLEMENTED`); Pix Saque and Troco go by dynamic code, see [Pix Saque and Pix Troco](#pix-saque-and-pix-troco).
+  and `tx_id`, so the receiver can reconcile them. A composite code (with a recurrence) is read as in
+  [Pix Automático](#pix-automático). A static code with the
+  facilitator (`fss`) is a Pix Saque, see [Pix Saque and Pix Troco](#pix-saque-and-pix-troco).
   Dynamic codes are read at their location, see [API Pix](#api-pix).
-- **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left). A
+- **Returning.** `ReturnPayment` sends back all or part of a received payment (up to 90 days, up to what is left), with
+  reason `MD06`, or `SL02` for a Pix Saque or Troco. A
   `pacs.004` from another bank credits the payer on `ACCC`.
 - **Statement.** `GetStatement` is the money that moved; `ListPayments` is every payment with its status.
 - **Keys.** `cmd/keys check` reconciles the wallet's keys with the DICT (CIDs, VSync per key type, the DICT's CID file
@@ -162,9 +164,9 @@ by account number. `devolucaoPresente` counts every return asked for, whatever b
 
 Simplifications against the real API:
 
-- No `lotecobv`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` in the Pix object; no receiver
-  side of Pix Automático (`/rec`, `/solicrec`, `/cobr`, see [Pix Automático](#pix-automático)); and `componentesValor` only
-  for a Pix Saque or Troco.
+- No `lotecobv`, webhooks or devolução (`PUT /pix/{e2eid}/devolucao/{id}`); no `devolucoes` in the Pix object; and
+  `componentesValor` only for a Pix Saque or Troco. The Pix Automático routes (`/rec`, `/solicrec`, `/cobr`) are in
+  [Pix Automático as the receiver's PSP](#pix-automático-as-the-receivers-psp).
 - `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
   is listed appears under `status=ATIVA`, with its new status.
 - Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`.
@@ -225,8 +227,10 @@ charge can be paid, or a `codMun` that is not 7 digits starting with a state, is
 
 The calculation:
 
-- **Business days are Monday to Friday.** The wallet keeps no calendar of holidays, national, state or municipal, so
-  `codMun` only has its format checked. A due date, a validity end and a discount date on a weekend move to Monday.
+- **Business days are Monday to Friday, less the national bank holidays** (feriados nacionais bancários: 1/1, 21/4, 1/5,
+  7/9, 12/10, 2/11, 15/11, 20/11 from 2024, 25/12, and Carnival Monday and Tuesday, Good Friday and Corpus Christi, computed
+  from Easter). State and municipal holidays are not counted: the wallet keeps no calendar of them, so `codMun` only has
+  its format checked. A due date, a validity end and a discount date on a weekend or holiday move to the next business day.
 - **The last day** is the due date moved to a business day, plus `validadeAposVencimento`, moved again (the examples of
   the API Pix).
 - **Late** means after the due date moved to a business day: `multa` once, `juros` per calendar day (modalidades 1 to
@@ -254,8 +258,9 @@ rebate, discount, interest, fine, final) to show; `amount_cents` is `valor.final
 ### Pix Saque and Pix Troco
 
 Cash handed to the payer by an agent (a store, `AGTEC`; another company or a banking correspondent, `AGTOT`; or the
-facilitator itself, `AGPSS`) of a withdrawal service facilitator, paid by a dynamic QR code whose immediate charge has
-`valor.retirada` (Manual de Padrões para Iniciação do Pix 2.10.0, sections 2.7.1.1 and 3.2.2):
+facilitator itself, `AGPSS`) of a withdrawal service facilitator, paid by a QR code: a static one (saque only, below) or
+a dynamic one whose immediate charge has `valor.retirada` (Manual de Padrões para Iniciação do Pix 2.10.0, sections 2.6.1,
+2.7.1.1 and 3.2.2). In the charge:
 
 - **Saque**: `valor.original` `0.00` and the cash in `retirada.saque`.
 - **Troco**: the purchase in `valor.original`, above zero, and the cash in `retirada.troco` (agent `AGTEC` or `AGTOT`).
@@ -277,8 +282,20 @@ from 20:00 to 06:00 in Brasília; above the limit both calls are `INVALID_ARGUME
 differs from the charge (or a plain payment of it, or a saque or troco of a plain charge). `GET /pix` shows the received
 ones' `componentesValor` (`original` the purchase, and `saque` or `troco`).
 
-Not done: the static code's Pix Saque (`fss`), returns with reason `SL02`, and the operational cost reimbursement
-between the facilitator and the payer's PSP, outside the SPI.
+**Static code (saque only).** The facilitator's ISPB in the field `fss` (ID 03 of the Pix template) makes a static code a
+Pix Saque; there is no static troco. The code's amount is the cash, typed by the payer when absent. `ResolveQRCode`
+returns the same `withdrawal`, and the `pacs.008` goes as `QRES`, `Purp` `OTHR`, agent `AGTEC` (the manual sends other
+modalities to dynamic codes), the `fss` in `Issr` and the cash in `VLDN`. `CreateStaticQRCode` with `withdrawal` makes
+the code of a customer who is an agent of the wallet (`fss` = `WALLET_ISPB`). As nothing is stored, on receipt the wallet
+can only refuse with `INDT` a `QRES` payment with cash that is not a saque, by `AGTEC`, with the wallet as the
+facilitator; the amount is not checked.
+
+**Returns (`SL02`).** The catalog gives `SL02` to a return the receiving user asks for over an error in a Pix Saque or
+Troco, or a disagreement about it. `ReturnPayment` of a received saque or troco uses it (whole or in part, same rules as
+any return); the MED still uses `BE08` and `FR01`. A `pacs.004` `SL02` for a payment the wallet made that was neither is
+refused with `SL02`. A saque or troco paid by book transfer cannot be returned, as no book transfer can.
+
+Not done: the operational cost reimbursement between the facilitator and the payer's PSP, outside the SPI.
 
 | Variable | Default | |
 |----------|---------|-|
@@ -321,8 +338,8 @@ whose occurrences they add, executed by the `schedule.Executor` they register in
 
 The wallet is the **payer's PSP** of the Pix Automático (Manual de Fluxos, section 5; catalog `spi.5.13.2`): a company's
 PSP asks one of the wallet's customers to authorize a recurrence of charges, then sends each charge, and the wallet pays
-it on its date. The wallet does not act as the receiver's PSP (no `/rec`, `/solicrec`, `/cobr` in its API Pix). Only
-Jornada 1 is built: the request comes by message, not by a QR code.
+it on its date. The other way round, see [Pix Automático as the receiver's PSP](#pix-automático-as-the-receivers-psp).
+The request comes by message (Jornada 1) or from a QR code the customer reads (Jornadas 2 to 4).
 
 - **The request** (`pain.009`) is checked against the account (`AC01` unknown, `AC04` closed, `AC06` blocked, `SA01`
   salary account, `AP02` another CPF/CNPJ, `AM05` a recurrence already requested) and stored `PENDING`; the wallet
@@ -346,7 +363,32 @@ Jornada 1 is built: the request comes by message, not by a QR code.
   a day gone by is `PAST_DUE`: a new try is the receiver's to send. The charge reads `PAID` once its payment settles.
 - **Cancelling.** `CancelAuthorization` sends a `pain.011` (`SLDB`) and drops the charges not yet paid; one already sent
   to the SPI is followed to its end. The receiver may cancel too (`pain.011`): the wallet does the same and answers
-  `CCLD` (`MD01` when it has no such authorization, `AP09` for an unknown request).
+  `CCLD` (`MD01` when it has no such authorization, `AP09` for an unknown request). The receiver's PSP is also told of
+  each charge dropped with its authorization (`camt.055` `CCLD`).
+- **Cancelling one charge** (`camt.055`, answered with a `camt.029`), keeping the authorization:
+  - `CancelCharge`, by the customer, up to the day before the due date and never a new try after it (`NTAG`): the
+    payment is cancelled at once and the receiver's PSP informed (`SLBD`).
+  - The receiver's PSP asks (`SLCR`...): taken up to 22:00 (Brasília) of the day before the due date (`FBRD` after
+    that). Otherwise refused with `FF08` (unknown charge), `CRNC` (another receiver's PSP), `CH16` (another `txid`) or
+    `PRJL` (paid or already sent). The same `camt.055` again gets the same answer.
+  - A charge the customer cancelled takes no new try or resend: `NTAG` and `RIFL` are refused with `NITX` (the catalog has
+    no code of its own for it).
+
+**By QR code** (Manual de Padrões para Iniciação do Pix 2.10.0, section 2.8). A composite code carries the location of
+a recurrence, alone or with a payment. `ResolveQRCode` reads the location (a JWS, checked like that of a charge; on the
+same host as the charge's) and returns the terms as `recurrence`, an offer open for 30 minutes, which
+`AcceptRecurrenceOffer` takes (optionally with a maximum per charge). There is no `pain.009`: the wallet sends the
+`pain.012` `CFDB` with `AUT2`, `AUT3` or `AUT4`, and the receiver confirms it (`confirmed_at`) or refuses it.
+
+| Journey | The code carries | Accepting |
+|---------|------------------|-----------|
+| 2 | the recurrence only | authorizes; no `resolution_id` |
+| 3 | also an immediate charge | pays the charge (`amount_cents`, `message` as in `CreatePayment`); once it settles, the worker authorizes. A payment that fails authorizes nothing |
+| 4 | also a due-date charge or a static key | only after the customer paid with `CreatePayment` (before, `FAILED_PRECONDITION`) |
+
+A recurrence that cannot be read or is no longer open fails the whole reading in journeys 2 and 3; in journey 4 the
+payment is offered without it. A recurrence of a receiver who is a customer of the wallet is not supported, and a
+journey 4 payment cannot be scheduled with the offer.
 
 | Variable | Default | |
 |----------|---------|-|
@@ -354,9 +396,44 @@ Jornada 1 is built: the request comes by message, not by a QR code.
 | `WALLET_AUTOMATIC_RETRY_EVERY` | `2h` | how far apart |
 | `WALLET_SCHEDULE_ALLOW_TODAY` | `false` | for tests only: also takes charges due today or tomorrow (`FCD2` asks for two days) |
 
-Not built: the journeys of a QR code (2 to 4) and their first payment, a resend on the due date after a settlement
-error (`RIFL` is checked but there is no `camt.055`/`camt.029`), one charge per cycle (a second charge of the same cycle
+Not built: a resend on the due date after a settlement
+error (`RIFL` is checked but the wallet sends no `camt.055` `FAIL` first), one charge per cycle (a second charge of the same cycle
 is taken), business days (the dates are taken as sent) and notifying the customer.
+
+### Pix Automático as the receiver's PSP
+
+A company that is a customer of the wallet (the holder must have a CNPJ) charges a payer of another PSP through the API
+Pix (2.10.0), Jornada 1:
+
+- `POST /api/v2/rec` creates the recurrence (`CRIADA`): `vinculo` (`contrato`, `devedor`, `objeto`), `calendario`
+  (`dataInicial`, `dataFinal`, `periodicidade`), `valor` (`valorRec`, or `valorMinimoRecebedor` when it varies) and
+  `politicaRetentativa`. `GET /rec/{idRec}`, `GET /rec` (`inicio`, `fim`, `cpf`/`cnpj`, `status`, `convenio`, paging) and
+  `PATCH /rec/{idRec}` with `{"status":"CANCELADA"}` (a `pain.011` `SLCR` to the payer's PSP, or `ERSL` while a request
+  is open) complete it. `loc`, `ativacao` and `?txid` (QR journeys) are refused.
+- `POST /api/v2/solicrec` sends the request to the payer (`pain.009`): `idRec`, `calendario.dataExpiracaoSolicitacao`
+  and `destinatario` (`conta`, `agencia`, `cpf`/`cnpj`, `ispbParticipante`). It goes `ENVIADA`, `RECEBIDA` when the payer's
+  PSP acknowledges it (`PDNG`), then `ACEITA` or `REJEITADA`; `EXPIRADA` once its date goes by. `GET /solicrec/{id}`.
+- When the payer confirms (`pain.012` `CFDB`), the wallet confirms back (`pain.012` `CFDB` referring to it) and the
+  recurrence is `APROVADA`. A confirmation without an open request is refused `AP07`. A refusal (`AP13`, `AP14`, `AP15`)
+  makes it `REJEITADA`. The payer's PSP may cancel it (`pain.011`): the wallet answers `CCLD` (`MD01` when it cannot).
+- `PUT /api/v2/cobr/{txid}` (or `POST /cobr`) charges an approved recurrence (`pain.013`): `idRec`,
+  `calendario.dataDeVencimento`, `valor.original` (the fixed amount, if any), `ajusteDiaUtil` and `recebedor` (the
+  holder's account). The date must be 2 to 10 days ahead (`WALLET_SCHEDULE_ALLOW_TODAY` takes today too) and within the
+  recurrence; one charge per cycle. `ATIVA` when the payer's PSP schedules it (`pain.014` `ACSP`), `REJEITADA` with its
+  code otherwise, `CONCLUIDA` once its `pacs.008` settles. `GET /cobr/{txid}` and `GET /cobr` list it with its
+  `tentativas`.
+- `PATCH /api/v2/cobr/{txid}` with `{"status":"CANCELADA"}` asks the payer's PSP to cancel a charge not yet paid
+  (`camt.055` `SLCR`), up to 22:00 (Brasília) of the day before its date (`400` after that). The answer is the charge as it
+  is: it goes `CANCELADA` only when the payer's PSP accepts (`camt.029`); a rejection leaves it. A charge the payer's PSP
+  cancels (`camt.055`) goes `CANCELADA` too.
+- A `pacs.008` `AUTO` is checked against the charge before the account: `UPAY` (no try with that `EndToEndId`, the
+  recurrence not approved, the charge refused or cancelled) or `INDT` (`txid`, amount or payer differ).
+
+The payer must be at another PSP: the SPI does not route Pix Automático messages from a participant to itself, so a
+`destinatario` at the wallet is refused (`SolicRecOperacaoInvalida`). Not built: generating the composite QR
+code (`/locrec`), so the QR journeys 2 to 4 work only on the payer's side, with a receiver at another PSP; retries
+(`PERMITE_3R_7D` is kept but no new try is sent), resending a `pain.013`, `EXPIRADA` of a
+recurrence, and webhooks.
 
 ## MED
 

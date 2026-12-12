@@ -20,13 +20,17 @@ type ReturnInput struct {
 	PaymentID   string
 	AmountCents int64
 	RequestID   string // UUID v4, chosen by the caller
-	// Reason is the return reason: MD06 (the default) when the customer returns it, BE08 or FR01 when the MED does.
-	// A return of the MED takes the money even from a blocked account, the block FromBlock first.
+	// Reason is the return reason: empty when the customer returns it (SL02 for a Pix Saque or Troco, MD06 for any other),
+	// BE08 or FR01 when the MED does. A return of the MED takes the money even from a blocked account, the block FromBlock first.
 	Reason    string
 	FromBlock string // a block of the ledger (ledger.Block) to give back into the return
 }
 
-var returnReasons = map[string]bool{pix.ReturnReasonCustomer: true, pix.ReturnReasonOperationalFlaw: true, pix.ReturnReasonFraud: true}
+var medReasons = map[string]bool{pix.ReturnReasonOperationalFlaw: true, pix.ReturnReasonFraud: true}
+
+func customerReason(code string) bool {
+	return code == pix.ReturnReasonCustomer || code == pix.ReturnReasonWithdrawal
+}
 
 // Repeating a call with the same RequestID returns the same return.
 func (s *Service) Return(ctx context.Context, in ReturnInput) (Payment, error) {
@@ -37,13 +41,10 @@ func (s *Service) Return(ctx context.Context, in ReturnInput) (Payment, error) {
 		return Payment{}, fmt.Errorf("%w: amount must be positive", ErrInvalid)
 	case !uuidV4.MatchString(in.RequestID):
 		return Payment{}, fmt.Errorf("%w: request id must be uuid v4", ErrInvalid)
-	case in.Reason != "" && !returnReasons[in.Reason]:
-		return Payment{}, fmt.Errorf("%w: return reason must be MD06, BE08 or FR01", ErrInvalid)
-	case in.FromBlock != "" && (in.Reason == "" || in.Reason == pix.ReturnReasonCustomer):
+	case in.Reason != "" && !medReasons[in.Reason]:
+		return Payment{}, fmt.Errorf("%w: return reason must be empty, BE08 or FR01", ErrInvalid)
+	case in.FromBlock != "" && in.Reason == "":
 		return Payment{}, fmt.Errorf("%w: only a return of the MED takes a block", ErrInvalid)
-	}
-	if in.Reason == "" {
-		in.Reason = pix.ReturnReasonCustomer
 	}
 	if existing, found, err := s.store.ByRequestID(ctx, in.RequestID); err != nil {
 		return Payment{}, err
@@ -65,6 +66,15 @@ func (s *Service) Return(ctx context.Context, in ReturnInput) (Payment, error) {
 		return Payment{}, err
 	}
 
+	reason := in.Reason
+	switch {
+	case reason != "":
+	case orig.Withdrawal != nil:
+		reason = pix.ReturnReasonWithdrawal
+	default:
+		reason = pix.ReturnReasonCustomer
+	}
+
 	at := s.now()
 	rtrID, err := pix.NewReturnID(s.ispb, at)
 	if err != nil {
@@ -72,7 +82,7 @@ func (s *Service) Return(ctx context.Context, in ReturnInput) (Payment, error) {
 	}
 	tag(ctx, orig.EndToEndID, rtrID)
 	var rsv ledger.Reservation
-	if in.Reason == pix.ReturnReasonCustomer {
+	if customerReason(reason) {
 		rsv, err = s.accounts.Reserve(ctx, orig.AccountID, in.AmountCents, in.RequestID)
 	} else {
 		rsv, err = s.accounts.ReserveFromBlock(ctx, orig.AccountID, in.FromBlock, in.AmountCents, in.RequestID)
@@ -90,7 +100,7 @@ func (s *Service) Return(ctx context.Context, in ReturnInput) (Payment, error) {
 	stored, created, err := s.store.InsertReturn(ctx, Payment{
 		AccountID: orig.AccountID, Direction: Outbound, Type: TypeReturn, Status: Pending, AmountCents: in.AmountCents,
 		EndToEndID: rtrID, ReservationID: rsv.ID, Counterparty: orig.Counterparty, OriginalPaymentID: orig.ID,
-		RequestID: in.RequestID, ReturnReason: in.Reason, CreatedAt: at,
+		RequestID: in.RequestID, ReturnReason: reason, CreatedAt: at,
 	})
 	if err != nil {
 		if rerr := s.accounts.Release(context.WithoutCancel(ctx), rsv.ID); rerr != nil {
@@ -119,7 +129,8 @@ func (s *Service) checkReturnable(orig Payment, cents int64) error {
 }
 
 func (s *Service) repeatReturn(ctx context.Context, p Payment, in ReturnInput) (Payment, error) {
-	if p.OriginalPaymentID != in.PaymentID || p.AmountCents != in.AmountCents || p.ReturnReason != in.Reason {
+	sameReason := p.ReturnReason == in.Reason || (in.Reason == "" && customerReason(p.ReturnReason))
+	if p.OriginalPaymentID != in.PaymentID || p.AmountCents != in.AmountCents || !sameReason {
 		return Payment{}, ErrRequestConflict
 	}
 	if p.Status == Pending && !p.Submitted() {

@@ -93,6 +93,11 @@ func (m *Mandate) SetDebtor(taxID, ispb, branch, number string) {
 	m.DbtrAcct.ID.Othr.Number, m.DbtrAcct.ID.Othr.Branch = number, branch
 }
 
+// SetUltimateDebtor fills who owes, when it is not the payer.
+func (m *Mandate) SetUltimateDebtor(name, taxID string) {
+	m.UltmtDbtr = &NamedParty{Nm: name, ID: newPrvtID(taxID)}
+}
+
 // ProcessingDetail is a dated event of the recurrence (CRTN, CRAT, EXPR, UPDT, AUT1, CLTN...).
 type ProcessingDetail struct {
 	Type string `xml:"MndtPrcgTp"`
@@ -548,6 +553,18 @@ func Readdress(body []byte, from, to string) ([]byte, error) {
 	}
 	var v interface{ Marshal() ([]byte, error) }
 	switch hdr.MsgDefIdr {
+	case Camt055ID:
+		m, err := ParseCamt055(body)
+		if err != nil {
+			return nil, err
+		}
+		m.AppHdr.Fr, m.AppHdr.To, v = NewParty(from), NewParty(to), m
+	case Camt029ID:
+		m, err := ParseCamt029(body)
+		if err != nil {
+			return nil, err
+		}
+		m.AppHdr.Fr, m.AppHdr.To, v = NewParty(from), NewParty(to), m
 	case Pain009ID:
 		m, err := ParsePain009(body)
 		if err != nil {
