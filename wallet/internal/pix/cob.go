@@ -41,9 +41,9 @@ type CobPayload struct {
 	} `json:"calendario"`
 	Devedor *Devedor `json:"devedor,omitempty"`
 	Valor   struct {
-		Original            string          `json:"original"`
-		ModalidadeAlteracao int             `json:"modalidadeAlteracao,omitempty"`
-		Retirada            json.RawMessage `json:"retirada,omitempty"`
+		Original            string    `json:"original"`
+		ModalidadeAlteracao int       `json:"modalidadeAlteracao,omitempty"`
+		Retirada            *Retirada `json:"retirada,omitempty"`
 	} `json:"valor"`
 	Chave              string          `json:"chave"`
 	TxID               string          `json:"txid"`

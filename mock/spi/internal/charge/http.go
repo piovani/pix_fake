@@ -83,6 +83,25 @@ type createRequest struct {
 	Juros            *DueTerm  `json:"juros,omitempty"`
 	Abatimento       *DueTerm  `json:"abatimento,omitempty"`
 	Desconto         *Discount `json:"desconto,omitempty"`
+
+	// A Pix Saque (amount "0.00") or Pix Troco (amount the purchase).
+	Withdrawal *withdrawalRequest `json:"withdrawal,omitempty"`
+}
+
+type withdrawalRequest struct {
+	Kind        string `json:"kind"`   // saque or troco
+	Amount      string `json:"amount"` // the cash; may be "" or "0.00" when editable
+	Editable    bool   `json:"editable,omitempty"`
+	AgentMode   string `json:"agent_mode"`            // AGTEC, AGTOT or AGPSS
+	Facilitator string `json:"facilitator,omitempty"` // ISPB; default the bank
+}
+
+type withdrawalView struct {
+	Kind        string `json:"kind"`
+	Amount      string `json:"amount"`
+	Editable    bool   `json:"editable"`
+	AgentMode   string `json:"agent_mode"`
+	Facilitator string `json:"facilitator"`
 }
 
 type view struct {
@@ -105,6 +124,8 @@ type view struct {
 	ValidityAfterDue *int            `json:"validity_after_due,omitempty"`
 	Terms            json.RawMessage `json:"terms,omitempty"`
 	FinalToday       string          `json:"final_today,omitempty"` // valor.final if paid today
+
+	Withdrawal *withdrawalView `json:"withdrawal,omitempty"`
 }
 
 func (s *Service) viewOf(c Charge, code string) view {
@@ -120,10 +141,15 @@ func (s *Service) viewOf(c Charge, code string) view {
 		v.DueDate, v.ValidityAfterDue, v.Terms = c.DueDate, &c.ValidityAfterDue, json.RawMessage(c.Terms)
 		v.FinalToday = amount(c.DueAmount(Today(s.now())).Final)
 	}
+	if w := c.Withdrawal; w.Present() {
+		v.Withdrawal = &withdrawalView{Kind: w.Kind, Amount: amount(w.CashCents), Editable: w.Editable, AgentMode: w.AgentMode,
+			Facilitator: w.Facilitator}
+	}
 	return v
 }
 
-// Control serves the control routes: POST /mock/charges (an immediate charge, or a cobv with due_date), GET and DELETE
+// Control serves the control routes: POST /mock/charges (an immediate charge, a cobv with due_date, or a Pix Saque or
+// Troco with withdrawal), GET and DELETE
 // /mock/charges/{ispb}/{txid}.
 func (s *Service) Control() http.Handler {
 	mux := http.NewServeMux()
@@ -140,11 +166,21 @@ func (s *Service) Control() http.Handler {
 			fail(w, http.StatusUnprocessableEntity, `amount must be a value such as "10.50"`)
 			return
 		}
+		var withdrawal Withdrawal
+		if wr := req.Withdrawal; wr != nil {
+			cash, ok := pix.ParseAmount(wr.Amount)
+			if !ok && !(wr.Editable && wr.Amount == "") {
+				fail(w, http.StatusUnprocessableEntity, `withdrawal amount must be a value such as "10.50"`)
+				return
+			}
+			withdrawal = Withdrawal{Kind: wr.Kind, CashCents: cash, Editable: wr.Editable, AgentMode: wr.AgentMode, Facilitator: wr.Facilitator}
+		}
 		c, code, err := s.Create(r.Context(), Input{
 			Participant: req.Participant, Account: req.Account, Key: req.Key, AmountCents: cents, Editable: req.Editable,
 			TxID: req.TxID, Expiration: req.Expiration, PayerRequest: req.PayerRequest,
 			DueDate: req.DueDate, ValidityAfterDue: req.ValidityAfterDue, DebtorName: req.DebtorName, DebtorTaxID: req.DebtorTaxID,
-			Terms: DueTerms{Multa: req.Multa, Juros: req.Juros, Abatimento: req.Abatimento, Desconto: req.Desconto},
+			Terms:      DueTerms{Multa: req.Multa, Juros: req.Juros, Abatimento: req.Abatimento, Desconto: req.Desconto},
+			Withdrawal: withdrawal,
 		})
 		switch {
 		case errors.Is(err, ErrInvalid):

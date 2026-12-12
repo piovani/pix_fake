@@ -57,6 +57,8 @@ type PaymentOrder struct {
 	TxID       string // the receiver's reconciliation id, from the QR code
 	Message    string // free text between users
 	AcceptedAt time.Time
+	// A Pix Saque or Troco: Purp OTHR or GSCB and RmtInf/Strd. nil is IPAY.
+	Withdrawal *Withdrawal
 }
 
 func NewPacs008(ispb string, o PaymentOrder, now time.Time) (msgID string, body []byte, err error) {
@@ -65,6 +67,11 @@ func NewPacs008(ispb string, o PaymentOrder, now time.Time) (msgID string, body 
 	}
 	if o.EndToEndID == "" {
 		return "", nil, fmt.Errorf("%w: EndToEndId required", ErrBadRequest)
+	}
+	if o.Withdrawal != nil {
+		if err := o.Withdrawal.Check(o.AmountCents); err != nil {
+			return "", nil, err
+		}
 	}
 	if msgID, err = NewMessageID(ispb); err != nil {
 		return "", nil, err
@@ -90,7 +97,14 @@ func NewPacs008(ispb string, o PaymentOrder, now time.Time) (msgID string, body 
 	tx.PmtID.EndToEnd, tx.PmtID.TxID = o.EndToEndID, o.TxID
 	tx.Mandate.Tp.LclInstrm.Prtry = o.initiation()
 	if o.Message != "" {
-		tx.Remittance = &remittanceXML{Text: o.Message}
+		tx.Remittance = &orderRemittanceXML{Text: o.Message}
+	}
+	if w := o.Withdrawal; w != nil {
+		tx.Purpose.Code = w.Purpose
+		if tx.Remittance == nil {
+			tx.Remittance = &orderRemittanceXML{}
+		}
+		tx.Remittance.Strd = structuredOf(*w)
 	}
 
 	m := pacs008XML{Xmlns: nsPacs008}
@@ -100,6 +114,9 @@ func NewPacs008(ispb string, o PaymentOrder, now time.Time) (msgID string, body 
 	g.GrpHdr.SttlmInf.Method = "CLRG"
 	g.GrpHdr.PmtTpInf.Priority = "HIGH"
 	g.GrpHdr.PmtTpInf.SvcLvl.Prtry = "PAGPRI"
+	if o.Initiation == InitiationAutomatic {
+		g.GrpHdr.PmtTpInf.Priority, g.GrpHdr.PmtTpInf.SvcLvl.Prtry = "NORM", "PAGAGD"
+	}
 	g.CdtTrfTxInf = []creditTransferXML{tx}
 
 	body, err = marshalMessage(m)
@@ -149,6 +166,7 @@ func ParsePacs008(body []byte) ([]PaymentOrder, error) {
 		o.Initiation, o.TxID = tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID
 		if tx.Remittance != nil {
 			o.Message = tx.Remittance.Text
+			o.Withdrawal = withdrawalOf(tx.Purpose.Code, tx.Remittance.Strd)
 		}
 		out = append(out, o)
 	}

@@ -35,7 +35,7 @@ type GroupHeader struct {
 }
 
 // CreditTransfer is one transaction of a pacs.008. Elements the mock does not support
-// (InitgPty, Tax, structured remittance) are kept as raw XML, only to be refused.
+// (InitgPty, Tax) are kept as raw XML, only to be refused.
 type CreditTransfer struct {
 	PmtID struct {
 		InstrID  string `xml:"InstrId,omitempty"`
@@ -67,11 +67,39 @@ type CreditTransfer struct {
 	Purpose      struct {
 		Cd string `xml:"Cd"`
 	} `xml:"Purp"`
-	Tax    *RawXML `xml:"Tax,omitempty"`
-	RmtInf *struct {
-		Ustrd string  `xml:"Ustrd,omitempty"`
-		Strd  *RawXML `xml:"Strd,omitempty"`
-	} `xml:"RmtInf,omitempty"`
+	Tax    *RawXML     `xml:"Tax,omitempty"`
+	RmtInf *Remittance `xml:"RmtInf,omitempty"`
+}
+
+// Remittance is the free text between the users and, in a Pix Saque or Troco, the structured part.
+type Remittance struct {
+	Ustrd string      `xml:"Ustrd,omitempty"`
+	Strd  *Structured `xml:"Strd,omitempty"`
+}
+
+// Structured is the structured remittance of a Pix Saque (Purp OTHR) or Pix Troco (GSCB): the agent's modality and the
+// ISPB of the withdrawal service facilitator, and the amounts by reason (VLDN cash, VLCP purchase).
+type Structured struct {
+	RfrdDocInf *ReferredDocument `xml:"RfrdDocInf,omitempty"`
+	RfrdDocAmt *struct {
+		AdjstmntAmtAndRsn []Adjustment `xml:"AdjstmntAmtAndRsn"`
+	} `xml:"RfrdDocAmt,omitempty"`
+}
+
+// ReferredDocument carries the agent's modality (CdOrPrtry/Prtry) and the facilitator's ISPB (Issr).
+type ReferredDocument struct {
+	Tp struct {
+		CdOrPrtry struct {
+			Prtry string `xml:"Prtry"`
+		} `xml:"CdOrPrtry"`
+		Issr string `xml:"Issr"`
+	} `xml:"Tp"`
+}
+
+// Adjustment is an amount of a Pix Saque or Troco with its reason (VLDN or VLCP).
+type Adjustment struct {
+	Amt Amount `xml:"Amt"`
+	Rsn string `xml:"Rsn"`
 }
 
 // RawXML keeps an element's content untouched.

@@ -203,6 +203,11 @@ func (s *Service) Handle(ctx context.Context, m pix.Message) (err error) {
 		}
 		return s.OnNotification(ctx, n)
 	default:
+		if s.others != nil {
+			if handled, err := s.others.HandleMessage(ctx, kind, m); handled || err != nil {
+				return err
+			}
+		}
 		slog.WarnContext(ctx, "skip unhandled message", "kind", kind, "resource", m.ResourceID)
 	}
 	return nil

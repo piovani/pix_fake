@@ -23,8 +23,9 @@ type Payload struct {
 		Expiracao    int    `json:"expiracao"`
 	} `json:"calendario"`
 	Valor struct {
-		Original            string `json:"original"`
-		ModalidadeAlteracao int    `json:"modalidadeAlteracao,omitempty"`
+		Original            string    `json:"original"`
+		ModalidadeAlteracao int       `json:"modalidadeAlteracao,omitempty"`
+		Retirada            *retirada `json:"retirada,omitempty"`
 	} `json:"valor"`
 	Chave              string `json:"chave"`
 	TxID               string `json:"txid"`
@@ -41,6 +42,7 @@ func (s *Service) payloadOf(c Charge) Payload {
 	if c.Editable {
 		p.Valor.ModalidadeAlteracao = 1
 	}
+	p.Valor.Retirada = retiradaOf(c.Withdrawal)
 	p.Chave, p.TxID, p.SolicitacaoPagador, p.Status = c.Key, c.TxID, c.PayerRequest, c.Status
 	return p
 }

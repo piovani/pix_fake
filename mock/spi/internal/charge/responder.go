@@ -14,6 +14,7 @@ import (
 //	charge unknown, removed, expired (a cobv: past its last day), or of another key or account  -> BE17
 //	charge already concluded, or held by another payment in flight                             -> DUPL
 //	fixed amount (a cobv: valor.final of the day) differs from the payment                      -> INDT
+//	a saque or troco paid otherwise (purpose, agent, facilitator, purchase, cash), or the reverse -> INDT
 //	anything else                                                    -> Next
 type Responder struct {
 	Charges *Service
@@ -43,7 +44,9 @@ func (r Responder) Decide(ctx context.Context, p pix.Payment) pix.Decision {
 		return reject("BE17", "account differs from the charge")
 	case c.Due() && p.AmountCents != c.DueAmount(Today(s.now())).Final:
 		return reject("INDT", "amount differs from the final amount of the charge today")
-	case !c.Due() && !c.Editable && p.AmountCents != c.AmountCents:
+	case withdrawalMismatch(c, p) != "":
+		return reject("INDT", withdrawalMismatch(c, p))
+	case !c.Due() && !c.Editable && !c.Withdrawal.Present() && p.AmountCents != c.AmountCents:
 		return reject("INDT", "amount differs from the charge")
 	}
 	held, err := s.store.ReserveCharge(ctx, p.PayeeISPB, p.TxID, p.EndToEndID)

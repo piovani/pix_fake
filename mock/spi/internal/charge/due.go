@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,7 +15,7 @@ import (
 
 // Charges with a due date (cobv of the API Pix 2.10.0; Manual de Padrões para Iniciação do Pix 2.10.0, Anexo III): the
 // same rules as the wallet's, copied since the mock and the wallet share no code. Dates are civil dates (midnight UTC of
-// the day in Brasília); business days are Monday to Friday, with no holidays.
+// the day in Brasília); business days are Monday to Friday, less the national bank holidays.
 
 const (
 	DefaultValidityAfterDue = 30
@@ -55,7 +56,42 @@ func FormatDate(d time.Time) string { return d.Format(dateLayout) }
 // ValidMunicipality tells whether codMun has the form of the IBGE code: 7 digits, the first two a state.
 func ValidMunicipality(codMun string) bool { return municipality.MatchString(codMun) }
 
-func businessDay(d time.Time) bool { return d.Weekday() != time.Saturday && d.Weekday() != time.Sunday }
+// businessDay tells whether d is a business day: not a weekend day nor a national bank holiday.
+func businessDay(d time.Time) bool {
+	return d.Weekday() != time.Saturday && d.Weekday() != time.Sunday && !nationalHoliday(d)
+}
+
+// fixedHolidays are the national bank holidays on a fixed date, as MM-DD. Consciência Negra (20/11) is one only from 2024.
+var fixedHolidays = []string{"01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "12-25"}
+
+// nationalHoliday tells whether d is a feriado nacional bancário: the fixed ones and those counted from Easter.
+func nationalHoliday(d time.Time) bool {
+	md := d.Format("01-02")
+	if (d.Year() >= 2024 && md == "11-20") || slices.Contains(fixedHolidays, md) {
+		return true
+	}
+	easter := easterSunday(d.Year())
+	for _, off := range []int{-48, -47, -2, 60} { // Carnival Monday and Tuesday, Good Friday, Corpus Christi
+		if easter.AddDate(0, 0, off).Format("01-02") == md {
+			return true
+		}
+	}
+	return false
+}
+
+// easterSunday is Easter Sunday of year y in the Gregorian calendar (the anonymous algorithm of Meeus, Jones and Butcher).
+func easterSunday(y int) time.Time {
+	a, b, c := y%19, y/100, y%100
+	d, e := b/4, b%4
+	f := (b + 8) / 25
+	g := (b - f + 1) / 3
+	h := (19*a + b - d - g + 15) % 30
+	i, k := c/4, c%4
+	l := (32 + 2*e + 2*i - h - k) % 7
+	m := (a + 11*h + 22*l) / 451
+	month, day := (h+l-7*m+114)/31, (h+l-7*m+114)%31+1
+	return time.Date(y, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+}
 
 // NextBusinessDay is d, or the first business day after it.
 func NextBusinessDay(d time.Time) time.Time {

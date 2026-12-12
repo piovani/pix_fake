@@ -25,7 +25,7 @@ func (s *Service) payInside(ctx context.Context, res Resolution, in PayInput) (P
 	stored, created, err := s.store.Insert(ctx, Payment{
 		AccountID: res.AccountID, Direction: Outbound, Type: TypeBookTransfer, Status: Pending, AmountCents: in.AmountCents,
 		EndToEndID: res.EndToEndID, ResolutionID: res.ID, Counterparty: res.Payee, Message: in.Message,
-		Initiation: res.Initiation, TxID: res.TxID, CreatedAt: s.now(),
+		Initiation: res.Initiation, TxID: res.TxID, CreatedAt: s.now(), Withdrawal: res.Withdrawal,
 	})
 	if err != nil {
 		return Payment{}, err
@@ -66,7 +66,7 @@ func (s *Service) completeBookTransfer(ctx context.Context, p Payment) (Payment,
 	if _, _, err := s.store.Insert(ctx, Payment{
 		AccountID: res.PayeeAccountID, Direction: Inbound, Type: TypeBookTransfer, Status: Settled, AmountCents: p.AmountCents,
 		EndToEndID: p.EndToEndID, Counterparty: s.partyOf(payer, ""), Message: p.Message, Initiation: p.Initiation, TxID: p.TxID,
-		ReceivedKey: p.Counterparty.Key, CreatedAt: p.CreatedAt, FinishedAt: at,
+		ReceivedKey: p.Counterparty.Key, CreatedAt: p.CreatedAt, FinishedAt: at, Withdrawal: p.Withdrawal,
 	}); err != nil {
 		return p, fmt.Errorf("insert inbound side: %w", err)
 	}

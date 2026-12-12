@@ -8,7 +8,7 @@ flowchart LR
     P2 --> P3["3. Wallet<br/>Done"]
     P3 --> P4["4. MED<br/>Done"]
     P4 --> P5["5. Pix Offline<br/>Later"]
-    P5 --> P6["6. More Pix products<br/>In progress"]
+    P5 --> P6["6. More Pix products<br/>Done"]
     P6 --> P7["7. Security testing<br/>Planned"]
     P7 --> P8["8. Real security<br/>Planned"]
     P8 --> P9["9. Key claims<br/>Planned"]
@@ -19,6 +19,7 @@ flowchart LR
     P13 --> P14["14. Participants<br/>Later"]
     P14 --> P15["15. Production<br/>Later"]
     P15 --> P16["16. Open Finance / Internacional<br/>Later"]
+    P3 --> P17["17. Notification mock<br/>Later"]
     P4 --> P18["18. Payer limits<br/>Planned"]
     P4 --> P19["19. Idempotency and resilience<br/>Planned"]
     P4 --> P20["20. Statement, receipts, export<br/>Planned"]
@@ -45,7 +46,7 @@ flowchart LR
 | 3 | Wallet, its Pix integration and key reconciliation | Done |
 | 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
-| 6 | More Pix products: BR Code, charges, Pix Automático... | In progress (static and dynamic QR codes done) |
+| 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático as the payer's participant; the receiver's side is in phase 10) |
 | 7 | Security testing: attack plan against the wallet and mocks | Planned |
 | 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Planned |
 | 9 | Key claims and portability in the DICT | Planned |
@@ -56,6 +57,7 @@ flowchart LR
 | 14 | Multiple and indirect participants | Later |
 | 15 | Production readiness and platform | Later |
 | 16 | Open Finance (PISP) and Pix Internacional | Later |
+| 17 | Notification mock: the service the wallet notifies its users through | Later |
 | 18 | Payer-side limits: night, per transaction, daily | Planned |
 | 19 | Idempotency of every state-changing call and chaos tests | Planned |
 | 20 | Statement filters, receipts and export | Planned |
@@ -72,8 +74,7 @@ flowchart LR
 | 31 | Release engineering: images, versions, SBOM | Planned |
 | 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | Planned |
 
-Phase 17 (notification mock) is in [PR #18](https://github.com/piovani/pix_fake/pull/18); the numbers 18 and up were
-chosen to not collide with it. Phases 18 to 32 are independent of each other and of phases 7 to 16, with these
+Phase 17 is the notification mock; the numbers 18 and up were chosen to not collide with it. Phases 18 to 32 are independent of each other and of phases 7 to 16, with these
 exceptions: 21 after 20, 24 after 18, 26 after 10, 28 and 29 after 22. Phase 32 comes **before phase 8** and takes over
 its certificate items. Phase 27 is meant to come **before phase 8**
 (real authentication needs the customer model). Run one at a time. Phases 20 and 21 add reads and writes by account,
@@ -147,10 +148,18 @@ published yet (checked 2026-11-23), so this phase waits for one.
 - [x] Static QR codes (BR Code): the wallet makes and pays them; the SPI mock takes `QRES` and `QRDN` with the `TxId`
 - [x] Dynamic QR codes: the wallet's API Pix (`/cob`, `/loc`, `/pix`) and its locations, signed (JWS); the SPI mock's
   simulated banks make charges too
-- [ ] Pix charges
-- [ ] Pix Automático
-- [ ] Scheduled payments
-- [ ] Pix Saque and Pix Troco
+- [x] Pix charges with a due date (`cobv`): fine, interest, rebate and discount; made and paid by the wallet and the
+  simulated banks
+- [x] Scheduled payments (Pix Agendado), single and recurring
+- [x] Pix Saque and Pix Troco, by dynamic QR code (a saque also by static code, `fss`), and their returns (`SL02`): the
+  wallet pays and can be the agent
+- [x] Pix Automático, with the wallet as the payer's participant: authorizations, payment instructions (`pain.009` to
+  `pain.014`), cancellations; the simulated banks are the receivers
+- [x] Pix Automático by composite QR code (journeys 2 to 4), on the payer side
+- [x] Fixes from the review of the QR codes (charge races, JWS checks, persistent signing key, API Pix lists and
+  revisions, QR flows in the simulator)
+
+The wallet as the receiver of Pix Automático is in phase 10.
 
 ## Phase 7: Security testing (planned)
 
@@ -198,13 +207,15 @@ transitions, visible only to donor and claimer.
 
 ## Phase 10: API Pix completion (planned)
 
-Fill the gaps of the wallet's API Pix: today it has `/cob`, `/cobv`, `/loc` and `/pix` (read only). The two
-missing pieces of the real contract are webhooks and devolutions.
+Fill the gaps of the wallet's API Pix: today it has `/cob`, `/cobv`, `/loc`, `/pix` (read only) and, for Pix Automático,
+`/rec`, `/solicrec` and `/cobr`. The main missing pieces of the real contract are webhooks, devolutions and `/locrec`.
 
 - [ ] Webhooks: `PUT`/`GET`/`DELETE /api/v2/webhook/{chave}`, with delivery and retries
 - [ ] Push to the receiver when a `cob`/`cobv` is paid (the notification the webhook carries)
 - [ ] Devolutions through the API Pix: `PUT /api/v2/pix/{e2eid}/devolucao/{id}` and its `GET`
-- [ ] Closing e2e test for both
+- [x] Pix Automático as the receiver's participant: `/rec`, `/solicrec` and `/cobr` (Jornada 1)
+- [ ] Composite QR code of a recurrence generated by the wallet (`/locrec`), for journeys 2 to 4 on the receiver's side
+- [ ] Closing e2e test for them
 
 ## Phase 11: Simulator / control dashboard refresh (planned)
 
@@ -261,6 +272,20 @@ On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
 
 - [ ] Open Finance payment initiation (PISP), the wallet as initiator
 - [ ] Pix Internacional (cross-border), once a spec is published
+
+## Phase 17: Notification mock (later)
+
+A microservice the wallet calls to notify its users: a Pix received, sent or returned, a contest that moved on, money
+blocked by the MED. It is a mock too: it stands in for a real provider (push, SMS, e-mail), keeps what it was asked to
+send, and lets the tests and the simulator read it. It depends only on the wallet, so it can come before the phases that
+are still open.
+
+- [ ] Decide its contract (there is no Bacen spec to follow) and the channels it simulates
+- [ ] `mock/notification`, like the other mocks: Go, `net/http`, PostgreSQL, a control API to read what was sent, and
+  failure simulation
+- [ ] Wallet side: notify on the events above, through an outbox, so a notification survives the service being down and
+  is sent once
+- [ ] End-to-end tests and the simulator
 
 ## How to run phases 18 to 32 (a guide for a smaller model)
 

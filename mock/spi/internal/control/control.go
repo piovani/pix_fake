@@ -45,6 +45,8 @@ type Control struct {
 	Now          func() time.Time
 	// Charges serves /mock/charges (the simulated banks' dynamic QR codes), when set.
 	Charges http.Handler
+	// Automatic serves /mock/automatic/ (the simulated banks as receivers of the Pix Automático), when set.
+	Automatic http.Handler
 }
 
 // New creates the control API. faults is the set the API consults; when nil the control API gets one of its own.
@@ -73,6 +75,9 @@ func (c *Control) Handler() http.Handler {
 	if c.Charges != nil {
 		mux.Handle("/mock/charges", c.Charges)
 		mux.Handle("/mock/charges/", c.Charges)
+	}
+	if c.Automatic != nil {
+		mux.Handle("/mock/automatic/", c.Automatic)
 	}
 	mux.HandleFunc("/mock/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no such control endpoint: "+r.URL.Path)
@@ -326,6 +331,14 @@ type inboundPayment struct {
 	TxID       string `json:"tx_id,omitempty"` // the QR code's txid
 	Amount     string `json:"amount"`
 	EndToEndID string `json:"end_to_end_id,omitempty"`
+	// Withdrawal makes it a Pix Saque, or a Pix Troco when it has a purchase; amount is then purchase plus cash.
+	Withdrawal *inboundWithdrawal `json:"withdrawal,omitempty"`
+}
+
+type inboundWithdrawal struct {
+	Purchase    string `json:"purchase,omitempty"`
+	AgentMode   string `json:"agent_mode,omitempty"`  // AGTEC (default), AGTOT or AGFSS
+	Facilitator string `json:"facilitator,omitempty"` // ISPB; default: the participant that receives
 }
 
 func (c *Control) inboundPayment(w http.ResponseWriter, r *http.Request) {
@@ -388,6 +401,23 @@ func (c *Control) inboundPayment(w http.ResponseWriter, r *http.Request) {
 	if req.Initiation != "" {
 		tx.Mandate.Tp.LclInstrm.Prtry, tx.PmtID.TxID = req.Initiation, req.TxID
 	}
+	if wd := req.Withdrawal; wd != nil {
+		total, _ := pix.ParseAmount(req.Amount)
+		purpose, purchase := pix.PurposeWithdrawal, int64(0)
+		if wd.Purchase != "" {
+			cents, ok := pix.ParseAmount(wd.Purchase)
+			if !ok || cents == 0 || cents >= total {
+				fail(w, http.StatusUnprocessableEntity, "withdrawal.purchase must be positive and under the amount")
+				return
+			}
+			purpose, purchase = pix.PurposeChange, cents
+		}
+		bought := ""
+		if purchase > 0 {
+			bought = money(purchase)
+		}
+		tx.SetWithdrawal(purpose, orDefault(wd.AgentMode, "AGTEC"), orDefault(wd.Facilitator, req.To), money(total-purchase), bought)
+	}
 	msgID := "M" + req.From + randomText(23)
 	body, err := iso.NewPacs008(req.From, pix.SPIISPB, msgID, iso.FormatTime(now), "HIGH", "PAGPRI", tx).Marshal()
 	if err != nil {
@@ -427,7 +457,7 @@ type inboundReturn struct {
 	EndToEndID string `json:"end_to_end_id"` // the payment to return
 	Amount     string `json:"amount,omitempty"`
 	ReturnID   string `json:"return_id,omitempty"`
-	Reason     string `json:"reason,omitempty"` // MD06 (default), or BE08 and FR01 of the MED
+	Reason     string `json:"reason,omitempty"` // MD06 (default), SL02 of a Pix Saque or Troco, or BE08 and FR01 of the MED
 }
 
 func (c *Control) inboundReturn(w http.ResponseWriter, r *http.Request) {
@@ -458,8 +488,8 @@ func (c *Control) inboundReturn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reason := orDefault(req.Reason, "MD06")
-	if reason != "MD06" && reason != "BE08" && reason != "FR01" {
-		fail(w, http.StatusUnprocessableEntity, "reason must be MD06, BE08 or FR01")
+	if !pix.ValidReturnReason(reason) {
+		fail(w, http.StatusUnprocessableEntity, "reason must be MD06, SL02, BE08 or FR01")
 		return
 	}
 	if req.ReturnID != "" && !pix.ValidReturnID(req.ReturnID) {

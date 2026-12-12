@@ -18,6 +18,9 @@ func (s *Service) OnPaymentOrder(ctx context.Context, o pix.PaymentOrder) error 
 		return err
 	}
 	if reason == "" {
+		reason = s.staticWithdrawalReason(o.Initiation, o.Withdrawal)
+	}
+	if reason == "" {
 		reason, err = s.chargeReason(ctx, acct.ID, o)
 		if err != nil {
 			return err
@@ -30,7 +33,7 @@ func (s *Service) OnPaymentOrder(ctx context.Context, o pix.PaymentOrder) error 
 	stored, created, err := s.store.Insert(ctx, Payment{
 		AccountID: acct.ID, Direction: Inbound, Type: TypePix, Status: Pending, AmountCents: o.AmountCents,
 		EndToEndID: o.EndToEndID, Counterparty: payerOf(o), Message: o.Message, Initiation: o.Initiation, TxID: o.TxID,
-		ReceivedKey: o.Key, CreatedAt: s.now(),
+		ReceivedKey: o.Key, CreatedAt: s.now(), Withdrawal: o.Withdrawal,
 	})
 	if err != nil {
 		return err
@@ -62,20 +65,24 @@ func (s *Service) receiverOf(ctx context.Context, o pix.PaymentOrder) (ledger.Ac
 	return acct, "", nil
 }
 
-// chargeReason checks a QRDN order against the receiver's charge. An order already recorded is a redelivery: checking it
-// again would find its own pending payment and refuse it as DUPL.
+// chargeReason checks a QRDN order against the receiver's charge, and an AUTO one against its recurring charge. An order
+// already recorded is a redelivery: checking it again would find its own pending payment and refuse it as DUPL.
 //
 // Two orders for one charge that are checked before either is recorded are both accepted: the check and the Insert are
 // not atomic. A partial unique index on (account_id, tx_id) would close this, but its conflict would make Insert fail
 // instead of answering DUPL, and on a book transfer the inbound side is inserted after the ledger moved the money.
 func (s *Service) chargeReason(ctx context.Context, accountID string, o pix.PaymentOrder) (string, error) {
-	if s.own == nil || o.Initiation != InitiationDynamic {
+	automatic := o.Initiation == pix.InitiationAutomatic && s.cobr != nil
+	if !automatic && (s.own == nil || o.Initiation != InitiationDynamic) {
 		return "", nil
 	}
 	if _, found, err := s.store.ByEndToEnd(ctx, o.EndToEndID, Inbound); err != nil || found {
 		return "", err
 	}
-	return s.own.PaymentReason(ctx, accountID, o.TxID, o.AmountCents)
+	if automatic {
+		return s.cobr.AutomaticPaymentReason(ctx, accountID, o)
+	}
+	return s.own.PaymentReason(ctx, accountID, o.TxID, o.AmountCents, o.Withdrawal)
 }
 
 func payerOf(o pix.PaymentOrder) Payee {

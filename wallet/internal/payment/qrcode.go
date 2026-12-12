@@ -66,6 +66,8 @@ type StaticQRInput struct {
 	AmountCents int64  // 0 lets the payer choose
 	TxID        string // up to 25 letters and digits; empty for none
 	Info        string
+	// Withdrawal makes a code of Pix Saque: the account is an agent of the wallet, the withdrawal service facilitator.
+	Withdrawal bool
 }
 
 // StaticQRCode makes the BR Code ("Pix Copia e Cola") of a static QR code for a key of the account. Nothing is stored: the
@@ -88,9 +90,13 @@ func (s *Service) StaticQRCode(ctx context.Context, in StaticQRInput) (string, e
 	if !found || owner != acct.ID {
 		return "", fmt.Errorf("%w: the key is not of the account", ErrInvalid)
 	}
-	payload, err := brcode.Encode(brcode.Code{
+	code := brcode.Code{
 		Key: in.Key, Info: in.Info, AmountCents: in.AmountCents, TxID: in.TxID, Name: brcode.Name(acct.HolderName), City: s.city,
-	})
+	}
+	if in.Withdrawal {
+		code.FSS = s.ispb
+	}
+	payload, err := brcode.Encode(code)
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
@@ -109,6 +115,9 @@ type QRResolution struct {
 	// Of a charge with a due date (cobv): its due date, a civil date, and how the amount was reached for today.
 	DueDate time.Time
 	Due     *pix.DueAmount
+
+	// Of a composite code: the recurrence offered.
+	Recurrence *RecurrenceOffer
 }
 
 // ResolveQRCode reads a BR Code and resolves its key as ResolveKey does; the payment then carries the code's txid and
@@ -116,12 +125,21 @@ type QRResolution struct {
 func (s *Service) ResolveQRCode(ctx context.Context, accountID, payload string) (QRResolution, error) {
 	code, err := brcode.Parse(payload)
 	switch {
-	case errors.Is(err, brcode.ErrUnsupported):
-		return QRResolution{}, fmt.Errorf("%w: %v", ErrQRCodeUnsupported, err)
 	case err != nil:
 		return QRResolution{}, fmt.Errorf("%w: %v", ErrQRCodeInvalid, err)
+	case code.Composite():
+		return s.resolveComposite(ctx, accountID, code)
+	}
+	return s.resolveCode(ctx, accountID, code)
+}
+
+// resolveCode resolves what a code pays.
+func (s *Service) resolveCode(ctx context.Context, accountID string, code brcode.Code) (QRResolution, error) {
+	switch {
 	case code.Dynamic():
 		return s.resolveCharge(ctx, accountID, code.URL)
+	case code.FSS != "":
+		return s.resolveStaticWithdrawal(ctx, accountID, code)
 	}
 	res, err := s.resolve(ctx, Resolution{
 		AccountID: accountID, Key: code.Key, Initiation: InitiationStatic, TxID: code.TxID, AmountCents: code.AmountCents,
@@ -158,8 +176,8 @@ func (s *Service) resolveCharge(ctx context.Context, accountID, location string)
 		return QRResolution{}, fmt.Errorf("%w at %s", ErrChargeExpired, p.ExpiresAt().Format(time.RFC3339))
 	case !dynamicTxID.MatchString(p.TxID):
 		return QRResolution{}, fmt.Errorf("%w: txid of a charge has 26 to 35 letters and digits", ErrQRCodeInvalid)
-	case len(p.Valor.Retirada) > 0 && string(p.Valor.Retirada) != "null":
-		return QRResolution{}, fmt.Errorf("%w: Pix Saque and Pix Troco", ErrQRCodeUnsupported)
+	case p.Valor.Retirada != nil:
+		return s.resolveWithdrawal(ctx, accountID, p, token)
 	case !cobAmount.MatchString(p.Valor.Original):
 		return QRResolution{}, fmt.Errorf("%w: valor.original %q", ErrQRCodeInvalid, p.Valor.Original)
 	}

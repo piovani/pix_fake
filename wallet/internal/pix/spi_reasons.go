@@ -60,6 +60,7 @@ var reasons = map[string]Rejection{
 	// the Pix rules, for returns
 	"AG13": {Cause: CauseRule, Message: "A return cannot be returned again."},
 	"DT05": {Cause: CauseRule, Message: "The deadline to return this payment has passed."},
+	"SL02": {Cause: CauseRule, Message: "The payment is not a Pix Saque or Troco, so it cannot be returned as one."},
 	"AM09": {Cause: CauseRule, Message: "The amount is above what is left of the original payment."},
 
 	// the wallet's own fault or limit
