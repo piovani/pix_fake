@@ -1,3 +1,3 @@
 module pixfake/e2e
 
-go 1.27.3
+go 1.27.5
