@@ -12,7 +12,7 @@ flowchart LR
     P6 --> P7["7. Security testing<br/>Planned"]
     P7 --> P8["8. Real security<br/>Planned"]
     P8 --> P9["9. Key claims<br/>Planned"]
-    P9 --> P10["10. API Pix completion<br/>Planned"]
+    P9 --> P10["10. API Pix completion<br/>In progress"]
     P10 --> P11["11. Simulator refresh<br/>Planned"]
     P11 --> P12["12. Wallet MCP server<br/>Planned"]
     P12 --> P13["13. SPI settlement<br/>Later"]
@@ -46,11 +46,11 @@ flowchart LR
 | 3 | Wallet, its Pix integration and key reconciliation | Done |
 | 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
-| 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático as the payer's participant; the receiver's side is in phase 10) |
+| 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático as the payer's participant; the receiver's journey 1 is already in phase 10) |
 | 7 | Security testing: attack plan against the wallet and mocks | Planned |
 | 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Planned |
 | 9 | Key claims and portability in the DICT | Planned |
-| 10 | API Pix completion: webhooks and devolutions | Planned |
+| 10 | API Pix completion: webhooks and devolutions | In progress (Pix Automático as the receiver, journey 1, is done) |
 | 11 | Simulator / control dashboard refresh | Planned |
 | 12 | Wallet MCP server | Planned |
 | 13 | SPI settlement and liquidity realism | Later |
