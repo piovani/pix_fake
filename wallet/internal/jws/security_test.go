@@ -113,28 +113,34 @@ func TestBDefense_UnknownKidDoesNotLeaveTheHost(t *testing.T) {
 
 func TestBDefense_CacheIsKeyedByJkuAndKid(t *testing.T) {
 	s := newSite(t)
+	attacker, err := NewSigner(s.srv.URL + "/evil")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attacker.kid = s.signer.kid
+	paths := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/evil" {
+			_, _ = w.Write(attacker.JWKS())
+			return
+		}
+		_, _ = w.Write(s.jwks)
+	}))
+	t.Cleanup(paths.Close)
+	host := strings.TrimPrefix(paths.URL, "http://")
 	cached := Verifier{Scheme: "http", Cache: NewKeyCache(time.Minute)}
-	good, err := s.signer.Sign([]byte(`{"txid":"real"}`))
-	if err != nil {
-		t.Fatal(err)
+	forgedHeader := func(path string) string {
+		return `{"alg":"RS256","kid":"` + s.signer.kid + `","jku":"` + paths.URL + path + `"}`
 	}
-	if _, err := cached.Verify(context.Background(), good, s.host); err != nil {
-		t.Fatalf("good token: %v", err)
-	}
-	attackerKey, err := NewSigner(s.srv.URL + "/jwks")
-	if err != nil {
-		t.Fatal(err)
-	}
-	forgeWith := func(jku string) string {
-		forger := &site{signer: attackerKey}
-		forger.signer.kid = s.signer.kid
-		return signHeader(t, forger, `{"alg":"RS256","kid":"`+s.signer.kid+`","jku":"`+jku+`"}`, forgedPayload)
-	}
+	good := signHeader(t, s, forgedHeader("/jwks"), []byte(`{"txid":"real"}`))
+	viaEvil := signHeader(t, &site{signer: attacker}, forgedHeader("/evil"), forgedPayload)
+	viaJwks := signHeader(t, &site{signer: attacker}, forgedHeader("/jwks"), forgedPayload)
 
-	wantInvalid(t, cached, forgeWith(s.srv.URL+"/jwks"), s.host)
-	wantInvalid(t, cached, forgeWith(s.srv.URL+"/another"), s.host)
-	if _, err := cached.Verify(context.Background(), good, s.host); err != nil {
-		t.Fatalf("the good token stopped verifying after the forgeries: %v", err)
+	if _, err := cached.Verify(context.Background(), viaEvil, host); err != nil {
+		t.Fatalf("the token on the attacker's own path should verify, which puts the attacker's key in the cache: %v", err)
+	}
+	wantInvalid(t, cached, viaJwks, host)
+	if _, err := cached.Verify(context.Background(), good, host); err != nil {
+		t.Fatalf("the good token stopped verifying after the poisoning attempt: %v", err)
 	}
 }
 

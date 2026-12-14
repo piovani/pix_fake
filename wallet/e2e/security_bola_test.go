@@ -93,6 +93,27 @@ func TestADefense_UnknownAccountIDIsNotFoundOnEveryAccountCall(t *testing.T) {
 	wantCode(t, "ListKeys", err, codes.NotFound)
 }
 
+func TestADefense_MalformedAccountIDIsRefusedByTheRealLedger(t *testing.T) {
+	e := setup(t)
+
+	for name, id := range map[string]string{
+		"not a uuid":  "x",
+		"sql-looking": "' OR '1'='1",
+		"huge":        strings.Repeat("a", 10<<10),
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := e.accounts.GetBalance(ctx(t), &walletv1.GetBalanceRequest{AccountId: id})
+
+			wantCode(t, "GetBalance", err, codes.NotFound)
+			if res != nil {
+				t.Fatalf("a malformed id returned a balance: %v", res)
+			}
+		})
+	}
+	_, err := e.accounts.GetBalance(ctx(t), &walletv1.GetBalanceRequest{})
+	wantCode(t, "GetBalance with no id", err, codes.InvalidArgument)
+}
+
 func TestADefense_PixAPIAccountIDCaseNeverReachesAnotherAccount(t *testing.T) {
 	e := needPixAPI(t)
 	e.createCob(t, seed.AnaID, uniqueTxID("seccase"), anaEmail, "1.00", "")

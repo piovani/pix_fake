@@ -126,12 +126,26 @@ func TestADefense_ReplayedPacs008CreditsOnce(t *testing.T) {
 		t.Fatalf("first send: %v -> %v; want +222", before, afterFirst)
 	}
 
-	e.postAs(t, bankAlfa, xml)
+	replayStatus := e.postAs(t, bankAlfa, xml)
 	time.Sleep(3 * time.Second)
 
 	if got := e.balance(t); got.AvailableCents != afterFirst.AvailableCents {
-		t.Fatalf("the replayed message credited again: %v -> %v", afterFirst, got)
+		t.Fatalf("the replayed message (answered %d) credited again: %v -> %v", replayStatus, afterFirst, got)
 	}
+	list, err := e.payments.ListPayments(ctx(t), &walletv1.ListPaymentsRequest{AccountId: seed.AnaID, PageSize: 100})
+	if err != nil {
+		t.Fatalf("ListPayments: %v", err)
+	}
+	count := 0
+	for _, p := range list.Payments {
+		if p.EndToEndId == forged {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("the wallet holds %d payments for %s after the replay (answered %d); want 1", count, forged, replayStatus)
+	}
+	t.Logf("the SPI answered %d to the replay", replayStatus)
 }
 
 func TestADefense_ABankCannotChangeAnEntryOfAnotherParticipant(t *testing.T) {
@@ -225,6 +239,7 @@ func TestExploitD2_ForgedPacs004ReturnsAPaymentTheBankNeverReturned(t *testing.T
 		t.Fatalf("the simulated bank could not return: status %d, %v", resp.StatusCode, err)
 	}
 	e.mockPayment(t, ret.ID, func(p map[string]any) bool { return p["status"] == "SETTLED" })
+	e.waitReturnedCents(t, returned.Id, 1)
 	original := e.storedMessage(t, bankAlfa, "in", returned.EndToEndId, "pacs.004")
 	newReturn, err := pix.NewEndToEndID(bankAlfa, time.Now())
 	if err != nil {
@@ -241,7 +256,23 @@ func TestExploitD2_ForgedPacs004ReturnsAPaymentTheBankNeverReturned(t *testing.T
 	if status != http.StatusCreated {
 		t.Fatalf("the SPI answered %d to a forged pacs.004", status)
 	}
+	e.waitReturnedCents(t, kept.Id, 1)
 	e.eventuallyBalance(t, before.AvailableCents+1)
+}
+
+func (e env) waitReturnedCents(t *testing.T, paymentID string, want int64) {
+	t.Helper()
+	var got int64
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		res, err := e.payments.GetPayment(ctx(t), &walletv1.GetPaymentRequest{PaymentId: paymentID})
+		if err != nil {
+			t.Fatalf("GetPayment: %v", err)
+		}
+		if got = res.Payment.ReturnedCents; got == want {
+			return
+		}
+	}
+	t.Fatalf("payment %s has %d centavos returned; want %d", paymentID, got, want)
 }
 
 func (e env) eventuallyBalance(t *testing.T, want int64) {
