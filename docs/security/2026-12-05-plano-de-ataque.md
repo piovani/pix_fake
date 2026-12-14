@@ -5,7 +5,7 @@
 > em especial `cybersecurity-domains/application-security/web-application-testing/`
 > (`api_security_assessment.py`, `Attacking_Application_Logic_Flaws_and_Shared_Environments.md`,
 > `sqli_evasion.md`, `ssrf_ywing.*`, `xss_vectors.md`, `tools.md`, `burpsuite_plugins.json`).
-> **Status:** PLANO. Ondas 1 (A a D) e 2 (E e F) executadas em 2026-12-14 como testes Go; ver `docs/reviews/2026-12-14-phase-7-wave-1.md` e `-wave-2.md`. Este documento descreve _o que_ testar, _onde_ no código,
+> **Status:** PLANO. Ondas 1 (A a D), 2 (E e F) e 3 (G, I, J e L) executadas em 2026-12-14 como testes Go; ver `docs/reviews/2026-12-14-phase-7-wave-1.md`, `-wave-2.md` e `-wave-3.md`. Este documento descreve _o que_ testar, _onde_ no código,
 > _como_ e _o que_ conta como sucesso — para ser executado depois, em ondas, local e isolado.
 
 ## 0. Escopo e regras de engajamento
