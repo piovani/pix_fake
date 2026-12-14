@@ -1,6 +1,9 @@
 package e2e
 
 import (
+	"encoding/json"
+	"net/http"
+	"strings"
 	"time"
 
 	"testing"
@@ -88,4 +91,22 @@ func TestADefense_UnknownAccountIDIsNotFoundOnEveryAccountCall(t *testing.T) {
 	wantCode(t, "ResolveKey", err, codes.NotFound)
 	_, err = e.keys.ListKeys(ctx(t), &walletv1.ListKeysRequest{AccountId: unknown})
 	wantCode(t, "ListKeys", err, codes.NotFound)
+}
+
+func TestADefense_PixAPIAccountIDCaseNeverReachesAnotherAccount(t *testing.T) {
+	e := needPixAPI(t)
+	e.createCob(t, seed.AnaID, uniqueTxID("seccase"), anaEmail, "1.00", "")
+	const window = "?inicio=2020-01-01T00:00:00Z&fim=2035-01-01T00:00:00Z"
+	var canonical, upper struct {
+		Cobs []json.RawMessage `json:"cobs"`
+	}
+
+	if status := e.pixAPIDo(t, http.MethodGet, "/api/v2/cob"+window, seed.AnaID, "", &canonical); status != http.StatusOK || len(canonical.Cobs) == 0 {
+		t.Fatalf("Ana's own list: status %d, %d charges", status, len(canonical.Cobs))
+	}
+	status := e.pixAPIDo(t, http.MethodGet, "/api/v2/cob"+window, strings.ToUpper(seed.AnaID), "", &upper)
+
+	if status != http.StatusForbidden && (status != http.StatusOK || len(upper.Cobs) != len(canonical.Cobs)) {
+		t.Fatalf("the upper-case id answered %d with %d charges; want 403 or exactly Ana's %d", status, len(upper.Cobs), len(canonical.Cobs))
+	}
 }
