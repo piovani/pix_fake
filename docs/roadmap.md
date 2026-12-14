@@ -9,7 +9,7 @@ flowchart LR
     P3 --> P4["4. MED<br/>Done"]
     P4 --> P5["5. Pix Offline<br/>Later"]
     P5 --> P6["6. More Pix products<br/>Done"]
-    P6 --> P7["7. Security testing<br/>Planned"]
+    P6 --> P7["7. Security testing<br/>In progress"]
     P7 --> P8["8. Real security<br/>Planned"]
     P8 --> P9["9. Key claims<br/>Planned"]
     P9 --> P10["10. API Pix completion<br/>In progress"]
@@ -47,7 +47,7 @@ flowchart LR
 | 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
 | 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático as the payer's participant; the receiver's journey 1 is already in phase 10) |
-| 7 | Security testing: attack plan against the wallet and mocks | Planned |
+| 7 | Security testing: attack plan against the wallet and mocks | In progress (wave 1 done) |
 | 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Planned |
 | 9 | Key claims and portability in the DICT | Planned |
 | 10 | API Pix completion: webhooks and devolutions | In progress (Pix Automático as the receiver, journey 1, is done) |
@@ -173,11 +173,11 @@ executed yet. Given the simplified security (no mTLS, no XML signatures), the po
 that, but to check that object-level authorization, the JWS/`jku` verification, the SSRF hardening, the
 withdrawal limits and the charge-settlement races hold up.
 
-- [ ] Wave 1 (high): BOLA/IDOR (gRPC and API Pix), QR forgery via JWS (`jku`), SSRF, participant spoofing (SPI/DICT)
+- [x] Wave 1 (high): BOLA/IDOR (gRPC and API Pix), QR forgery via JWS (`jku`), SSRF, participant spoofing (SPI/DICT); one step (a forged `pacs.002`) is left for a later wave
 - [ ] Wave 2 (high/medium): settlement races, withdrawal/change limits, double-spend, Pix Automático and Scheduled
 - [ ] Wave 3 (medium): input validation and fuzzing, DoS/rate limiting, information disclosure, MED abuse
 - [ ] Wave 4 (low/verify): SQLi (queries are parameterized — confirm), CORS and security headers
-- [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix)
+- [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done for wave 1
 
 ## Phase 8: Real security (planned)
 
