@@ -174,10 +174,10 @@ that, but to check that object-level authorization, the JWS/`jku` verification, 
 withdrawal limits and the charge-settlement races hold up.
 
 - [x] Wave 1 (high): BOLA/IDOR (gRPC and API Pix), QR forgery via JWS (`jku`), SSRF, participant spoofing (SPI/DICT); one step (a forged `pacs.002`) is left for a later wave
-- [ ] Wave 2 (high/medium): settlement races, withdrawal/change limits, double-spend, Pix Automático and Scheduled
+- [x] Wave 2 (high/medium): settlement races, withdrawal/change limits, double-spend, Pix Automático and Scheduled; findings in `docs/reviews/2026-12-14-phase-7-wave-2.md`
 - [ ] Wave 3 (medium): input validation and fuzzing, DoS/rate limiting, information disclosure, MED abuse
 - [ ] Wave 4 (low/verify): SQLi (queries are parameterized — confirm), CORS and security headers
-- [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done for wave 1
+- [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done for waves 1 and 2
 
 ## Phase 8: Real security (planned)
 
