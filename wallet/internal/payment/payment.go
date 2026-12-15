@@ -297,7 +297,7 @@ func (s *Service) resolve(ctx context.Context, res Resolution) (Resolution, erro
 	case errors.Is(err, pix.ErrNotFound):
 		return Resolution{}, ErrKeyNotFound
 	case errors.Is(err, pix.ErrBookTransfer):
-		slog.ErrorContext(ctx, "own key missing locally", "key", key)
+		slog.ErrorContext(ctx, "own key missing locally", "account", acct.ID)
 		return Resolution{}, ErrKeyNotRecorded
 	case errors.Is(err, pix.ErrBadRequest):
 		return Resolution{}, fmt.Errorf("%w: %v", ErrInvalid, err)

@@ -28,7 +28,7 @@ const locationColumns = `l.id, l.token, l.account_id, COALESCE(c.tx_id, ''), l.c
 func scanLocation(row pgx.Row) (Location, bool, error) {
 	var l Location
 	err := row.Scan(&l.ID, &l.Token, &l.AccountID, &l.TxID, &l.CreatedAt, &l.Kind)
-	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") {
+	if errors.Is(err, pgx.ErrNoRows) || isBadInput(err) {
 		return Location{}, false, nil
 	}
 	return l, err == nil, err
@@ -189,7 +189,7 @@ func (p *Postgres) Charge(ctx context.Context, accountID, txID string) (Charge, 
 	c, err := scanCharge(p.pool.QueryRow(ctx, `SELECT `+chargeColumns+`
 		FROM charges c LEFT JOIN charge_locations l ON l.id = c.location_id
 		WHERE c.account_id = $1 AND c.tx_id = $2`, accountID, txID))
-	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") {
+	if errors.Is(err, pgx.ErrNoRows) || isBadInput(err) {
 		return Charge{}, false, nil
 	}
 	return c, err == nil, err
@@ -206,7 +206,7 @@ func (p *Postgres) ChargeRevision(ctx context.Context, accountID, txID string, r
 		JOIN charges created ON created.account_id = c.account_id AND created.tx_id = c.tx_id
 		WHERE c.account_id = $1 AND c.tx_id = $2 AND c.revision = $3`,
 		accountID, txID, revision))
-	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") {
+	if errors.Is(err, pgx.ErrNoRows) || isBadInput(err) {
 		return Charge{}, false, nil
 	}
 	return c, err == nil, err
@@ -227,7 +227,7 @@ func (p *Postgres) Charges(ctx context.Context, q ListQuery) ([]Charge, int, err
 	args := []any{q.AccountID, q.From, q.To, q.CPF, q.CNPJ, q.LocationPresent, q.Status, kindOf(q.Kind)}
 	var total int
 	if err := p.pool.QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&total); err != nil {
-		if isCode(err, "22P02") {
+		if isBadInput(err) {
 			return nil, 0, nil
 		}
 		return nil, 0, err
@@ -257,7 +257,7 @@ func (p *Postgres) Locations(ctx context.Context, q LocationQuery) ([]Location, 
 	args := []any{q.AccountID, q.From, q.To, q.TxIDPresent, q.Kind}
 	var total int
 	if err := p.pool.QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&total); err != nil {
-		if isCode(err, "22P02") {
+		if isBadInput(err) {
 			return nil, 0, nil
 		}
 		return nil, 0, err
@@ -366,6 +366,10 @@ func dueDate(c Charge) *time.Time {
 		return nil
 	}
 	return &c.DueDate
+}
+
+func isBadInput(err error) bool {
+	return isCode(err, "22P02") || isCode(err, "22021")
 }
 
 func isCode(err error, code string) bool {

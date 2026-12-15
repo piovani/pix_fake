@@ -83,16 +83,24 @@ func TestKDefense_EveryAnswerNamesItsContentType(t *testing.T) {
 	}
 }
 
-func TestExploitK1_NoSecurityHeadersOnAnyAnswer(t *testing.T) {
+func TestKDefense_EveryAnswerCarriesTheSecurityHeaders(t *testing.T) {
 	f := newFixture()
 	f.charges.payload = "eyJhbGciOiJQUzI1NiJ9.e30.sig"
 
 	for _, route := range headerRoutes {
-		rec := f.fromOrigin(t, http.MethodGet, route.path, route.auth, nil)
-		for _, name := range []string{"X-Content-Type-Options", "Cache-Control", "X-Frame-Options", "Content-Security-Policy", "Referrer-Policy"} {
-			if v := rec.Header().Get(name); v != "" {
-				t.Fatalf("%s: header %s = %q; the finding is that none is set, so a fix flips this test", route.name, name, v)
+		t.Run(route.name, func(t *testing.T) {
+			h := f.fromOrigin(t, http.MethodGet, route.path, route.auth, nil).Header()
+
+			if h.Get("X-Content-Type-Options") != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q", h.Get("X-Content-Type-Options"))
 			}
-		}
+			if csp := h.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "frame-ancestors 'none'") {
+				t.Errorf("Content-Security-Policy = %q", csp)
+			}
+			wantStore := route.path != "/qr/v2/jwks"
+			if got := h.Get("Cache-Control") == "no-store"; got != wantStore {
+				t.Errorf("Cache-Control = %q, want no-store: %v", h.Get("Cache-Control"), wantStore)
+			}
+		})
 	}
 }

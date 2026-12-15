@@ -121,12 +121,42 @@ func TestGDefense_TextFieldsWithLineBreaksNeverReachAHeader(t *testing.T) {
 	}
 }
 
-func TestExploitG_JSONAfterTheBodyIsIgnored(t *testing.T) {
+func TestGDefense_JSONAfterTheBodyIsRefused(t *testing.T) {
+	for name, tail := range map[string]string{"second object": `{"chave":"other@example.com"}`, "garbage": `x`, "second value": ` 1`} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture()
+
+			rec := f.doAs(t, http.MethodPut, "/api/v2/cob/"+txID, putCobBody+tail, anaID)
+
+			if rec.Code != http.StatusBadRequest || f.charges.txID != "" {
+				t.Fatalf("answer %d %s, reached the charges: %v", rec.Code, rec.Body, f.charges.txID != "")
+			}
+		})
+	}
+}
+
+func TestGDefense_AWhitespaceAfterTheBodyIsAccepted(t *testing.T) {
 	f := newFixture()
 
-	rec := f.doAs(t, http.MethodPut, "/api/v2/cob/"+txID, putCobBody+`{"chave":"other@example.com"}`, anaID)
+	rec := f.doAs(t, http.MethodPut, "/api/v2/cob/"+txID, putCobBody+"\n \t\n", anaID)
 
-	if rec.Code != http.StatusCreated || f.charges.in.Key != "ana@example.com" {
-		t.Fatalf("answer %d, key %q; the finding is that the first JSON value is used and whatever follows is ignored", rec.Code, f.charges.in.Key)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("answer %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestGDefense_ANulByteInThePathOrTheQueryIsRefusedBeforeItReachesTheCharges(t *testing.T) {
+	for _, target := range []string{
+		"/api/v2/cob/" + txID + "%00", "/api/v2/cob" + window + "&cpf=1%00", "/api/v2/pix" + window + "&txid=a%00",
+	} {
+		t.Run(target, func(t *testing.T) {
+			f := newFixture()
+
+			rec := f.doAs(t, http.MethodGet, target, "", anaID)
+
+			if rec.Code != http.StatusBadRequest || f.charges.txID != "" || f.charges.listQ.AccountID != "" {
+				t.Fatalf("answer %d %s, reached the charges", rec.Code, rec.Body)
+			}
+		})
 	}
 }

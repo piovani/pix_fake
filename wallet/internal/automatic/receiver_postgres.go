@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // The receiver's side keeps each recurrence, request and charge whole in a jsonb column; the other columns are what the
@@ -24,6 +25,11 @@ func decodeRow[T any](row pgx.Row) (T, bool, error) {
 		return v, false, err
 	}
 	return v, true, json.Unmarshal(data, &v)
+}
+
+func isBadInput(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && (pg.Code == "22P02" || pg.Code == "22021")
 }
 
 func decodeRows[T any](rows pgx.Rows, err error) ([]T, error) {
@@ -138,6 +144,9 @@ func (p *Postgres) Recurrences(ctx context.Context, q RecurrenceQuery) ([]Recurr
 		"agreement": q.Agreement})
 	rows, total, err := p.page(ctx, "recurrences", where, args, q.Limit, q.Offset)
 	list, err := decodeRows[Recurrence](rows, err)
+	if isBadInput(err) {
+		return nil, 0, nil
+	}
 	return list, total, err
 }
 
@@ -226,5 +235,8 @@ func (p *Postgres) Charges(ctx context.Context, q ChargeQuery) ([]RecurringCharg
 		"recurrence_id": q.RecurrenceID, "debtor_tax_id": q.DebtorTaxID, "status": q.Status, "agreement": q.Agreement})
 	rows, total, err := p.page(ctx, "recurring_charges", where, args, q.Limit, q.Offset)
 	list, err := decodeRows[RecurringCharge](rows, err)
+	if isBadInput(err) {
+		return nil, 0, nil
+	}
 	return list, total, err
 }

@@ -84,8 +84,8 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
       GF_SECURITY_ALLOW_EMBEDDING: "true" # the simulator shows the dashboard in a frame
     ports:
-      - "3000:3000" # Grafana
-      - "4318:4318" # OTLP over HTTP
+      - "127.0.0.1:3000:3000" # Grafana, without a login: reachable from this machine only
+      - "127.0.0.1:4318:4318" # OTLP over HTTP, no authentication: this machine only
     volumes:
       - ./monitoring/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/pixfake.yaml:ro
       - ./monitoring/dashboards:/otel-lgtm/pixfake-dashboards:ro

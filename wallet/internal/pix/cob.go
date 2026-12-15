@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"pixfake/wallet/internal/jws"
@@ -86,9 +87,17 @@ type LocationClient struct {
 }
 
 // NewLocationClient reads locations over scheme: https in the real world, http against the mocks. Neither the location
-// nor the jku is followed through a redirect: a 3xx counts as unavailable.
+// nor the jku is followed through a redirect: a 3xx counts as unavailable. Over https the client refuses to connect to a
+// loopback, private, link-local, CGNAT or unspecified address, whatever name or notation led to it; over http, the
+// local mode, it reaches the mocks on the same machine.
 func NewLocationClient(scheme string) *LocationClient {
 	c := jws.NoRedirectClient(5 * time.Second)
+	if scheme == "https" {
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.Proxy = nil
+		t.DialContext = (&net.Dialer{Timeout: 5 * time.Second, Control: refuseNonPublic}).DialContext
+		c.Transport = t
+	}
 	return &LocationClient{client: c, scheme: scheme, verifier: jws.Verifier{Client: c, Scheme: scheme, Cache: jws.NewKeyCache(5 * time.Minute)}}
 }
 
@@ -170,6 +179,24 @@ func (c *LocationClient) read(ctx context.Context, location, query string) ([]by
 		return nil, "", fmt.Errorf("%w: %v", ErrChargeInvalid, err)
 	}
 	return raw, token, nil
+}
+
+var carrierGradeNAT = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+func nonPublic(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() ||
+		ip.IsUnspecified() || carrierGradeNAT.Contains(ip)
+}
+
+func refuseNonPublic(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	if ip := net.ParseIP(host); ip == nil || nonPublic(ip) {
+		return fmt.Errorf("address %s is not a public one", host)
+	}
+	return nil
 }
 
 var (
