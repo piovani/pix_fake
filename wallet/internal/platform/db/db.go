@@ -34,6 +34,15 @@ func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) err
 }
 
 func Migrate(url string) error {
+	return run(url, func(m *migrate.Migrate) error { return m.Up() })
+}
+
+// MigrateTo brings the database to version, up or down.
+func MigrateTo(url string, version uint) error {
+	return run(url, func(m *migrate.Migrate) error { return m.Migrate(version) })
+}
+
+func run(url string, step func(*migrate.Migrate) error) error {
 	src, err := iofs.New(migrations.FS, ".")
 	if err != nil {
 		return err
@@ -43,7 +52,7 @@ func Migrate(url string) error {
 		return fmt.Errorf("migrate: %w", err)
 	}
 	defer m.Close()
-	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+	if err := step(m); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("migrate: %w", err)
 	}
 	return nil

@@ -30,6 +30,9 @@ type Config struct {
 	// them at: the BR Codes carry it.
 	HTTPAddr   string
 	PublicHost string
+	// Refuses a gRPC call that does not say which customer it acts as (the x-customer-id metadata). Off by default, so
+	// callers that send no customer keep working; phase 8 turns it on.
+	RequireActor bool
 	// Pix Agendado: how often the worker looks for due payments, and from what time of day (HH:MM in Brasília) it
 	// executes those of the day. AllowToday lets a payment be scheduled for today, only for tests: with RunAt 00:00
 	// the worker executes it at its next look.
@@ -67,6 +70,7 @@ func Load() Config {
 		QRSigningKeyFile: os.Getenv("WALLET_QR_SIGNING_KEY_FILE"),
 		HTTPAddr:         env("WALLET_HTTP_ADDR", ":9091"),
 		PublicHost:       env("WALLET_PUBLIC_HOST", "localhost:9091"),
+		RequireActor:     os.Getenv("WALLET_REQUIRE_ACTOR") == "true",
 
 		ScheduleEvery:      duration("WALLET_SCHEDULE_EVERY", time.Minute),
 		ScheduleRunAt:      env("WALLET_SCHEDULE_RUN_AT", "06:00"),

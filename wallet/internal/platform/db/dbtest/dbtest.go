@@ -18,6 +18,17 @@ import (
 // packages running in parallel do not share tables. Without WALLET_TEST_DATABASE_URL the test is skipped.
 func NewPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	return newPool(t, db.Migrate)
+}
+
+// NewPoolAt is NewPool migrated only up to version, to test a migration against the shape the database had before it.
+func NewPoolAt(t *testing.T, version uint) *pgxpool.Pool {
+	t.Helper()
+	return newPool(t, func(url string) error { return db.MigrateTo(url, version) })
+}
+
+func newPool(t *testing.T, migrate func(url string) error) *pgxpool.Pool {
+	t.Helper()
 	raw := os.Getenv("WALLET_TEST_DATABASE_URL")
 	if raw == "" {
 		t.Skip("WALLET_TEST_DATABASE_URL not set; run `make test-integration` in wallet/")
@@ -50,7 +61,7 @@ func NewPool(t *testing.T) *pgxpool.Pool {
 	u.RawQuery = q.Encode()
 	scoped := u.String()
 
-	if err := db.Migrate(scoped); err != nil {
+	if err := migrate(scoped); err != nil {
 		t.Fatal(err)
 	}
 	pool, err := pgxpool.New(ctx, scoped)
@@ -59,4 +70,10 @@ func NewPool(t *testing.T) *pgxpool.Pool {
 	}
 	t.Cleanup(pool.Close)
 	return pool
+}
+
+// MigrateUp brings a pool made with NewPoolAt to the latest version.
+func MigrateUp(t *testing.T, pool *pgxpool.Pool) error {
+	t.Helper()
+	return db.Migrate(pool.Config().ConnString())
 }

@@ -17,6 +17,7 @@ import (
 
 	"pixfake/wallet/internal/automatic"
 	"pixfake/wallet/internal/cob"
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/grpcapi"
 	"pixfake/wallet/internal/jws"
 	"pixfake/wallet/internal/ledger"
@@ -105,7 +106,8 @@ func main() {
 		}
 	}()
 
-	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()))
+	customers := customer.New(customer.NewPostgres(pool))
+	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()), grpcapi.Authorization(customers, cfg.RequireActor))
 	grpcapi.RegisterContests(srv, med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone}))
 	grpcapi.RegisterSchedules(srv, schedules)
 	grpcapi.RegisterAutomatic(srv, auto)
