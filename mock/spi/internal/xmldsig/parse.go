@@ -144,10 +144,11 @@ func (p *parser) comment() error {
 }
 
 func (p *parser) procInst() (*Node, error) {
-	end := strings.Index(p.rest(), "?>")
+	end := strings.Index(p.rest()[2:], "?>")
 	if end < 0 {
 		return nil, p.fail("unterminated processing instruction")
 	}
+	end += 2
 	body := p.rest()[2:end]
 	target, data, _ := strings.Cut(body, " ")
 	target = strings.TrimSpace(target)
