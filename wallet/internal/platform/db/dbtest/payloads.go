@@ -1,0 +1,27 @@
+package dbtest
+
+var InjectionPayloads = []string{
+	`'`,
+	`''`,
+	`' OR '1'='1`,
+	`' OR 1=1 --`,
+	`'; DROP TABLE charges; --`,
+	`'; DELETE FROM payments; --`,
+	`" OR ""="`,
+	`\' OR 1=1 --`,
+	`' UNION SELECT NULL, NULL, NULL --`,
+	`' UNION SELECT data FROM recurrences --`,
+	`')) OR 1=1 --`,
+	`1' AND (SELECT pg_sleep(3)) --`,
+	`'||(SELECT pg_sleep(3))||'`,
+	`$$ OR true $$`,
+	`$1`,
+	`%`,
+	`_`,
+	`/**/OR/**/1=1--`,
+	`' /*!50000OR*/ '1'='1`,
+	"a\r\n'; SELECT 1; --",
+	`é' OR 'é'='é`,
+	`＇ OR 1=1 --`,
+	`{"cpf":"x"}' OR '1'='1`,
+}
