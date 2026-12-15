@@ -47,7 +47,7 @@ flowchart LR
 | 4 | MED: infraction reports, refunds, funds recovery | Done |
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
 | 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático as the payer's participant; the receiver's journey 1 is already in phase 10) |
-| 7 | Security testing: attack plan against the wallet and mocks | In progress (wave 1 done) |
+| 7 | Security testing: attack plan against the wallet and mocks | In progress (waves 1 to 3 done) |
 | 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Planned |
 | 9 | Key claims and portability in the DICT | Planned |
 | 10 | API Pix completion: webhooks and devolutions | In progress (Pix Automático as the receiver, journey 1, is done) |
@@ -175,9 +175,9 @@ withdrawal limits and the charge-settlement races hold up.
 
 - [x] Wave 1 (high): BOLA/IDOR (gRPC and API Pix), QR forgery via JWS (`jku`), SSRF, participant spoofing (SPI/DICT); one step (a forged `pacs.002`) is left for a later wave
 - [x] Wave 2 (high/medium): settlement races, withdrawal/change limits, double-spend, Pix Automático and Scheduled; findings in `docs/reviews/2026-12-14-phase-7-wave-2.md`
-- [ ] Wave 3 (medium): input validation and fuzzing, DoS/rate limiting, information disclosure, MED abuse
+- [x] Wave 3 (medium): input validation and fuzzing, DoS/rate limiting, information disclosure, MED abuse; findings in `docs/reviews/2026-12-14-phase-7-wave-3.md`
 - [ ] Wave 4 (low/verify): SQLi (queries are parameterized — confirm), CORS and security headers
-- [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done for waves 1 and 2
+- [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done for waves 1 to 3
 
 ## Phase 8: Real security (planned)
 
