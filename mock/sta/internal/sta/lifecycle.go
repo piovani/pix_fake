@@ -138,4 +138,3 @@ func (s *Service) Certificates(ctx context.Context, ispb string, status Status) 
 	}
 	return out, nil
 }
-
