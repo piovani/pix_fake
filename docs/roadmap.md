@@ -771,7 +771,7 @@ as any participant does, to send its certificates and to read the Bacen's.
   the MED and the reconciliation calls. Done when: the failure tests of 32.7 and the e2e flows (keys, MED,
   reconciliation) green with signatures on, and a test that a key lookup without a signature is accepted while any
   other request without one is refused.
-- [ ] **32.9 The wallet's client side.** The HTTP clients of the wallet present its `CERTPIC` and check the server as
+- [x] **32.9 The wallet's client side.** The HTTP clients of the wallet present its `CERTPIC` and check the server as
   the manual says: the chain, the expected host name from config, not expired, accepting **more than one** active Bacen
   certificate. Keys and certificates come from files (paths in config) and are reloaded without a restart when a file
   changes. An ops command `cmd/certs` shows what the wallet holds, when each expires, and what `mock/sta` says about it.
