@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"pixfake/wallet/internal/automatic"
+	"pixfake/wallet/internal/channel"
 	"pixfake/wallet/internal/cob"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/med"
@@ -39,6 +40,11 @@ const (
 
 func main() {
 	cfg := config.Load()
+	clients, err := channel.Setup(cfg)
+	if err != nil {
+		slog.Error("channel", "err", err)
+		os.Exit(1)
+	}
 	log, shutdown, err := telemetry.Setup(context.Background(), "wallet-worker", cfg.OTLP)
 	if err != nil {
 		slog.Error("telemetry", "err", err)
@@ -65,8 +71,8 @@ func main() {
 	defer pool.Close()
 
 	accounts := ledger.New(pool)
-	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB)
-	spi := pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB)
+	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)
+	spi := pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
 	payments := payment.New(accounts, keys, dict, spi, payment.NewPostgres(pool), cfg.ISPB)
 	// checks the charges of the pacs.008 QRDN the wallet receives; the worker serves no location, so there is no signer

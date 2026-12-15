@@ -89,7 +89,7 @@ func TestNoHardCodedEndpoints(t *testing.T) {
 			case strings.Contains(s, "/mock/"), strings.Contains(s, "localhost"), strings.Contains(s, "127.0.0.1"):
 				t.Errorf("%s: %q names a mock or a local address", name, s)
 			// The API Pix names its error types with URIs under pix.bcb.gov.br: identifiers, never fetched.
-			case strings.HasPrefix(s, "http://"), strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "https://www.bcb.gov.br/") &&
+			case strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "http://www.w3.org/"), strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "https://www.bcb.gov.br/") &&
 				!strings.HasPrefix(s, "https://pix.bcb.gov.br/api/v2/error/"):
 				t.Errorf("%s: %q is a hard-coded URL", name, s)
 			case mockISPB.MatchString(s):

@@ -33,6 +33,17 @@ type Config struct {
 	// Refuses a gRPC call that does not say which customer it acts as (the x-customer-id metadata). Off by default, so
 	// callers that send no customer keep working; phase 8 turns it on.
 	RequireActor bool
+	// The channel to the DICT and the SPI (phase 32): PKIMode "on" makes the clients present TLSCertFile and TLSKeyFile
+	// (the wallet's CERTPIC), check the servers against TLSRootsFile and the active certificates the STA at STAURL
+	// publishes for the Bacen, re-reading the Bacen's list every BacenRefresh. TLSServerName, when set, is the host the
+	// servers' certificates must name; it defaults to the host of each URL.
+	PKIMode       string
+	TLSCertFile   string
+	TLSKeyFile    string
+	TLSRootsFile  string
+	TLSServerName string
+	STAURL        string
+	BacenRefresh  time.Duration
 	// Pix Agendado: how often the worker looks for due payments, and from what time of day (HH:MM in Brasília) it
 	// executes those of the day. AllowToday lets a payment be scheduled for today, only for tests: with RunAt 00:00
 	// the worker executes it at its next look.
@@ -71,6 +82,13 @@ func Load() Config {
 		HTTPAddr:         env("WALLET_HTTP_ADDR", ":9091"),
 		PublicHost:       env("WALLET_PUBLIC_HOST", "localhost:9091"),
 		RequireActor:     os.Getenv("WALLET_REQUIRE_ACTOR") == "true",
+		PKIMode:          env("WALLET_PKI_MODE", "off"),
+		TLSCertFile:      os.Getenv("WALLET_TLS_CERT"),
+		TLSKeyFile:       os.Getenv("WALLET_TLS_KEY"),
+		TLSRootsFile:     os.Getenv("WALLET_TLS_ROOTS"),
+		TLSServerName:    os.Getenv("WALLET_TLS_SERVER_NAME"),
+		STAURL:           env("WALLET_STA_URL", "http://localhost:8082"),
+		BacenRefresh:     duration("WALLET_BACEN_REFRESH", time.Hour),
 
 		ScheduleEvery:      duration("WALLET_SCHEDULE_EVERY", time.Minute),
 		ScheduleRunAt:      env("WALLET_SCHEDULE_RUN_AT", "06:00"),
