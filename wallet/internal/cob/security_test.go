@@ -11,7 +11,7 @@ func TestGDefense_ATxIDWithControlCharactersOrSeparatorsIsRefused(t *testing.T) 
 	f := newFixture(t)
 	for name, id := range map[string]string{
 		"crlf": "pedido42abcdefghijklmnopqr\r\nx", "nul": "pedido42abcdefghijklmnopqr\x00x", "slash": "pedido42abcdefghijklmnopqr/x",
-		"traversal": "../../cob/pedido42abcdefghijklm", "space": "pedido42abcdefghijklmnopqr x", "bidi": "pedido42abcdefghijklmnopqr‮abc",
+		"traversal": "../../cob/pedido42abcdefghijklm", "space": "pedido42abcdefghijklmnopqr x", "bidi": "pedido42abcdefghijklmnopqr\u202eabc",
 		"short": "abc", "36 chars": strings.Repeat("a", 36), "dash": "pedido42abcdefghijklmnopqr-x", "accent": "pedido42abcdefghijklmnopqrç",
 	} {
 		t.Run(name, func(t *testing.T) {
