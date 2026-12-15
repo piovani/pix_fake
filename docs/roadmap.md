@@ -189,7 +189,8 @@ a local-dev switch that still runs without certificates.
 - [ ] ICP-Brasil certificate chain validation (the real trust anchor): **moved to phase 32**, with a simulated chain
 - [ ] XML digital signatures (XMLDSig) on the DICT and SPI messages: **moved to phase 32**
 - [ ] OAuth 2.0 over mTLS on the API Pix, replacing the `X-Account-Id` stand-in (on the chain and tools of phase 32)
-- [ ] Real authentication and object-level authorization in the wallet (closes the BOLA findings of phase 7)
+- [x] Fixes of the findings that need no identity: H1, H2, G5, K1, J4, C1 and J3; see `docs/reviews/2026-12-15-phase-8-independent-fixes.md`
+- [ ] Real authentication and object-level authorization in the wallet (closes the BOLA findings of phase 7: A1 to A5, L1), after phase 27
 - [ ] A local-dev switch to keep `make up`/`make sim` working without certificates (phase 32 builds it: `PKI_MODE=off`)
 
 ## Phase 9: Key claims and portability (planned)

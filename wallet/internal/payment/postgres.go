@@ -71,7 +71,7 @@ func (p *Postgres) Resolution(ctx context.Context, id string) (Resolution, bool,
 		FROM resolutions WHERE id = $1`, id).
 		Scan(&r.ID, &r.AccountID, &r.Key, &r.EndToEndID, &payee, &r.ExpiresAt, &r.BookTransfer, &payeeAccount,
 			&r.Initiation, &r.TxID, &r.AmountCents, &r.ChargeJWS, &r.ChargeRevision, &withdrawal, &r.CashEditable)
-	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") { // not found, or not a UUID
+	if errors.Is(err, pgx.ErrNoRows) || isBadInput(err) { // not found, or not a UUID
 		return Resolution{}, false, nil
 	}
 	if err != nil {
@@ -207,7 +207,7 @@ func (p *Postgres) Discard(ctx context.Context, id string) error {
 
 func (p *Postgres) one(ctx context.Context, where string, args ...any) (Payment, bool, error) {
 	got, err := scan(p.pool.QueryRow(ctx, `SELECT `+columns+` FROM payments WHERE `+where, args...))
-	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") {
+	if errors.Is(err, pgx.ErrNoRows) || isBadInput(err) {
 		return Payment{}, false, nil
 	}
 	return got, err == nil, err
@@ -341,7 +341,7 @@ func (p *Postgres) ResetReport(ctx context.Context, id string) (bool, error) {
 	tag, err := p.pool.Exec(ctx, `
 		UPDATE payments SET report_status = '', report_reason = '', report_sent_at = NULL
 		WHERE id = $1 AND type = 'BOOK_TRANSFER' AND report_status = 'REJECTED'`, id)
-	if isCode(err, "22P02") {
+	if isBadInput(err) {
 		return false, nil
 	}
 	return tag.RowsAffected() > 0, err
@@ -382,6 +382,10 @@ func (p *Postgres) many(ctx context.Context, query string, args ...any) ([]Payme
 	return out, rows.Err()
 }
 
+func isBadInput(err error) bool {
+	return isCode(err, "22P02") || isCode(err, "22021")
+}
+
 func isCode(err error, code string) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == code
@@ -403,7 +407,7 @@ func (p *Postgres) Received(ctx context.Context, q ReceivedQuery) ([]Payment, in
 	args := []any{q.AccountID, nullTime(q.From), nullTime(q.To), q.TxID, statuses, q.PayerTaxID, q.TxIDPresent, q.ReturnPresent}
 	var total int
 	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM payments WHERE `+where, args...).Scan(&total); err != nil {
-		if isCode(err, "22P02") {
+		if isBadInput(err) {
 			return nil, 0, nil
 		}
 		return nil, 0, err

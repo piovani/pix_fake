@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -102,7 +103,30 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "NaoEncontrado", "Não encontrado", r.Method+" "+r.URL.Path)
 	})
-	return mux
+	return securityHeaders(refuseNul(mux))
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		if r.URL.Path != "/qr/v2/jwks" {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func refuseNul(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.ContainsRune(r.URL.Path, 0) || strings.ContainsRune(r.URL.RawQuery, 0) || strings.Contains(r.URL.RawQuery, "%00") ||
+			strings.Contains(r.URL.RawPath, "%00") {
+			problem(w, http.StatusBadRequest, "RequisicaoInvalida", "Requisição inválida.", "a NUL byte is not allowed in a path or a query")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, accountID string)
@@ -763,6 +787,10 @@ func decode(w http.ResponseWriter, r *http.Request, v any, kind string) bool {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		problem(w, http.StatusBadRequest, kind, "Requisição inválida.", "body: "+err.Error())
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		problem(w, http.StatusBadRequest, kind, "Requisição inválida.", "body: one JSON value only")
 		return false
 	}
 	return true

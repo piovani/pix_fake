@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
-
 	"pixfake/wallet/internal/platform/db/dbtest"
 )
 
@@ -74,19 +72,16 @@ func TestHDefense_InjectionInTheReceiverFiltersNeverReachesTheSQL(t *testing.T) 
 	}
 }
 
-func TestExploitH2_ANonUUIDAccountIsAStorageErrorInTheReceiverLists(t *testing.T) {
+func TestHDefense_ANonUUIDAccountIsAnEmptyListInTheReceiverLists(t *testing.T) {
 	f := newReceiverFixture(t)
 	ctx := context.Background()
 	f.approved(t)
-	window := RecurrenceQuery{AccountID: "not-a-uuid", From: start.Add(-time.Hour), To: start.Add(time.Hour), Limit: 10}
+	from, to := start.Add(-time.Hour), start.Add(time.Hour)
 
-	_, _, recurrencesErr := f.recv.Recurrences(ctx, window)
-	_, _, chargesErr := f.recv.Charges(ctx, ChargeQuery{AccountID: window.AccountID, From: window.From, To: window.To, Limit: 10})
+	recurrences, rTotal, rErr := f.recv.Recurrences(ctx, RecurrenceQuery{AccountID: "not-a-uuid", From: from, To: to, Limit: 10})
+	charges, cTotal, cErr := f.recv.Charges(ctx, ChargeQuery{AccountID: "not-a-uuid", From: from, To: to, Limit: 10})
 
-	for name, err := range map[string]error{"recurrences": recurrencesErr, "charges": chargesErr} {
-		var pg *pgconn.PgError
-		if !errors.As(err, &pg) || pg.Code != "22P02" {
-			t.Fatalf("%s of a non-UUID account gave %v; the finding is SQLSTATE 22P02 where cob and payment answer an empty list", name, err)
-		}
+	if rErr != nil || cErr != nil || len(recurrences) != 0 || rTotal != 0 || len(charges) != 0 || cTotal != 0 {
+		t.Fatalf("recurrences %d (%v), charges %d (%v); want empty lists", rTotal, rErr, cTotal, cErr)
 	}
 }

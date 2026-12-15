@@ -90,13 +90,19 @@ func TestHDefense_InjectionInATxIDOrAnAccountHeaderNeverReachesTheDatabaseOrTheA
 	}
 }
 
-func TestExploitH1_ANulByteInAPixAPIFilterIsAServerError(t *testing.T) {
+func TestHDefense_ANulByteInAPixAPIPathOrQueryIsRefused(t *testing.T) {
 	e := needPixAPI(t)
 
-	cpfStatus, _ := e.pixAPIGet(t, "/api/v2/cob?"+sqliWindow+"&cpf=12345678909%00", seed.AnaID)
-	txidStatus, _ := e.pixAPIGet(t, "/api/v2/cob/pedidoAaaaaaaaaaaaaaaaaaaaaaaa%00", seed.AnaID)
-
-	if cpfStatus != http.StatusInternalServerError && txidStatus != http.StatusInternalServerError {
-		t.Fatalf("cpf with NUL answered %d, txid with NUL answered %d; the finding is a 500 where a 4xx belongs", cpfStatus, txidStatus)
+	for _, target := range []string{
+		"/api/v2/cob?" + sqliWindow + "&cpf=12345678909%00",
+		"/api/v2/cob/pedidoAaaaaaaaaaaaaaaaaaaaaaaa%00",
+		"/api/v2/pix?" + sqliWindow + "&txid=a%00b",
+		"/api/v2/rec?" + sqliWindow + "&cpf=1%00",
+		"/api/v2/cobr?" + sqliWindow + "&convenio=%00",
+	} {
+		status, body := e.pixAPIGet(t, target, seed.AnaID)
+		if status != http.StatusBadRequest || leaksTheDatabase(body) {
+			t.Fatalf("%s: answer %d %s; want 400", target, status, body)
+		}
 	}
 }

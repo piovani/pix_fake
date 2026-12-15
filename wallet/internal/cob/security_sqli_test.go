@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
-
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/platform/db/dbtest"
 )
@@ -104,24 +102,22 @@ func TestHDefense_InjectionInATxIDNeverReadsAnotherCharge(t *testing.T) {
 	}
 }
 
-func TestExploitH1_ANulByteInAFilterIsAStorageError(t *testing.T) {
+func TestHDefense_ANulByteInAFilterIsAnAnswerNotAStorageError(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	start := f.clock
 	f.create(t, txA, input())
-	nul := "12345678909\x00"
 	window := ListQuery{AccountID: anaID, From: start, To: start.Add(time.Hour), Limit: 10}
 	byCPF, byKind := window, window
-	byCPF.CPF, byKind.Kind = nul, nul
+	byCPF.CPF, byKind.Kind = "12345678909\x00", "cob\x00"
 
-	_, _, cpfErr := f.svc.List(ctx, byCPF)
-	_, _, kindErr := f.svc.List(ctx, byKind)
-	_, getErr := f.svc.Get(ctx, anaID, txA+"\x00")
-
-	for name, err := range map[string]error{"cpf": cpfErr, "kind": kindErr, "txid": getErr} {
-		var pg *pgconn.PgError
-		if !errors.As(err, &pg) || pg.Code != "22021" {
-			t.Fatalf("%s with a NUL byte gave %v; the finding is that it reaches the database as SQLSTATE 22021", name, err)
+	for name, q := range map[string]ListQuery{"cpf": byCPF, "kind": byKind} {
+		list, total, err := f.svc.List(ctx, q)
+		if err != nil || len(list) != 0 || total != 0 {
+			t.Fatalf("%s with a NUL byte: %d charges (total %d), %v; want an empty list", name, len(list), total, err)
 		}
+	}
+	if _, err := f.svc.Get(ctx, anaID, txA+"\x00"); !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrInvalid) {
+		t.Fatalf("txid with a NUL byte gave %v; want not found or invalid", err)
 	}
 }
