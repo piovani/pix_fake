@@ -167,13 +167,13 @@ func Run(t *testing.T, open func(t *testing.T) sta.Store) {
 		},
 		"audit log": func(t *testing.T, s sta.Store) {
 			for _, a := range []string{"one", "two"} {
-				if err := s.AppendAudit(ctx, sta.AuditEntry{At: t0, Kind: sta.KindConnection, Action: a, Actor: "ana", ISPB: "99000001", Subject: "10.0.0.1", Detail: "d"}); err != nil {
+				if err := s.AppendAudit(ctx, sta.AuditEntry{At: t0, Kind: sta.AuditConnection, Action: a, Actor: "ana", ISPB: "99000001", Subject: "10.0.0.1", Detail: "d"}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			list, err := s.ListAudit(ctx)
 			if err != nil || len(list) != 2 || list[0].Action != "one" || list[1].Action != "two" || list[0].ID >= list[1].ID ||
-				!list[0].At.Equal(t0) || list[0].Kind != sta.KindConnection || list[0].Detail != "d" {
+				!list[0].At.Equal(t0) || list[0].Kind != sta.AuditConnection || list[0].Detail != "d" {
 				t.Fatalf("list = %+v, %v", list, err)
 			}
 		},

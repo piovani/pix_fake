@@ -50,7 +50,7 @@ func (s *Service) AddIP(ctx context.Context, op Operator, ispb, ip string) (stri
 	if !added {
 		return "", failf(KindConflict, "%s is already allowed for %s", norm, ispb)
 	}
-	return norm, s.audit(ctx, KindConnection, "ip-added", op.Name, ispb, norm, "")
+	return norm, s.audit(ctx, AuditConnection, "ip-added", op.Name, ispb, norm, "")
 }
 
 func (s *Service) RemoveIP(ctx context.Context, op Operator, ispb, ip string) error {
@@ -65,7 +65,7 @@ func (s *Service) RemoveIP(ctx context.Context, op Operator, ispb, ip string) er
 	if !removed {
 		return failf(KindNotFound, "%s is not allowed for %s", norm, ispb)
 	}
-	return s.audit(ctx, KindConnection, "ip-removed", op.Name, ispb, norm, "")
+	return s.audit(ctx, AuditConnection, "ip-removed", op.Name, ispb, norm, "")
 }
 
 func (s *Service) IPs(ctx context.Context, ispb string) ([]string, error) {
@@ -107,7 +107,7 @@ func (s *Service) Propose(ctx context.Context, op Operator, serial, justificatio
 	if err != nil {
 		return Proposal{}, err
 	}
-	return p, s.audit(ctx, KindCertificate, "deactivation-proposed", op.Name, c.ISPB, serial, justification)
+	return p, s.audit(ctx, AuditCertificate, "deactivation-proposed", op.Name, c.ISPB, serial, justification)
 }
 
 func (s *Service) Decide(ctx context.Context, op Operator, id int64, approve bool) (Proposal, error) {
@@ -138,7 +138,7 @@ func (s *Service) Decide(ctx context.Context, op Operator, id int64, approve boo
 	if err := s.store.UpdateProposal(ctx, p); err != nil {
 		return Proposal{}, err
 	}
-	if err := s.audit(ctx, KindCertificate, action, op.Name, p.ISPB, p.Serial, ""); err != nil {
+	if err := s.audit(ctx, AuditCertificate, action, op.Name, p.ISPB, p.Serial, ""); err != nil {
 		return Proposal{}, err
 	}
 	if !approve {

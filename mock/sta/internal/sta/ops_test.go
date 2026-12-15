@@ -76,7 +76,7 @@ func TestConnectionChangesAreAudited(t *testing.T) {
 	_ = e.svc.RemoveIP(ctx, confirmer, "99000001", "10.0.0.1")
 	_ = e.svc.RemoveIP(ctx, confirmer, "99000001", "10.0.0.1")
 
-	log, err := e.svc.Audit(ctx, sta.KindConnection)
+	log, err := e.svc.Audit(ctx, sta.AuditConnection)
 	if err != nil || len(log) != 2 {
 		t.Fatalf("audit = %+v, %v", log, err)
 	}
@@ -86,7 +86,7 @@ func TestConnectionChangesAreAudited(t *testing.T) {
 	if a := log[1]; a.Action != "ip-removed" || a.Actor != "bia" || !a.At.Equal(testpki.T0.Add(time.Minute)) {
 		t.Fatalf("second entry = %+v", a)
 	}
-	if certLog, _ := e.svc.Audit(ctx, sta.KindCertificate); len(certLog) != 0 {
+	if certLog, _ := e.svc.Audit(ctx, sta.AuditCertificate); len(certLog) != 0 {
 		t.Fatalf("connection changes leaked into the certificate log: %+v", certLog)
 	}
 }
@@ -225,7 +225,7 @@ func TestProposalsFilterAndCertificateAuditLog(t *testing.T) {
 		}
 	}
 
-	log, _ := e.svc.Audit(ctx, sta.KindCertificate)
+	log, _ := e.svc.Audit(ctx, sta.AuditCertificate)
 	var got []string
 	for _, entry := range log {
 		got = append(got, entry.Actor+":"+entry.Action)

@@ -102,7 +102,7 @@ func (s *Service) Upload(ctx context.Context, code string, data []byte) (Result,
 	case err != nil:
 		return Result{}, err
 	}
-	if err := s.audit(ctx, KindCertificate, "uploaded", "sta", ispb, c.Serial, code+" "+string(c.Status)); err != nil {
+	if err := s.audit(ctx, AuditCertificate, "uploaded", "sta", ispb, c.Serial, code+" "+string(c.Status)); err != nil {
 		return Result{}, err
 	}
 	return Result{Message: message, Certificate: c}, nil

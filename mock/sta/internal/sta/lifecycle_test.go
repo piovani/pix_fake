@@ -215,7 +215,7 @@ func TestSweepIsAudited(t *testing.T) {
 	e.sweep()
 	e.clk.Advance(6 * time.Hour)
 	e.sweep()
-	log, _ := e.svc.Audit(context.Background(), sta.KindCertificate)
+	log, _ := e.svc.Audit(context.Background(), sta.AuditCertificate)
 	var actions []string
 	for _, a := range log {
 		if a.Subject != c.Serial || a.Actor == "" {

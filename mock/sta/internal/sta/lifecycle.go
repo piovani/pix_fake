@@ -45,7 +45,7 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 			if err := s.store.UpdateCertificate(ctx, c); err != nil {
 				return res, err
 			}
-			if err := s.audit(ctx, KindCertificate, "activated", "system", c.ISPB, c.Serial, ""); err != nil {
+			if err := s.audit(ctx, AuditCertificate, "activated", "system", c.ISPB, c.Serial, ""); err != nil {
 				return res, err
 			}
 			res.Activated++
@@ -60,7 +60,7 @@ func (s *Service) deactivate(ctx context.Context, c Certificate, reason, actor s
 	if err := s.store.UpdateCertificate(ctx, c); err != nil {
 		return err
 	}
-	return s.audit(ctx, KindCertificate, "deactivated", actor, c.ISPB, c.Serial, reason)
+	return s.audit(ctx, AuditCertificate, "deactivated", actor, c.ISPB, c.Serial, reason)
 }
 
 func (s *Service) LoadCRL(ctx context.Context, data []byte) error {

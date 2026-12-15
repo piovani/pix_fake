@@ -29,8 +29,8 @@ const (
 )
 
 const (
-	KindCertificate = "certificate"
-	KindConnection  = "connection"
+	AuditCertificate = "certificate"
+	AuditConnection  = "connection"
 )
 
 const (

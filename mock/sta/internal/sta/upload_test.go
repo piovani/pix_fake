@@ -243,7 +243,7 @@ func TestUploadUnknownFileCode(t *testing.T) {
 func TestUploadIsAudited(t *testing.T) {
 	e := newEnv(t)
 	c := e.mustUpload(sta.CodeChannel, testpki.Spec{Kind: testpki.Channel, ISPB: "99000002"})
-	log, err := e.svc.Audit(context.Background(), sta.KindCertificate)
+	log, err := e.svc.Audit(context.Background(), sta.AuditCertificate)
 	if err != nil || len(log) != 1 || log[0].Action != "uploaded" || log[0].ISPB != "99000002" || log[0].Subject != c.Serial || !log[0].At.Equal(testpki.T0) {
 		t.Fatalf("audit = %+v, %v", log, err)
 	}
