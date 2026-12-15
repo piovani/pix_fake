@@ -276,33 +276,53 @@ func TestChangingARoleKeepsOneRowAndMovesTheCeiling(t *testing.T) {
 }
 
 func TestTwoOwnersLeavingAtOnceLeaveOne(t *testing.T) {
-	f := newFixture(t)
+	const accounts = 25
+	pool := dbtest.NewPool(t)
+	ledgerAccounts := ledger.New(pool)
+	svc := New(NewPostgres(pool))
 	ctx := context.Background()
-	for _, c := range []Customer{f.ana, f.bru} {
-		if err := f.svc.LinkAccount(ctx, jointID, c.ID); err != nil {
+	ana, err := svc.Create(ctx, Customer{Kind: Person, Name: "Ana", TaxID: cpfAna})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bru, err := svc.Create(ctx, Customer{Kind: Person, Name: "Bruno", TaxID: cpfBru})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, accounts)
+	for i := range ids {
+		a, err := ledgerAccounts.Open(ctx, ledger.Account{Branch: "0001", Number: fmt.Sprintf("%08d", i), HolderName: "Casa", TaxID: cpfAna})
+		if err != nil {
 			t.Fatal(err)
+		}
+		ids[i] = a.ID
+		for _, c := range []Customer{ana, bru} {
+			if err := svc.LinkAccount(ctx, a.ID, c.ID); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	var wg sync.WaitGroup
-	errs := make([]error, 2)
 	start := make(chan struct{})
-	for i, c := range []Customer{f.ana, f.bru} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			<-start
-			errs[i] = f.svc.Revoke(ctx, jointID, c.ID)
-		}()
+	for _, account := range ids {
+		for _, c := range []Customer{ana, bru} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if err := svc.Revoke(ctx, account, c.ID); err != nil && !errors.Is(err, ErrLastOwner) {
+					t.Errorf("revoke: %v", err)
+				}
+			}()
+		}
 	}
 	close(start)
 	wg.Wait()
 
-	left, err := f.svc.AccessOf(ctx, jointID)
-
-	if err != nil || len(left) != 1 || left[0].Role != Owner {
-		t.Fatalf("access left = %+v, %v (errors %v)", left, err, errs)
-	}
-	if (errs[0] == nil) == (errs[1] == nil) || (errs[0] != nil && !errors.Is(errs[0], ErrLastOwner)) || (errs[1] != nil && !errors.Is(errs[1], ErrLastOwner)) {
-		t.Fatalf("errors = %v; want one success and one ErrLastOwner", errs)
+	for _, account := range ids {
+		left, err := svc.AccessOf(ctx, account)
+		if err != nil || len(left) != 1 || left[0].Role != Owner {
+			t.Fatalf("account %s keeps %+v, %v; want exactly one owner", account, left, err)
+		}
 	}
 }
