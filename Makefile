@@ -1,19 +1,25 @@
-MODULES := mock/dict mock/spi e2e wallet simulator
+MODULES := mock/dict mock/spi e2e wallet simulator pki
 DICT_URL ?= http://localhost:8080
 SPI_URL  ?= http://localhost:8081
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
-.PHONY: sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
+.PHONY: pki pki-clean sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
 
 sim: ## the wallet's API and worker plus the simulator on :8090, against make up (see scripts/sim.sh)
 	./scripts/sim.sh
+
+pki: ## make the simulated root and intermediate in .pki/ if they are not there (keys are git-ignored; see docs/security/pki-profile.md)
+	@test -f .pki/root.pem || (cd pki && go run . init --dir ../.pki)
+
+pki-clean: ## delete .pki/ (every simulated certificate and key)
+	rm -rf .pki
 
 up: setup ## start everything: both mocks (make setup) and the wallet's own database
 	$(MAKE) -C wallet up
 
 test: ## unit and HTTP tests of both mocks and of the wallet (no database needed)
-	@for m in mock/dict mock/spi wallet; do echo "==> $$m"; (cd $$m && go test -race ./...) || exit 1; done
+	@for m in mock/dict mock/spi wallet pki; do echo "==> $$m"; (cd $$m && go test -race ./...) || exit 1; done
 
 test-integration: ## all tests of both mocks and the wallet, including those on PostgreSQL (needs Docker; stop make setup first, the mocks share ports with it)
 	@for m in mock/dict mock/spi wallet; do echo "==> $$m"; (cd $$m && $(MAKE) test-integration) || exit 1; done
@@ -39,7 +45,7 @@ e2e: ## the closing test of the mocks and the wallet's end-to-end tests, on thei
 coverage: ## coverage of the wallet: end to end and unit tests, each and merged; report in .coverage/ (needs what e2e needs), see scripts/coverage.sh
 	./scripts/coverage.sh
 
-setup: ## build and start PostgreSQL and both mocks, with the seed data loaded (needs Docker)
+setup: pki ## build and start PostgreSQL and both mocks, with the seed data loaded (needs Docker)
 	docker compose up -d --build --wait
 	@echo
 	@echo "DICT mock  $(DICT_URL)"

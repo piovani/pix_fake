@@ -37,3 +37,6 @@ go.work.sum
 # tools installed by make
 .bin/
 .DS_Store
+
+# The simulated PKI: certificates and private keys made by `make pki`
+/.pki/
