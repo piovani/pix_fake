@@ -325,3 +325,44 @@ sequenceDiagram
 ```
 
 Sources: Manual de Tempos do Pix 7.0, the DICT API v2.13.0 and SPI catalog 5.13.
+
+## Customers and accounts (phase 27)
+
+Until phase 27 the holder of an account was two columns of `accounts` (`holder_name`, `tax_id`): no person with two
+accounts, no joint account, no company with people allowed to act for it.
+
+**Decision** (27.1, by judgment, to be read in the pull request):
+
+- `customers` (`id`, `kind` PERSON or COMPANY, `name`, `tax_id`, `created_at`): a person or a company. `tax_id` is not
+  unique: the real world has a CPF opening two accounts, and the migration must not fail on test data that does it.
+- `account_access` (`account_id`, `customer_id`, `role`, `max_amount_cents`, `created_at`, primary key
+  (`account_id`, `customer_id`)): who may act on an account.
+  - `OWNER`: everything. An account with two owners is a joint account, and both owners act alone.
+  - `DELEGATE`: read and pay, with a ceiling per payment in `max_amount_cents` (null: no ceiling). No key, mandate or
+    contest management.
+  - `READ_ONLY`: read.
+- The account stays where it is (`accounts`, with its balance and its keys). `holder_name` and `tax_id` stay on it until
+  a later migration drops them, once everything reads the holder through the customer.
+- An account always has at least one `OWNER` (the module refuses to revoke the last one).
+
+**Actions.** `read` (balance, statement, lists, resolving a key or a QR code), `pay` (a payment or a scheduled payment,
+checked against the delegate's ceiling) and `manage` (keys, mandates, offers, contests, static QR codes). A role allows:
+OWNER all three, DELEGATE `read` and `pay`, READ_ONLY `read`.
+
+**Who is the actor.** The caller sends the id of the customer it acts as in the gRPC metadata `x-customer-id`: a stand-in,
+as `X-Account-Id` is on the API Pix, and it proves nothing until phase 8 puts authentication behind it. The interceptor
+`grpcapi.Authorization` reads the account of the request (every request with an `account_id`) and asks
+`customer.Service.Authorize(ctx, actor, account, action, amountCents)`. Without the option the server behaves as before,
+for the callers that send no actor; with `Require`, a call without an actor is refused. Phase 8 turns `Require` on.
+Eight RPCs take no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `GetScheduledPayment`,
+`CancelScheduledPayment`, `ContestPayment`, `GetContest`, `CancelContest`) and are not covered: they are the findings
+A1 to A4 and L1 and need the account looked up from the resolution, the payment, the schedule or the contest, which is
+phase 8's. A test lists them, so a new RPC must be given an action or be added to that list.
+
+**Migration** (`000029_customers`): create both tables; for each account insert one customer with the same id as the
+account (kind COMPANY when `tax_id` has 14 digits, else PERSON) and one `OWNER` access. The old columns stay. Rollback
+(`down`): drop `account_access`, then `customers`; nothing else changed, so nothing else to undo.
+
+**Joint accounts and the seed.** The seed adds the joint account of Ana and Bruno (two owners, `0001/00456789`) and Eduarda, a delegate of the
+bakery with a ceiling of R$ 500,00 per payment, beside the three accounts that exist. `seed.Customers` runs after `seed.Run`
+and is idempotent. The existing three accounts keep the customers the migration made for them (same id as the account).

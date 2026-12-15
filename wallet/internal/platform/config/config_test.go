@@ -74,3 +74,12 @@ func TestLoadWithdrawalLimits(t *testing.T) {
 		t.Fatalf("overrides: got %d %d", c.WithdrawalDayLimitCents, c.WithdrawalNightLimitCents)
 	}
 }
+
+func TestRequireActorIsOffUnlessSetToTrue(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "1": false, "TRUE": false, "true": true} {
+		t.Setenv("WALLET_REQUIRE_ACTOR", value)
+		if got := Load().RequireActor; got != want {
+			t.Errorf("WALLET_REQUIRE_ACTOR=%q: RequireActor = %v, want %v", value, got, want)
+		}
+	}
+}

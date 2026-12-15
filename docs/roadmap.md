@@ -522,21 +522,21 @@ The wallet has accounts that carry the holder (`holder_name`, `tax_id` in `accou
 person with two accounts, no joint account and no company with people allowed to act for it. Phase 8 needs this to say
 who is authenticated and what they may do, so it comes first.
 
-- [ ] **27.1 [judgment] Model.** Decide: `customers` (a person or a company), `accounts` owned by one or more customers
+- [x] **27.1 [judgment] Model.** Decide: `customers` (a person or a company), `accounts` owned by one or more customers
   (joint), and `access` (who may act on an account and with what role: owner, delegate with limits, read only). Keys
   stay tied to an account. Write the decision and what happens to the existing rows in `docs/architecture.md`. Done
   when: the migration path from the current table is written, with the rollback.
-- [ ] **27.2 Migration.** New tables, existing accounts become one customer each with an `owner` access, the old
+- [x] **27.2 Migration.** New tables, existing accounts become one customer each with an `owner` access, the old
   columns stay until 27.4. Done when: a PostgreSQL test migrates a database filled with the old shape and every account
   has exactly one customer and one owner access.
-- [ ] **27.3 Module.** A `customer` module (own repository, no access to other modules' tables) with create, read,
+- [x] **27.3 Module.** A `customer` module (own repository, no access to other modules' tables) with create, read,
   link account, grant and revoke access. The ledger reads the holder through it. Done when: unit and PostgreSQL tests,
   including a joint account and a delegate.
-- [ ] **27.4 Use it.** `ResolveKey` and the statement show the holder from the customer, the seed creates customers
+- [ ] **27.4 Use it.** *Partly done: the seed creates the customers, a joint account, a company and a delegate, and an end-to-end test pays from and to the joint account. Not done: `ResolveKey` and the statement still read the holder from the account's own columns, which stay until a later migration drops them.* `ResolveKey` and the statement show the holder from the customer, the seed creates customers
   and a joint account and a company, and the old columns are dropped in a later migration. Done when: all existing
   tests pass without edits to their expectations (if one needs an edit, the PR says why), and an end-to-end test pays
   from and to a joint account.
-- [ ] **27.5 Authorization hook.** One function `Authorize(ctx, actor, account, action)` in the module, returning
+- [x] **27.5 Authorization hook.** *Done as a gRPC interceptor (`grpcapi.Authorization`) that covers the 19 RPCs with an `account_id`; the 8 without one are phase 8's. Off until `WALLET_REQUIRE_ACTOR=true`.* One function `Authorize(ctx, actor, account, action)` in the module, returning
   allow or deny from the `access` table, called by every gRPC handler that takes an `account_id` (the handlers listed
   in `wallet/internal/grpcapi`). No authentication yet: the actor still comes from the stand-in. Done when: every
   handler has a test of an actor without access being refused, which phase 8 and the BOLA tests of phase 7 reuse.
