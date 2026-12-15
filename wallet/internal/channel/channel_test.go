@@ -90,6 +90,8 @@ func (a authority) leaf(t *testing.T, o leafOptions) (tls.Certificate, *x509.Cer
 		tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
 	} else {
 		tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
+	}
+	if o.host != "" {
 		tmpl.DNSNames = []string{o.host}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, a.cert, &k.PublicKey, a.key)
@@ -290,7 +292,6 @@ func TestTheClockOfTheChannelDecidesWhatExpired(t *testing.T) {
 func TestAServerCertificateForClientsOnlyIsRefused(t *testing.T) {
 	w := newWorld(t)
 	pair, _ := w.ca.leaf(t, leafOptions{host: "dict", client: true})
-	pair.Leaf.DNSNames = []string{"dict"}
 	s := startServer(t, pair)
 
 	if err := get(w.channel(nil), "dict", s.URL); err == nil {
@@ -402,6 +403,8 @@ func TestUnchangedFilesAreNotReloadedAndChangesWaitForTheMinimumInterval(t *test
 
 func TestABrokenReplacementKeepsTheWorkingCertificateAndRecovers(t *testing.T) {
 	w := newWorld(t)
+	pair, _ := w.ca.leaf(t, leafOptions{host: "dict"})
+	s := startServer(t, pair)
 	c := w.channel(nil)
 	original := c.Certificate().SerialNumber
 
@@ -414,6 +417,12 @@ func TestABrokenReplacementKeepsTheWorkingCertificateAndRecovers(t *testing.T) {
 	}
 	if c.LastError() == nil {
 		t.Fatal("the failed reload left no error")
+	}
+	if err := get(c, "dict", s.URL); err != nil {
+		t.Fatalf("a handshake after the broken replacement: %v", err)
+	}
+	if got := <-s.seen; got.SerialNumber.Cmp(original) != 0 {
+		t.Fatalf("the server saw %v after the broken replacement; want the working %v", got.SerialNumber, original)
 	}
 
 	fixed, fixedCert := w.ca.leaf(t, leafOptions{client: true})
