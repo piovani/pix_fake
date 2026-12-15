@@ -3,6 +3,7 @@ package pix
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -37,6 +38,10 @@ func NewDictClient(baseURL, ispb string, opts ...DictOption) *DictClient {
 type DictOption func(*DictClient)
 
 func WithHTTPClient(h *http.Client) DictOption { return func(c *DictClient) { c.http = h } }
+
+func WithTLSConfig(cfg *tls.Config) DictOption {
+	return func(c *DictClient) { c.http.Transport = tlsTransport(cfg) }
+}
 
 type GetEntryParams struct {
 	Key        string

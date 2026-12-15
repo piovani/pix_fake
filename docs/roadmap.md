@@ -688,13 +688,13 @@ like `mock/dict` and `mock/spi`. Those two consult it **over HTTP** (the ARQ-lik
 says), the way `mock/spi` already calls the DICT: no shared database, no shared code. The wallet reaches it the same way,
 as any participant does, to send its certificates and to read the Bacen's.
 
-- [ ] **32.1 Profile document.** Write `docs/security/pki-profile.md` from the table above: for each certificate type,
+- [x] **32.1 Profile document.** Write `docs/security/pki-profile.md` from the table above: for each certificate type,
   the subject, key, usages (`CERTPIC`: client authentication; `CERTPIA`: digital signature, no `DataEncipherment`;
   `CERTQRC`: server authentication; the Bacen's channel certificate: server authentication), policy OID, validity, the
   environment letter and what the simulation changes. Also find, in the SPI catalog and XSDs under `mock/spi/docs/`, the
   `admi.002` reason for a failed signature, and in the DICT `openapi.json` the error for one, and write both. Done
   when: every later step cites a row of this file, and the two error answers are recorded.
-- [ ] **32.2 The `pki` tool.** A standalone Go program in `pki/`, standard library only, no network, nothing imports it:
+- [x] **32.2 The `pki` tool.** A standalone Go program in `pki/`, standard library only, no network, nothing imports it:
   `pki init` (a simulated root and an "AC Exemplo" intermediate with `OU=CSPB-0`), `pki csr` (the participant makes a
   **new** RSA 2048 key, exponent 65537, and a PKCS#10 request; the key never leaves it), `pki sign` (the authority
   issues from a request, refusing a reused public key), `pki issue` (both in one, for the seed:
@@ -704,33 +704,33 @@ as any participant does, to send its certificates and to read the Bacen's.
   `x509.Verify`, each type against its chain and usage, a `pic` cannot be used as a `pia`, a reused key and a reused CSR
   are refused, and the deliberately bad ones (expired, not yet valid, wrong usage, wrong chain) fail for the stated
   reason.
-- [ ] **32.3 `mock/sta`: the skeleton.** `mock/sta/` like the other mocks: Go, `net/http`, PostgreSQL, its own `docs/`
+- [x] **32.3 `mock/sta`: the skeleton.** `mock/sta/` like the other mocks: Go, `net/http`, PostgreSQL, its own `docs/`
   (with the manual versions of the table above), seed, control API (reset, faults), `/healthz`, telemetry, Dockerfile,
   a service in `docker-compose.yml` and a line in `make setup`, `make reset` and `make check`. The injected `now`. It
   reads the simulated root from config (`PKI_ROOT` path) and takes an environment letter (`STA_ENV=p|t`). Done when: it
   starts under `make setup`, `make reset` empties it, and the README says what it stands in for (the STA, the ARQ files,
   the SPB-Web SPI module) and what it does not.
-- [ ] **32.3a `mock/sta`: upload.** The STA's file transfer by file code (`CPIC`, `CPIA`, `CQRC`), applying the rules:
+- [x] **32.3a `mock/sta`: upload.** The STA's file transfer by file code (`CPIC`, `CPIA`, `CQRC`), applying the rules:
   PEM; no chain; no private key; valid chain, key usage and subject for the code; environment letter equal to the
   instance's; duplicate public key refused. The answer carries the manual's states ("Arquivo aceito" / "Certificado
   digital aceito e ativado" / a rejection with the reason). Stored with: CA, serial, institution (ISPB), validity,
   status, public key (Vol. I 4.4.9). Done when: a test per rule, accepted and rejected, and the stored fields.
-- [ ] **32.3b `mock/sta`: activation and deactivation.** A certificate is accepted, then **activated** after a
+- [x] **32.3b `mock/sta`: activation and deactivation.** A certificate is accepted, then **activated** after a
   configurable delay (default `0`; the documented real value is `7d`), several can be active per participant and per
   purpose, and every certificate is deactivated automatically **24 hours before `NotAfter`**; a CRL file (`pki crl`)
   read by the same sweep deactivates the revoked. All on the injected `now`, in a sweep like the other services'.
   Done when: tests with a fake clock for the delay, two active at once, the 24-hour rule, the CRL, and a sweep run
   twice changing nothing.
-- [ ] **32.3c `mock/sta`: published files.** The ARQ-like reads: the active certificates per participant, the
+- [x] **32.3c `mock/sta`: published files.** The ARQ-like reads: the active certificates per participant, the
   simulated Bacen's own, and the QR code site certificates (`/api/v1/download/pub/cert/certqrc.zip`, `-h` on the
   homologation instance), each with `ETag` and `Last-Modified` and a `304` when nothing changed. Done when: tests for
   each file's content, only active ones appearing, and the conditional request.
-- [ ] **32.3d `mock/sta`: the SPB-Web operations.** The allowed IP list per participant (add, remove, list); the
+- [x] **32.3d `mock/sta`: the SPB-Web operations.** The allowed IP list per participant (add, remove, list); the
   deactivation **proposal** (a proponent, an optional justification up to 1000 characters) that an operator with the
   "Confirmação" role approves or rejects, a proponent being unable to confirm their own; and the audit log of all of it
   (certificate and connection kinds). Done when: tests for both roles, the self-confirmation refused, the log, and an
   approved proposal turning the certificate inactive on the next published file.
-- [ ] **32.4 mTLS in `mock/dict` and `mock/spi`.** Serve TLS 1.2 or later with a required client certificate, checked
+- [x] **32.4 mTLS in `mock/dict` and `mock/spi`.** Serve TLS 1.2 or later with a required client certificate, checked
   against the simulated chain and the active `CERTPIC` list read from `mock/sta` (`32.3c`), with at least the suite above. The
   caller's ISPB comes from the certificate's `OU=ISPB-...`; a different ISPB in `X-Participant-ISPB` or in the path
   `{ispb}` is `403` (the spoofing of phase 7 stops working). The IP list of `mock/sta` is enforced. `/healthz` and the
@@ -738,14 +738,14 @@ as any participant does, to send its certificates and to read the Bacen's.
   The simulated banks inside `mock/spi` get their own certificates from the seed. Done when: tests for no certificate,
   wrong chain, wrong purpose, expired, deactivated, wrong environment letter, ISPB mismatch and IP not allowed, and
   `PKI_MODE=off` unchanged.
-- [ ] **32.5 Exclusive c14n, from scratch.** In `mock/spi/internal/xmldsig`: the Exclusive XML Canonicalization
+- [x] **32.5 Exclusive c14n, from scratch.** In `mock/spi/internal/xmldsig`: the Exclusive XML Canonicalization
   (`xml-exc-c14n#`, without comments) for the subset of XML the Pix messages use, with the standard library only.
   Hint for a smaller model: `encoding/xml`'s `Decoder.RawToken` keeps the prefixes and the namespace declarations that
   `Token` resolves away, and the work is the namespace rendering rules (only the visibly used ones are emitted), the
   attribute order, the escaping and the line-end rules. Done when: tests with the examples of the W3C Exclusive XML
   Canonicalization specification (typed in as fixtures, with their source section), the manual's example message, and a
   fuzz test (never panics; canonicalizing twice gives the same bytes).
-- [ ] **32.6 Sign and verify, from scratch.** Same package: the `Signature` element builder and the verifier for the two
+- [x] **32.6 Sign and verify, from scratch.** Same package: the `Signature` element builder and the verifier for the two
   layouts (SPI with three references, DICT with two), the enveloped-signature transform, SHA-256, RSA-SHA256 (PKCS#1
   v1.5), `KeyInfo` with issuer and serial, and the verification steps of Vol. II 3.3 in that order (digests first). Done
   when: tests sign and verify the manual's example `pacs.008`; reject it after any one changed byte, a removed
@@ -771,7 +771,7 @@ as any participant does, to send its certificates and to read the Bacen's.
   the MED and the reconciliation calls. Done when: the failure tests of 32.7 and the e2e flows (keys, MED,
   reconciliation) green with signatures on, and a test that a key lookup without a signature is accepted while any
   other request without one is refused.
-- [ ] **32.9 The wallet's client side.** The HTTP clients of the wallet present its `CERTPIC` and check the server as
+- [x] **32.9 The wallet's client side.** The HTTP clients of the wallet present its `CERTPIC` and check the server as
   the manual says: the chain, the expected host name from config, not expired, accepting **more than one** active Bacen
   certificate. Keys and certificates come from files (paths in config) and are reloaded without a restart when a file
   changes. An ops command `cmd/certs` shows what the wallet holds, when each expires, and what `mock/sta` says about it.

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 
+	"pixfake/wallet/internal/channel"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
@@ -25,6 +26,11 @@ func main() {
 		os.Exit(2)
 	}
 	cfg := config.Load()
+	clients, err := channel.Setup(cfg)
+	if err != nil {
+		slog.Error("channel", "err", err)
+		os.Exit(1)
+	}
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -34,9 +40,9 @@ func main() {
 	defer pool.Close()
 
 	accounts := ledger.New(pool)
-	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB)
+	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
-	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB), payment.NewPostgres(pool), cfg.ISPB)
+	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...), payment.NewPostgres(pool), cfg.ISPB)
 
 	switch os.Args[1] {
 	case "list":

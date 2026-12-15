@@ -1,6 +1,7 @@
 package pix
 
 import (
+	"crypto/tls"
 	"net/http"
 	"strings"
 	"unicode"
@@ -9,8 +10,16 @@ import (
 )
 
 // Reading the SPI stream is a long poll every few seconds; tracing it would bury the payments.
-func tracedTransport() http.RoundTripper {
-	return otelhttp.NewTransport(http.DefaultTransport,
+func tracedTransport() http.RoundTripper { return tracedTransportOver(http.DefaultTransport) }
+
+func tlsTransport(cfg *tls.Config) http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.TLSClientConfig = cfg
+	return tracedTransportOver(t)
+}
+
+func tracedTransportOver(base http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(base,
 		otelhttp.WithFilter(func(r *http.Request) bool { return !strings.Contains(r.URL.Path, "/stream/") }),
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return r.Method + " " + route(r.URL.Path) }))
 }

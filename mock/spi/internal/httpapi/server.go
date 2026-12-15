@@ -35,6 +35,16 @@ type Server struct {
 	faults *fault.Set
 	sites  http.Handler
 	extra  http.Handler // the control API, mounted under /mock/
+	auth   Authenticator
+}
+
+type Authenticator interface {
+	Authorize(r *http.Request) (ispb string, err error)
+}
+
+func (s *Server) WithAuth(a Authenticator) *Server {
+	s.auth = a
+	return s
 }
 
 // New creates the server. health is called on GET /healthz (it may be nil).
@@ -79,20 +89,29 @@ func (s *Server) checkISPB(ispb string) error {
 	return nil
 }
 
-func (s *Server) Handler() http.Handler {
+func (s *Server) Handler() http.Handler { return s.build(true, true) }
+
+func (s *Server) APIHandler() http.Handler { return s.build(false, true) }
+
+func (s *Server) AdminHandler() http.Handler { return s.build(true, false) }
+
+func (s *Server) build(admin, api bool) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", s.healthz)
-	// Patterns carry no method: the handlers answer 405 in the API's problem format.
-	mux.Handle(BasePath+"/in/{ispb}/msgs", s.api(s.send, http.MethodPost))
-	mux.Handle(BasePath+"/out/{ispb}/stream/start", s.api(s.startStream, http.MethodGet))
-	mux.Handle(BasePath+"/out/{ispb}/stream/{token}", s.api(s.stream, http.MethodGet, http.MethodDelete))
-	mux.Handle(BasePath+"/in/catalog", s.api(s.catalog(inCatalog), http.MethodGet))
-	mux.Handle(BasePath+"/out/catalog", s.api(s.catalog(outCatalog), http.MethodGet))
+	if admin {
+		mux.HandleFunc("/healthz", s.healthz)
+	}
+	if api {
+		mux.Handle(BasePath+"/in/{ispb}/msgs", s.api(s.send, http.MethodPost))
+		mux.Handle(BasePath+"/out/{ispb}/stream/start", s.api(s.startStream, http.MethodGet))
+		mux.Handle(BasePath+"/out/{ispb}/stream/{token}", s.api(s.stream, http.MethodGet, http.MethodDelete))
+		mux.Handle(BasePath+"/in/catalog", s.api(s.catalog(inCatalog), http.MethodGet))
+		mux.Handle(BasePath+"/out/catalog", s.api(s.catalog(outCatalog), http.MethodGet))
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { s.writeError(w, errNotFound) })
-	if s.extra != nil {
+	if admin && s.extra != nil {
 		mux.Handle("/mock/", s.extra)
 	}
-	if s.sites != nil {
+	if admin && s.sites != nil {
 		mux.Handle("/qr/", s.sites)
 	}
 	var h http.Handler = mux
@@ -130,10 +149,29 @@ func (s *Server) api(fn handlerFunc, methods ...string) http.Handler {
 			s.writeError(w, errMethod)
 			return
 		}
+		if err := s.authorize(r); err != nil {
+			s.writeError(w, err)
+			return
+		}
 		if err := fn(w, r); err != nil {
 			s.writeError(w, err)
 		}
 	})
+}
+
+func (s *Server) authorize(r *http.Request) error {
+	if s.auth == nil {
+		return nil
+	}
+	ispb, err := s.auth.Authorize(r)
+	if err != nil {
+		s.log.Warn("client certificate not accepted", "error", err)
+		return errForbidden
+	}
+	if path := r.PathValue("ispb"); path != "" && path != ispb {
+		return errForbidden
+	}
+	return nil
 }
 
 func (s *Server) writeError(w http.ResponseWriter, err error) {

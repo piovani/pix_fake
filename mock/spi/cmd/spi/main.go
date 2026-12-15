@@ -22,6 +22,7 @@ import (
 	"pixfake/mock/spi/internal/fault"
 	"pixfake/mock/spi/internal/httpapi"
 	"pixfake/mock/spi/internal/pix"
+	"pixfake/mock/spi/internal/pki"
 	"pixfake/mock/spi/internal/postgres"
 	"pixfake/mock/spi/internal/spi"
 	"pixfake/mock/spi/internal/telemetry"
@@ -110,12 +111,43 @@ func run(cfg config.Config, log *slog.Logger) error {
 		WriteTimeout: cfg.PollWait + 30*time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
-
-	errCh := make(chan error, 1)
-	go func() {
-		log.Info("SPI mock listening", "addr", cfg.Addr)
-		errCh <- srv.ListenAndServe()
-	}()
+	servers := []*http.Server{srv}
+	errCh := make(chan error, 2)
+	if cfg.PKIMode {
+		guard, err := pki.New(pki.Config{Root: cfg.PKIRoot, Intermediate: cfg.PKIInter, ServerCert: cfg.PKIServerCert,
+			ServerKey: cfg.PKIServerKey, STAURL: cfg.STAURL, STAToken: cfg.STAToken, Env: cfg.STAEnv,
+			Refresh: cfg.PKIRefresh, MinRefresh: cfg.PKIMinRefresh})
+		if err != nil {
+			return err
+		}
+		api.WithAuth(guard)
+		srv.Handler = telemetry.Handler(api.APIHandler(), "spi-mock")
+		srv.TLSConfig = guard.TLSConfig()
+		go func() {
+			log.Info("SPI mock listening with mTLS", "addr", cfg.Addr, "env", cfg.STAEnv)
+			errCh <- srv.ListenAndServeTLS("", "")
+		}()
+	} else {
+		go func() {
+			log.Info("SPI mock listening", "addr", cfg.Addr)
+			errCh <- srv.ListenAndServe()
+		}()
+	}
+	if cfg.AdminAddr != "" {
+		admin := &http.Server{
+			Addr:              cfg.AdminAddr,
+			Handler:           telemetry.Handler(api.AdminHandler(), "spi-mock"),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      30 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+		servers = append(servers, admin)
+		go func() {
+			log.Info("SPI mock admin listening", "addr", cfg.AdminAddr)
+			errCh <- admin.ListenAndServe()
+		}()
+	}
 
 	select {
 	case err := <-errCh:
@@ -126,8 +158,11 @@ func run(cfg config.Config, log *slog.Logger) error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	var errs []error
+	for _, s := range servers {
+		if err := s.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errs = append(errs, err)
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }

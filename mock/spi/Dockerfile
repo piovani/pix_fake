@@ -12,6 +12,6 @@ RUN adduser -D -u 10001 mock
 WORKDIR /app
 COPY --from=build /out/spi /out/seed ./
 USER mock
-EXPOSE 8081
+EXPOSE 8081 9081
 # The seed is idempotent, so it is safe to run it on every start; the server applies the migrations itself.
 CMD ["sh", "-c", "./seed && exec ./spi"]

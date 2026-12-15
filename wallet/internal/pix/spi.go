@@ -3,6 +3,7 @@ package pix
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -47,6 +48,10 @@ func NewSPIClient(baseURL, ispb string, opts ...SPIOption) *SPIClient {
 type SPIOption func(*SPIClient)
 
 func WithSPIHTTPClient(h *http.Client) SPIOption { return func(c *SPIClient) { c.http = h } }
+
+func WithSPITLSConfig(cfg *tls.Config) SPIOption {
+	return func(c *SPIClient) { c.http.Transport = tlsTransport(cfg) }
+}
 
 // Message is one message of the stream. A message not acknowledged is delivered again with the same ResourceID.
 type Message struct {

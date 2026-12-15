@@ -32,6 +32,16 @@ type Server struct {
 	now    func() time.Time
 	faults *fault.Set
 	extra  http.Handler // the control API, mounted under /mock/
+	auth   Authenticator
+}
+
+type Authenticator interface {
+	Authorize(r *http.Request) (ispb string, err error)
+}
+
+func (s *Server) WithAuth(a Authenticator) *Server {
+	s.auth = a
+	return s
 }
 
 // New creates the server. health is called on GET /healthz (it may be nil).
@@ -54,9 +64,40 @@ func (s *Server) WithControl(h http.Handler) *Server {
 // handlerFunc returns the status and success body, or an error.
 type handlerFunc func(r *http.Request, caller string) (status int, body any, err error)
 
-func (s *Server) Handler() http.Handler {
+func (s *Server) Handler() http.Handler { return s.build(true, true) }
+
+func (s *Server) APIHandler() http.Handler { return s.build(false, true) }
+
+func (s *Server) AdminHandler() http.Handler { return s.build(true, false) }
+
+func (s *Server) build(admin, api bool) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", s.healthz)
+	if admin {
+		mux.HandleFunc("GET /healthz", s.healthz)
+	}
+	if api {
+		s.routes(mux)
+	}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.writeError(w, r, &dict.Error{Kind: dict.KindNotFound, Detail: "Resource does not exist"})
+	})
+	if admin && s.extra != nil {
+		mux.Handle("/mock/", s.extra)
+	}
+	var h http.Handler = mux
+	if s.faults != nil {
+		h = s.faults.Middleware(h, []string{"/mock/", "/healthz", cidFilesPath}, func(w http.ResponseWriter, r *http.Request, status int) {
+			kind := kindServiceUnavailable
+			if status == http.StatusTooManyRequests {
+				kind = kindTooManyRequests
+			}
+			s.writeError(w, r, &dict.Error{Kind: kind, Detail: "Simulated failure (control API)"})
+		})
+	}
+	return s.recoverer(s.withCorrelationID(h))
+}
+
+func (s *Server) routes(mux *http.ServeMux) {
 	mux.Handle("POST "+BasePath+"/entries", s.api(s.createEntry))
 	mux.Handle("GET "+BasePath+"/entries/{Key}", s.api(s.getEntry))
 	mux.Handle("PUT "+BasePath+"/entries/{Key}", s.api(s.updateEntry))
@@ -99,23 +140,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET "+recovery+"/refunds", s.api(s.listFundsRecoveryRefunds))
 	mux.Handle("POST "+recovery+"/cancel", s.api(s.cancelFundsRecovery))
 	mux.Handle("GET "+BasePath+"/event-notifications", s.api(s.listEventNotifications))
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		s.writeError(w, r, &dict.Error{Kind: dict.KindNotFound, Detail: "Resource does not exist"})
-	})
-	if s.extra != nil {
-		mux.Handle("/mock/", s.extra)
-	}
-	var h http.Handler = mux
-	if s.faults != nil {
-		h = s.faults.Middleware(h, []string{"/mock/", "/healthz", cidFilesPath}, func(w http.ResponseWriter, r *http.Request, status int) {
-			kind := kindServiceUnavailable
-			if status == http.StatusTooManyRequests {
-				kind = kindTooManyRequests
-			}
-			s.writeError(w, r, &dict.Error{Kind: kind, Detail: "Simulated failure (control API)"})
-		})
-	}
-	return s.recoverer(s.withCorrelationID(h))
 }
 
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +157,18 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) api(fn handlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		caller := r.Header.Get(ParticipantHeader)
+		if s.auth != nil {
+			ispb, err := s.auth.Authorize(r)
+			if err != nil {
+				s.writeError(w, r, &dict.Error{Kind: dict.KindForbidden, Detail: "Client certificate not accepted: " + err.Error()})
+				return
+			}
+			if caller != "" && caller != ispb {
+				s.writeError(w, r, &dict.Error{Kind: dict.KindForbidden, Detail: ParticipantHeader + " does not match the ISPB of the client certificate"})
+				return
+			}
+			caller = ispb
+		}
 		if !dict.ValidISPB(caller) {
 			s.writeError(w, r, &dict.Error{
 				Kind:   dict.KindForbidden,

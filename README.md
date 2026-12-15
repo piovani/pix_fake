@@ -60,7 +60,7 @@ make down
 | `make lint`, `make staticcheck`, `make vuln` | gofmt + go vet, staticcheck, govulncheck |
 | `make tidy`, `make proto-check` | go.mod and the generated gRPC code are up to date |
 
-Ports: 8080 DICT · 8081 SPI · 5432/5433 mocks' PostgreSQL · 5434 wallet's PostgreSQL · 9090 wallet API · 8090
+Ports: 8080 DICT (9080 admin) · 8081 SPI (9081 admin) · 5432/5433 mocks' PostgreSQL · 5434 wallet's PostgreSQL · 9090 wallet API · 8090
 simulator · 3000 Grafana · 4318 OTLP.
 
 ## Simulator
@@ -94,7 +94,8 @@ the SPI's outcomes and the warnings and errors with their traces.
 
 ## What is simplified
 
-No mTLS, ICP-Brasil certificates or XML signatures: the caller is `X-Participant-ISPB` (DICT) or the `{ispb}` in the
+No ICP-Brasil certificates or XML signatures, and no mTLS unless `PKI_MODE=on make setup` (the DICT and SPI mocks then
+require a simulated client certificate, see their READMEs; the default stays `off` until the wallet's client side, phase 32.9): the caller is `X-Participant-ISPB` (DICT) or the `{ispb}` in the
 path (SPI). No real settlement or liquidity. Each mock lists its own simplifications.
 
 ## Layout
