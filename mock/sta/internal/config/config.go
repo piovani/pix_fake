@@ -28,7 +28,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		OTLP:         os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		Addr:         getenv("STA_ADDR", ":8082"),
-		DatabaseURL:  getenv("STA_DATABASE_URL", "postgres://sta:sta@localhost:5434/sta?sslmode=disable"),
+		DatabaseURL:  getenv("STA_DATABASE_URL", "postgres://sta:sta@localhost:5435/sta?sslmode=disable"),
 		Control:      os.Getenv("STA_CONTROL") != "off",
 		Root:         os.Getenv("PKI_ROOT"),
 		Intermediate: os.Getenv("PKI_INTERMEDIATE"),

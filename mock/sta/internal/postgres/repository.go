@@ -36,7 +36,11 @@ func (r *Repository) InsertCertificate(ctx context.Context, c sta.Certificate) e
 		c.KeyHash, c.PEM, c.AcceptedAt, c.ActivateAt, c.ActivatedAt, c.DeactivatedAt, c.DeactivationReason, c.ChangedAt)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		if pgErr.ConstraintName == "certificates_key_hash_key" {
+		var keyTaken bool
+		if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM certificates WHERE key_hash = $1)`, c.KeyHash).Scan(&keyTaken); err != nil {
+			return err
+		}
+		if keyTaken {
 			return sta.ErrDuplicateKey
 		}
 		return sta.ErrDuplicateSerial

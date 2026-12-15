@@ -65,6 +65,14 @@ func Run(t *testing.T, open func(t *testing.T) sta.Store) {
 				t.Fatalf("err = %v, want ErrDuplicateKey", err)
 			}
 		},
+		"the same certificate twice is a duplicate key": func(t *testing.T, s sta.Store) {
+			if err := s.InsertCertificate(ctx, cert("a1", "k1", t0)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.InsertCertificate(ctx, cert("a1", "k1", t0)); !errors.Is(err, sta.ErrDuplicateKey) {
+				t.Fatalf("err = %v, want ErrDuplicateKey", err)
+			}
+		},
 		"duplicate serial": func(t *testing.T, s sta.Store) {
 			if err := s.InsertCertificate(ctx, cert("a1", "k1", t0)); err != nil {
 				t.Fatal(err)

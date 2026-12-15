@@ -32,7 +32,7 @@ func TestDefaults(t *testing.T) {
 	}
 	if cfg.Addr != ":8082" || cfg.Env != "t" || cfg.ActivationDelay != 0 || cfg.DeactivateBefore != 24*time.Hour ||
 		cfg.SweepEvery != time.Minute || !cfg.Control || cfg.Root != "" || cfg.Operators != nil ||
-		cfg.DatabaseURL != "postgres://sta:sta@localhost:5434/sta?sslmode=disable" {
+		cfg.DatabaseURL != "postgres://sta:sta@localhost:5435/sta?sslmode=disable" {
 		t.Fatalf("defaults = %+v", cfg)
 	}
 }
