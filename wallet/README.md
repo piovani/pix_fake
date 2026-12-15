@@ -171,6 +171,7 @@ Simplifications against the real API:
   is listed appears under `status=ATIVA`, with its new status.
 - Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`. With `https` the location client also refuses to connect to a loopback, private, link-local, CGNAT or unspecified address; with `http` it reaches the mocks on the same machine.
 - `X-Account-Id` instead of OAuth 2.0 and mTLS.
+- Customers and access (phase 27): the gRPC metadata `x-customer-id` says which customer a call acts as, and the module `customer` allows or refuses it by role (owner, delegate with a ceiling, read only). It proves nothing until phase 8 adds authentication. A call without it still works unless `WALLET_REQUIRE_ACTOR=true`. Eight RPCs that take no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `GetScheduledPayment`, `CancelScheduledPayment`, `ContestPayment`, `GetContest`, `CancelContest`) are not checked yet.
 
 | Variable | Default | |
 |----------|---------|-|

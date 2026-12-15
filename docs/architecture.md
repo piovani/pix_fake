@@ -354,12 +354,15 @@ as `X-Account-Id` is on the API Pix, and it proves nothing until phase 8 puts au
 `grpcapi.Authorization` reads the account of the request (every request with an `account_id`) and asks
 `customer.Service.Authorize(ctx, actor, account, action, amountCents)`. Without the option the server behaves as before,
 for the callers that send no actor; with `Require`, a call without an actor is refused. Phase 8 turns `Require` on.
-Handlers that take no account (`ContestPayment`, `CancelContest`, `GetContest`) are not covered: they are the finding L1
-and need the account looked up from the payment or the contest, which is phase 8's.
+Eight RPCs take no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `GetScheduledPayment`,
+`CancelScheduledPayment`, `ContestPayment`, `GetContest`, `CancelContest`) and are not covered: they are the findings
+A1 to A4 and L1 and need the account looked up from the resolution, the payment, the schedule or the contest, which is
+phase 8's. A test lists them, so a new RPC must be given an action or be added to that list.
 
 **Migration** (`000029_customers`): create both tables; for each account insert one customer with the same id as the
 account (kind COMPANY when `tax_id` has 14 digits, else PERSON) and one `OWNER` access. The old columns stay. Rollback
 (`down`): drop `account_access`, then `customers`; nothing else changed, so nothing else to undo.
 
-**Joint accounts and the seed.** The seed adds the joint account of Ana and Bruno (two owners) and a delegate of the
-bakery (a person who may pay up to a ceiling), beside the three accounts that exist.
+**Joint accounts and the seed.** The seed adds the joint account of Ana and Bruno (two owners, `0001/00456789`) and Eduarda, a delegate of the
+bakery with a ceiling of R$ 500,00 per payment, beside the three accounts that exist. `seed.Customers` runs after `seed.Run`
+and is idempotent. The existing three accounts keep the customers the migration made for them (same id as the account).
