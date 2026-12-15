@@ -21,11 +21,48 @@ make test-integration  # everything, on Postgres
 | `SPI_TIMEOUT` | `40s` | how long a payment waits for the receiver; shorten it to test `AB03` |
 | `SPI_RETENTION` | `168h` | read messages are deleted after this; unread ones stay |
 | `SPI_CONTROL` | on | `off` removes `/mock` |
+| `SPI_ADMIN_ADDR`, `PKI_MODE`, `PKI_*`, `STA_*` | | see mTLS below |
 | `SPI_DICT_URL` | | the DICT mock told of every settled payment and asked for the key of every charge (`http://localhost:8080`); empty does neither |
 | `SPI_PUBLIC_URL` | `http://localhost:8081` | where payers reach the simulated banks' QR code locations |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | telemetry; empty sends nothing |
 
 Metrics of its own: `spi.payments.finalized`, `spi.orders.refused`, `spi.dict.notifications`.
+
+## mTLS (`PKI_MODE=on`, phase 32.4)
+
+With `PKI_MODE=off` (the default) nothing changes. With `on` the API listener (`SPI_ADDR`) serves HTTPS, TLS 1.2 or
+later, and **requires a client certificate**; `/healthz`, `/mock` (the control API), the sites move to a plain HTTP listener on
+`SPI_ADMIN_ADDR` (default `:9081`; in compose `8081` for the API and `9081` for the admin, both published).
+`SPI_ADMIN_ADDR` also works with `off`: it adds that listener without removing anything from the API one.
+
+A client certificate is accepted when all of these hold (the profile is
+[`docs/security/pki-profile.md`](../../docs/security/pki-profile.md)):
+
+- it chains to `PKI_ROOT` / `PKI_INTERMEDIATE` and is inside its validity;
+- it is a `CERTPIC`: client authentication, digital signature and key encipherment (a `CERTPIA` is refused);
+- exactly one `OU=ISPB-nnnnnnnn`, and the letter of `CN=... T001` is `STA_ENV` (`t` by default);
+- it is **active** in the list this service reads from the STA mock at `STA_URL`
+  (`/api/v1/download/pub/cert/ativados.zip?code=CPIC`), cached for `PKI_REFRESH` (1m) and read again when a presented
+  certificate is not in it, but never more often than `PKI_MIN_REFRESH` (5s); if the STA cannot be read the last list is kept,
+  and without any list nothing is accepted;
+- the source address of the connection is in the participant's list of the STA mock
+  (`GET /spbweb/api/v1/participants/{ispb}/ips`, read with `STA_TOKEN`, same caching). **A participant with no list is refused.**
+  `make setup` allows loopback and the private Docker ranges for the project's participants (`scripts/pki-seed.sh`).
+
+The caller's ISPB comes **only** from the certificate. A different `{ispb}` in the path is `403` in the usual problem format, also for a malformed one; the endpoints without it (the catalogs) need only a valid certificate. The sites of the simulated banks (`/qr/`, public on the internet) are served by the plain admin listener in this mode: point `SPI_PUBLIC_URL` at it (phase 32.10 puts them behind HTTPS). `SPI_DICT_URL` should name the DICT's admin listener (`http://dict:9080` in compose), since it uses only the control API.
+
+| Variable | Default | |
+|---|---|---|
+| `PKI_MODE` | `off` | `on` turns mTLS on (compose: `PKI_MODE=on make setup`; the compose default is `off` until the wallet's client side exists, phase 32.9) |
+| `SPI_ADMIN_ADDR` | empty; `:9081` with `PKI_MODE=on` | the plain listener |
+| `PKI_ROOT`, `PKI_INTERMEDIATE` | `.pki/root.pem`, `.pki/intermediate.pem` | the simulated chain (a bundle in `PKI_ROOT` also works) |
+| `PKI_SERVER_CERT`, `PKI_SERVER_KEY` | `.pki/spi-server-chain.pem`, `.pki/keys/spi-server.key` | this service's certificate followed by the intermediate, and its key |
+| `STA_URL`, `STA_TOKEN`, `STA_ENV` | `http://localhost:8082`, `dev-proponent`, `t` | the STA mock, an operator token, the environment letter |
+| `PKI_REFRESH`, `PKI_MIN_REFRESH` | `1m`, `5s` | cache time and the floor between two reads |
+
+The server certificate is a `bc-channel` one made by `scripts/pki-seed.sh` for the host `spi-h` (homologation hosts end
+in `-h`); in compose that name is an alias of the service. From the host:
+`curl --cacert .pki/root.pem --resolve spi-h:8081:127.0.0.1 --cert .pki/certs/wallet-pic.pem --key .pki/keys/wallet-pic.key https://spi-h:8081/...`.
 
 ## Messages
 
@@ -266,7 +303,7 @@ hits them as well. `/mock/` and `/healthz` are never affected.
 
 ## Simplifications
 
-- No mTLS or signatures; the `{ispb}` in the path is the only identification.
+- No signatures; without `PKI_MODE=on` the `{ispb}` in the path is the only identification.
 - The QR code locations are served over plain HTTP, with no certificate: their JWS has no `x5t`, and the key comes from
   the `jku` alone.
 - One port and one queue per participant (no primary/secondary split); parallel streams may see the same messages, so

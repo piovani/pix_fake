@@ -19,9 +19,46 @@ make db-down
 | `DICT_ADDR` | `:8080` |
 | `DICT_DATABASE_URL` | `postgres://dict:dict@localhost:5432/dict?sslmode=disable` |
 | `DICT_CONTROL` | on; `off` removes `/mock` |
+| `DICT_ADMIN_ADDR`, `PKI_MODE`, `PKI_*`, `STA_*` | see mTLS below |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | empty: no telemetry |
 
 Migrations run at start; `GET /healthz` pings the database. `make setup` at the repo root starts both mocks.
+
+## mTLS (`PKI_MODE=on`, phase 32.4)
+
+With `PKI_MODE=off` (the default) nothing changes. With `on` the API listener (`DICT_ADDR`) serves HTTPS, TLS 1.2 or
+later, and **requires a client certificate**; `/healthz`, `/mock` (the control API) move to a plain HTTP listener on
+`DICT_ADMIN_ADDR` (default `:9080`; in compose `8080` for the API and `9080` for the admin, both published).
+`DICT_ADMIN_ADDR` also works with `off`: it adds that listener without removing anything from the API one.
+
+A client certificate is accepted when all of these hold (the profile is
+[`docs/security/pki-profile.md`](../../docs/security/pki-profile.md)):
+
+- it chains to `PKI_ROOT` / `PKI_INTERMEDIATE` and is inside its validity;
+- it is a `CERTPIC`: client authentication, digital signature and key encipherment (a `CERTPIA` is refused);
+- exactly one `OU=ISPB-nnnnnnnn`, and the letter of `CN=... T001` is `STA_ENV` (`t` by default);
+- it is **active** in the list this service reads from the STA mock at `STA_URL`
+  (`/api/v1/download/pub/cert/ativados.zip?code=CPIC`), cached for `PKI_REFRESH` (1m) and read again when a presented
+  certificate is not in it, but never more often than `PKI_MIN_REFRESH` (5s); if the STA cannot be read the last list is kept,
+  and without any list nothing is accepted;
+- the source address of the connection is in the participant's list of the STA mock
+  (`GET /spbweb/api/v1/participants/{ispb}/ips`, read with `STA_TOKEN`, same caching). **A participant with no list is refused.**
+  `make setup` allows loopback and the private Docker ranges for the project's participants (`scripts/pki-seed.sh`).
+
+The caller's ISPB comes **only** from the certificate. A different `X-Participant-ISPB` is `403` (the header may be left out); this is what stops the participant spoofing of phase 7.
+
+| Variable | Default | |
+|---|---|---|
+| `PKI_MODE` | `off` | `on` turns mTLS on (compose: `PKI_MODE=on make setup`; the compose default is `off` until the wallet's client side exists, phase 32.9) |
+| `DICT_ADMIN_ADDR` | empty; `:9080` with `PKI_MODE=on` | the plain listener |
+| `PKI_ROOT`, `PKI_INTERMEDIATE` | `.pki/root.pem`, `.pki/intermediate.pem` | the simulated chain (a bundle in `PKI_ROOT` also works) |
+| `PKI_SERVER_CERT`, `PKI_SERVER_KEY` | `.pki/dict-server-chain.pem`, `.pki/keys/dict-server.key` | this service's certificate followed by the intermediate, and its key |
+| `STA_URL`, `STA_TOKEN`, `STA_ENV` | `http://localhost:8082`, `dev-proponent`, `t` | the STA mock, an operator token, the environment letter |
+| `PKI_REFRESH`, `PKI_MIN_REFRESH` | `1m`, `5s` | cache time and the floor between two reads |
+
+The server certificate is a `bc-channel` one made by `scripts/pki-seed.sh` for the host `dict-h` (homologation hosts end
+in `-h`); in compose that name is an alias of the service. From the host:
+`curl --cacert .pki/root.pem --resolve dict-h:8080:127.0.0.1 --cert .pki/certs/wallet-pic.pem --key .pki/keys/wallet-pic.key https://dict-h:8080/...`.
 
 ## Seed data
 
@@ -172,7 +209,7 @@ and the block example has a status (`BLOCKING`) the enumeration no longer has.
 
 ## Simplifications
 
-- No mTLS or XML signatures, no rate limiting of its own, no claims. Check digits are not verified.
+- No XML signatures (mTLS only with `PKI_MODE=on`), no rate limiting of its own, no claims. Check digits are not verified.
 - A key already registered is `409 ResourceConflict`; an unexpected error is `503` with `Retry-After` (the spec has no
   `500`). Deleting removes the row, so its `RequestId` can be reused.
 - MED: no `EffectiveRefundedAmount`, `RefundAccount` or `MonitorAccount`; an accepted refund is not checked against the
