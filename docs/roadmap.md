@@ -730,7 +730,7 @@ as any participant does, to send its certificates and to read the Bacen's.
   "Confirmação" role approves or rejects, a proponent being unable to confirm their own; and the audit log of all of it
   (certificate and connection kinds). Done when: tests for both roles, the self-confirmation refused, the log, and an
   approved proposal turning the certificate inactive on the next published file.
-- [ ] **32.4 mTLS in `mock/dict` and `mock/spi`.** Serve TLS 1.2 or later with a required client certificate, checked
+- [x] **32.4 mTLS in `mock/dict` and `mock/spi`.** Serve TLS 1.2 or later with a required client certificate, checked
   against the simulated chain and the active `CERTPIC` list read from `mock/sta` (`32.3c`), with at least the suite above. The
   caller's ISPB comes from the certificate's `OU=ISPB-...`; a different ISPB in `X-Participant-ISPB` or in the path
   `{ispb}` is `403` (the spoofing of phase 7 stops working). The IP list of `mock/sta` is enforced. `/healthz` and the
