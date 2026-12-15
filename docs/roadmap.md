@@ -688,13 +688,13 @@ like `mock/dict` and `mock/spi`. Those two consult it **over HTTP** (the ARQ-lik
 says), the way `mock/spi` already calls the DICT: no shared database, no shared code. The wallet reaches it the same way,
 as any participant does, to send its certificates and to read the Bacen's.
 
-- [ ] **32.1 Profile document.** Write `docs/security/pki-profile.md` from the table above: for each certificate type,
+- [x] **32.1 Profile document.** Write `docs/security/pki-profile.md` from the table above: for each certificate type,
   the subject, key, usages (`CERTPIC`: client authentication; `CERTPIA`: digital signature, no `DataEncipherment`;
   `CERTQRC`: server authentication; the Bacen's channel certificate: server authentication), policy OID, validity, the
   environment letter and what the simulation changes. Also find, in the SPI catalog and XSDs under `mock/spi/docs/`, the
   `admi.002` reason for a failed signature, and in the DICT `openapi.json` the error for one, and write both. Done
   when: every later step cites a row of this file, and the two error answers are recorded.
-- [ ] **32.2 The `pki` tool.** A standalone Go program in `pki/`, standard library only, no network, nothing imports it:
+- [x] **32.2 The `pki` tool.** A standalone Go program in `pki/`, standard library only, no network, nothing imports it:
   `pki init` (a simulated root and an "AC Exemplo" intermediate with `OU=CSPB-0`), `pki csr` (the participant makes a
   **new** RSA 2048 key, exponent 65537, and a PKCS#10 request; the key never leaves it), `pki sign` (the authority
   issues from a request, refusing a reused public key), `pki issue` (both in one, for the seed:
