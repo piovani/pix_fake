@@ -704,28 +704,28 @@ as any participant does, to send its certificates and to read the Bacen's.
   `x509.Verify`, each type against its chain and usage, a `pic` cannot be used as a `pia`, a reused key and a reused CSR
   are refused, and the deliberately bad ones (expired, not yet valid, wrong usage, wrong chain) fail for the stated
   reason.
-- [ ] **32.3 `mock/sta`: the skeleton.** `mock/sta/` like the other mocks: Go, `net/http`, PostgreSQL, its own `docs/`
+- [x] **32.3 `mock/sta`: the skeleton.** `mock/sta/` like the other mocks: Go, `net/http`, PostgreSQL, its own `docs/`
   (with the manual versions of the table above), seed, control API (reset, faults), `/healthz`, telemetry, Dockerfile,
   a service in `docker-compose.yml` and a line in `make setup`, `make reset` and `make check`. The injected `now`. It
   reads the simulated root from config (`PKI_ROOT` path) and takes an environment letter (`STA_ENV=p|t`). Done when: it
   starts under `make setup`, `make reset` empties it, and the README says what it stands in for (the STA, the ARQ files,
   the SPB-Web SPI module) and what it does not.
-- [ ] **32.3a `mock/sta`: upload.** The STA's file transfer by file code (`CPIC`, `CPIA`, `CQRC`), applying the rules:
+- [x] **32.3a `mock/sta`: upload.** The STA's file transfer by file code (`CPIC`, `CPIA`, `CQRC`), applying the rules:
   PEM; no chain; no private key; valid chain, key usage and subject for the code; environment letter equal to the
   instance's; duplicate public key refused. The answer carries the manual's states ("Arquivo aceito" / "Certificado
   digital aceito e ativado" / a rejection with the reason). Stored with: CA, serial, institution (ISPB), validity,
   status, public key (Vol. I 4.4.9). Done when: a test per rule, accepted and rejected, and the stored fields.
-- [ ] **32.3b `mock/sta`: activation and deactivation.** A certificate is accepted, then **activated** after a
+- [x] **32.3b `mock/sta`: activation and deactivation.** A certificate is accepted, then **activated** after a
   configurable delay (default `0`; the documented real value is `7d`), several can be active per participant and per
   purpose, and every certificate is deactivated automatically **24 hours before `NotAfter`**; a CRL file (`pki crl`)
   read by the same sweep deactivates the revoked. All on the injected `now`, in a sweep like the other services'.
   Done when: tests with a fake clock for the delay, two active at once, the 24-hour rule, the CRL, and a sweep run
   twice changing nothing.
-- [ ] **32.3c `mock/sta`: published files.** The ARQ-like reads: the active certificates per participant, the
+- [x] **32.3c `mock/sta`: published files.** The ARQ-like reads: the active certificates per participant, the
   simulated Bacen's own, and the QR code site certificates (`/api/v1/download/pub/cert/certqrc.zip`, `-h` on the
   homologation instance), each with `ETag` and `Last-Modified` and a `304` when nothing changed. Done when: tests for
   each file's content, only active ones appearing, and the conditional request.
-- [ ] **32.3d `mock/sta`: the SPB-Web operations.** The allowed IP list per participant (add, remove, list); the
+- [x] **32.3d `mock/sta`: the SPB-Web operations.** The allowed IP list per participant (add, remove, list); the
   deactivation **proposal** (a proponent, an optional justification up to 1000 characters) that an operator with the
   "Confirmação" role approves or rejects, a proponent being unable to confirm their own; and the audit log of all of it
   (certificate and connection kinds). Done when: tests for both roles, the self-confirmation refused, the log, and an
