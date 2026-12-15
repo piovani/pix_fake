@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sta
+      POSTGRES_PASSWORD: sta
+      POSTGRES_DB: sta
+    ports:
+      - "5435:5432"
+    volumes:
+      - sta-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sta -d sta"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  sta-pgdata:
