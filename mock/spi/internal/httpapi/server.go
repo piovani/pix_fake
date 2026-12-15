@@ -101,7 +101,6 @@ func (s *Server) build(admin, api bool) http.Handler {
 		mux.HandleFunc("/healthz", s.healthz)
 	}
 	if api {
-		// Patterns carry no method: the handlers answer 405 in the API's problem format.
 		mux.Handle(BasePath+"/in/{ispb}/msgs", s.api(s.send, http.MethodPost))
 		mux.Handle(BasePath+"/out/{ispb}/stream/start", s.api(s.startStream, http.MethodGet))
 		mux.Handle(BasePath+"/out/{ispb}/stream/{token}", s.api(s.stream, http.MethodGet, http.MethodDelete))
