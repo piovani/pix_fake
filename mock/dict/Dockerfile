@@ -12,6 +12,6 @@ RUN adduser -D -u 10001 mock
 WORKDIR /app
 COPY --from=build /out/dict /out/seed ./
 USER mock
-EXPOSE 8080
+EXPOSE 8080 9080
 # The seed is idempotent, so it is safe to run it on every start; the server applies the migrations itself.
 CMD ["sh", "-c", "./seed && exec ./dict"]

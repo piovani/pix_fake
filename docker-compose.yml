@@ -55,14 +55,30 @@ services:
       DICT_ADDR: ":8080"
       DICT_DATABASE_URL: postgres://dict:dict@postgres-dict:5432/dict?sslmode=disable
       DICT_CONTROL: ${DICT_CONTROL:-on}
+      DICT_ADMIN_ADDR: ":9080"
+      PKI_MODE: ${PKI_MODE:-off}
+      PKI_ROOT: /pki/root.pem
+      PKI_INTERMEDIATE: /pki/intermediate.pem
+      PKI_SERVER_CERT: /pki/dict-server-chain.pem
+      PKI_SERVER_KEY: /pki/keys/dict-server.key
+      STA_URL: http://sta:8082
+      STA_TOKEN: dev-proponent
+      STA_ENV: ${STA_ENV:-t}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+    volumes:
+      - ./.pki:/pki:ro
+    networks:
+      default:
+        aliases:
+          - dict-h
     ports:
       - "8080:8080"
+      - "9080:9080"
     depends_on:
       postgres-dict:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9080/healthz >/dev/null"]
       interval: 2s
       timeout: 3s
       retries: 15
@@ -73,20 +89,36 @@ services:
       SPI_ADDR: ":8081"
       SPI_DATABASE_URL: postgres://spi:spi@postgres-spi:5432/spi?sslmode=disable
       SPI_CONTROL: ${SPI_CONTROL:-on}
+      SPI_ADMIN_ADDR: ":9081"
+      PKI_MODE: ${PKI_MODE:-off}
+      PKI_ROOT: /pki/root.pem
+      PKI_INTERMEDIATE: /pki/intermediate.pem
+      PKI_SERVER_CERT: /pki/spi-server-chain.pem
+      PKI_SERVER_KEY: /pki/keys/spi-server.key
+      STA_URL: http://sta:8082
+      STA_TOKEN: dev-proponent
+      STA_ENV: ${STA_ENV:-t}
       # The DICT is told of every settled payment, so the MED can take reports and refunds on it. Empty tells no one.
-      SPI_DICT_URL: ${SPI_DICT_URL-http://dict:8080}
+      SPI_DICT_URL: ${SPI_DICT_URL-http://dict:9080}
       # How long a payment waits for the receiving participant (the Pix limit is 40 seconds), and how long a read
       # waits for a message before answering that there is none.
       SPI_TIMEOUT: ${SPI_TIMEOUT:-40s}
       SPI_POLL_WAIT: ${SPI_POLL_WAIT:-5s}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+    volumes:
+      - ./.pki:/pki:ro
+    networks:
+      default:
+        aliases:
+          - spi-h
     ports:
       - "8081:8081"
+      - "9081:9081"
     depends_on:
       postgres-spi:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/healthz >/dev/null"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9081/healthz >/dev/null"]
       interval: 2s
       timeout: 3s
       retries: 15

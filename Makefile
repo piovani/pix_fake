@@ -2,6 +2,8 @@ MODULES := mock/dict mock/spi mock/sta e2e wallet simulator pki
 DICT_URL ?= http://localhost:8080
 SPI_URL  ?= http://localhost:8081
 STA_URL  ?= http://localhost:8082
+DICT_ADMIN_URL ?= http://localhost:9080
+SPI_ADMIN_URL  ?= http://localhost:9081
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
@@ -46,21 +48,24 @@ e2e: ## the closing test of the mocks and the wallet's end-to-end tests, on thei
 coverage: ## coverage of the wallet: end to end and unit tests, each and merged; report in .coverage/ (needs what e2e needs), see scripts/coverage.sh
 	./scripts/coverage.sh
 
-setup: pki ## build and start PostgreSQL and the three mocks, with the seed data loaded (needs Docker)
+setup: pki ## build and start PostgreSQL and the three mocks, with the seed data loaded; PKI_MODE=on turns mTLS on (needs Docker)
+	docker compose up -d --build --wait sta
+	STA_URL=$(STA_URL) ./scripts/pki-seed.sh
 	docker compose up -d --build --wait
 	@echo
-	@echo "DICT mock  $(DICT_URL)"
-	@echo "SPI mock   $(SPI_URL)"
+	@echo "DICT mock  $(DICT_URL)   admin $(DICT_ADMIN_URL)"
+	@echo "SPI mock   $(SPI_URL)   admin $(SPI_ADMIN_URL)"
 	@echo "STA mock   $(STA_URL)"
-	@echo "Control API at /mock on each (make reset, make check); logs with make logs."
+	@echo "PKI_MODE=$${PKI_MODE:-off}. Control API at /mock on each (make reset, make check); logs with make logs."
 
 down: ## stop the environment (the data stays in the Docker volumes)
 	docker compose down
 
 reset: ## put both mocks back to their seed data, through the control API
-	curl -fsS -X POST $(DICT_URL)/mock/reset
-	curl -fsS -X POST $(SPI_URL)/mock/reset
+	curl -fsS -X POST $(DICT_ADMIN_URL)/mock/reset
+	curl -fsS -X POST $(SPI_ADMIN_URL)/mock/reset
 	curl -fsS -X POST $(STA_URL)/mock/reset
+	STA_URL=$(STA_URL) ./scripts/pki-seed.sh
 	@echo "the three mocks are back to their seed data"
 
 logs: ## follow the logs of the mocks
