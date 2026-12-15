@@ -428,7 +428,7 @@ make reset                                                      # both mocks bac
 
 - No mTLS or certificates; `Sgntr` is left empty. The QR code locations are signed (JWS, RS256) with no `x5t`: the key
   comes from the `jku` alone, and locations are plain HTTP locally (`WALLET_QR_LOCATION_SCHEME`, `https` in the real
-  world).
+  world, where the wallet will not connect to a loopback or private address).
 - The wallet's API Pix is a subset of the API Pix 2.10.0: `cob`, `cobv`, `loc` and `pix`, with no `lotecobv`, `rec`,
   webhooks or devolução. Charges with a due date count business days Monday to Friday, less the national bank holidays (state and municipal ones are not counted). It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
 - One port for the primary and secondary channels. Scheduled payments, payment
