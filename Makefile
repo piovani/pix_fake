@@ -1,6 +1,7 @@
-MODULES := mock/dict mock/spi e2e wallet simulator pki
+MODULES := mock/dict mock/spi mock/sta e2e wallet simulator pki
 DICT_URL ?= http://localhost:8080
 SPI_URL  ?= http://localhost:8081
+STA_URL  ?= http://localhost:8082
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
@@ -19,10 +20,10 @@ up: setup ## start everything: both mocks (make setup) and the wallet's own data
 	$(MAKE) -C wallet up
 
 test: ## unit and HTTP tests of both mocks and of the wallet (no database needed)
-	@for m in mock/dict mock/spi wallet pki; do echo "==> $$m"; (cd $$m && go test -race ./...) || exit 1; done
+	@for m in mock/dict mock/spi mock/sta wallet pki; do echo "==> $$m"; (cd $$m && go test -race ./...) || exit 1; done
 
 test-integration: ## all tests of both mocks and the wallet, including those on PostgreSQL (needs Docker; stop make setup first, the mocks share ports with it)
-	@for m in mock/dict mock/spi wallet; do echo "==> $$m"; (cd $$m && $(MAKE) test-integration) || exit 1; done
+	@for m in mock/dict mock/spi mock/sta wallet; do echo "==> $$m"; (cd $$m && $(MAKE) test-integration) || exit 1; done
 
 lint: ## gofmt and go vet on every module
 	@for m in $(MODULES); do echo "==> $$m"; (cd $$m && test -z "$$(gofmt -l .)" || { gofmt -l .; echo "gofmt: the files above need formatting"; exit 1; }; go vet ./...) || exit 1; done
@@ -45,11 +46,12 @@ e2e: ## the closing test of the mocks and the wallet's end-to-end tests, on thei
 coverage: ## coverage of the wallet: end to end and unit tests, each and merged; report in .coverage/ (needs what e2e needs), see scripts/coverage.sh
 	./scripts/coverage.sh
 
-setup: pki ## build and start PostgreSQL and both mocks, with the seed data loaded (needs Docker)
+setup: pki ## build and start PostgreSQL and the three mocks, with the seed data loaded (needs Docker)
 	docker compose up -d --build --wait
 	@echo
 	@echo "DICT mock  $(DICT_URL)"
 	@echo "SPI mock   $(SPI_URL)"
+	@echo "STA mock   $(STA_URL)"
 	@echo "Control API at /mock on each (make reset, make check); logs with make logs."
 
 down: ## stop the environment (the data stays in the Docker volumes)
@@ -58,13 +60,14 @@ down: ## stop the environment (the data stays in the Docker volumes)
 reset: ## put both mocks back to their seed data, through the control API
 	curl -fsS -X POST $(DICT_URL)/mock/reset
 	curl -fsS -X POST $(SPI_URL)/mock/reset
-	@echo "both mocks are back to their seed data"
+	curl -fsS -X POST $(STA_URL)/mock/reset
+	@echo "the three mocks are back to their seed data"
 
 logs: ## follow the logs of the mocks
-	docker compose logs -f --tail=100 dict spi
+	docker compose logs -f --tail=100 dict spi sta
 
 status: ## show what is running
 	docker compose ps
 
 check: ## run the closing test against the environment started by make setup
-	cd e2e && DICT_URL=$(DICT_URL) SPI_URL=$(SPI_URL) go test -count=1 -v ./...
+	cd e2e && DICT_URL=$(DICT_URL) SPI_URL=$(SPI_URL) STA_URL=$(STA_URL) go test -count=1 -v ./...

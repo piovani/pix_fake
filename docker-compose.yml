@@ -33,6 +33,22 @@ services:
       timeout: 3s
       retries: 15
 
+  postgres-sta:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sta
+      POSTGRES_PASSWORD: sta
+      POSTGRES_DB: sta
+    ports:
+      - "5435:5432"
+    volumes:
+      - sta-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sta -d sta"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   dict:
     build: ./mock/dict
     environment:
@@ -75,6 +91,34 @@ services:
       timeout: 3s
       retries: 15
 
+  # The STA mock: the Bacen's certificate base (upload, activation, published files, SPB-Web operations). It reads the
+  # simulated root and intermediate that make pki wrote to .pki/.
+  sta:
+    build: ./mock/sta
+    environment:
+      STA_ADDR: ":8082"
+      STA_DATABASE_URL: postgres://sta:sta@postgres-sta:5432/sta?sslmode=disable
+      STA_CONTROL: ${STA_CONTROL:-on}
+      STA_ENV: ${STA_ENV:-t}
+      STA_ACTIVATION_DELAY: ${STA_ACTIVATION_DELAY:-0s}
+      STA_SWEEP_EVERY: ${STA_SWEEP_EVERY:-1m}
+      STA_OPERATORS: '[{"name":"proponente","role":"proponent","token":"dev-proponent"},{"name":"confirmador","role":"confirmacao","token":"dev-confirmacao"}]'
+      PKI_ROOT: /pki/root.pem
+      PKI_INTERMEDIATE: /pki/intermediate.pem
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+    volumes:
+      - ./.pki:/pki:ro
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres-sta:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/healthz >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   # Grafana with Prometheus (metrics), Loki (logs) and Tempo (traces) behind an OpenTelemetry collector, in one image
   # meant for development. The wallet, run with go run, sends to localhost:4318.
   lgtm:
@@ -102,3 +146,4 @@ volumes:
   lgtm-data:
   dict-pgdata:
   spi-pgdata:
+  sta-pgdata:
