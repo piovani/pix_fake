@@ -251,7 +251,7 @@ func TestTheVerifierRefusesWhatDoesNotFitTheLayout(t *testing.T) {
 		"another XPath":                        {replaceOnce(t, spi, "//*[local-name()='AppHdr']", "//*"), SPI, ErrLayout},
 		"the signature outside Sgntr":          {strings.Replace(strings.Replace(spi, "<ds:Signature", "<W><ds:Signature", 1), "</ds:Signature>", "</ds:Signature></W>", 1), SPI, ErrLayout},
 		"the DICT signature not in root":       {strings.Replace(strings.Replace(dict, "<ds:Signature", "<Wrapper><ds:Signature", 1), "</ds:Signature>", "</ds:Signature></Wrapper>", 1), DICT, ErrLayout},
-		"two signatures":                       {replaceOnce(t, dict, "</CreateEntryRequest>", dict[strings.Index(dict, "<ds:Signature"):strings.LastIndex(dict, "</CreateEntryRequest>")]+"</CreateEntryRequest>"), DICT, ErrLayout},
+		"two signatures":                       {replaceOnce(t, dict, "</CreateEntryRequest>", strings.Replace(dict[strings.Index(dict, "<ds:Signature"):strings.LastIndex(dict, "</CreateEntryRequest>")], `Id="KeyInfo"`, `Id="Second"`, 1)+"</CreateEntryRequest>"), DICT, ErrLayout},
 		"malformed XML":                        {spi[:len(spi)-10], SPI, ErrSyntax},
 		"empty":                                {"", SPI, ErrSyntax},
 	} {
@@ -382,9 +382,14 @@ func TestSignatureWrappingIsRefused(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	twin := strings.Replace(signed(t, dictBody, DICT, s), "<Key>", `<Key Id="KeyInfo">`, 1)
-	if _, err := Verify([]byte(twin), DICT, s.resolver()); !errors.Is(err, ErrLayout) {
-		t.Errorf("a second element with the Id of the KeyInfo: %v", err)
+	dict := signed(t, dictBody, DICT, s)
+	for name, twin := range map[string]string{
+		"a second element with the Id before the KeyInfo": strings.Replace(dict, "<Key>", `<Key Id="KeyInfo">`, 1),
+		"a second element with the Id after the KeyInfo":  strings.Replace(dict, "</ds:Signature>", `</ds:Signature><Extra Id="KeyInfo"/>`, 1),
+	} {
+		if _, err := Verify([]byte(twin), DICT, s.resolver()); !errors.Is(err, ErrLayout) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
