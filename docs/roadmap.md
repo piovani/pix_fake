@@ -738,14 +738,14 @@ as any participant does, to send its certificates and to read the Bacen's.
   The simulated banks inside `mock/spi` get their own certificates from the seed. Done when: tests for no certificate,
   wrong chain, wrong purpose, expired, deactivated, wrong environment letter, ISPB mismatch and IP not allowed, and
   `PKI_MODE=off` unchanged.
-- [ ] **32.5 Exclusive c14n, from scratch.** In `mock/spi/internal/xmldsig`: the Exclusive XML Canonicalization
+- [x] **32.5 Exclusive c14n, from scratch.** In `mock/spi/internal/xmldsig`: the Exclusive XML Canonicalization
   (`xml-exc-c14n#`, without comments) for the subset of XML the Pix messages use, with the standard library only.
   Hint for a smaller model: `encoding/xml`'s `Decoder.RawToken` keeps the prefixes and the namespace declarations that
   `Token` resolves away, and the work is the namespace rendering rules (only the visibly used ones are emitted), the
   attribute order, the escaping and the line-end rules. Done when: tests with the examples of the W3C Exclusive XML
   Canonicalization specification (typed in as fixtures, with their source section), the manual's example message, and a
   fuzz test (never panics; canonicalizing twice gives the same bytes).
-- [ ] **32.6 Sign and verify, from scratch.** Same package: the `Signature` element builder and the verifier for the two
+- [x] **32.6 Sign and verify, from scratch.** Same package: the `Signature` element builder and the verifier for the two
   layouts (SPI with three references, DICT with two), the enveloped-signature transform, SHA-256, RSA-SHA256 (PKCS#1
   v1.5), `KeyInfo` with issuer and serial, and the verification steps of Vol. II 3.3 in that order (digests first). Done
   when: tests sign and verify the manual's example `pacs.008`; reject it after any one changed byte, a removed

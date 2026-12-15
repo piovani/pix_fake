@@ -87,6 +87,27 @@ Sources: Vol. II 3, tables 2, 3 and 4; Interfaces 3.2. Verification, in this ord
 with the public key of the certificate found by issuer and serial in the participant's base of the Bacen's certificates
 (Vol. II 3.3).
 
+### How the simulation builds the signature (ours)
+
+The Vol. II tables are summarized above; where they leave the XML open, the simulation chose (package `internal/xmldsig`
+in `mock/spi`, `mock/dict` and the wallet, a copy in each):
+
+- `Signature` uses the prefix `ds` for `http://www.w3.org/2000/09/xmldsig#`. SPI: inside `Envelope/AppHdr/Sgntr`. DICT: the last child of the root.
+- `SignedInfo` has `CanonicalizationMethod` `http://www.w3.org/2001/10/xml-exc-c14n#`, `SignatureMethod`
+  `http://www.w3.org/2001/04/xmldsig-more#rsa-sha256`, and the references; each `DigestMethod` is `http://www.w3.org/2001/04/xmlenc#sha256`.
+- The `KeyInfo` reference is `URI="#KeyInfo"` and the element carries `Id="KeyInfo"`; it is the only element with that Id.
+- The `AppHdr` and `Document` references have `URI=""` and pick their element with an XPath transform of the exact form
+  `//*[local-name()='AppHdr']` (or `Document`): the verifier accepts only that form and requires exactly one such element,
+  a child of the root, so a second copy of a signed part (signature wrapping) is refused. The `AppHdr` reference also
+  has the enveloped-signature transform. DICT's second reference is the root, `URI=""`, enveloped-signature.
+- Transforms come in the order XPath, enveloped-signature, exclusive c14n. The verifier compares every reference with the
+  layout it expects, so an unknown algorithm is `ErrAlgorithm` and any other difference is `ErrLayout`.
+- `X509IssuerName` is the issuer in the Go RFC 2253 form (`pkix.Name.String()`), `X509SerialNumber` is decimal.
+- Verification order: layout, then every digest, then the signature (Vol. II 3.3).
+- What is outside the references (white space between `AppHdr` and `Document`, for one) is not protected, as in XMLDSig.
+- Not supported by the canonicalizer: a DOCTYPE or entity declaration, and entities other than the five predefined ones and
+  numeric references.
+
 ## What a failed signature answers
 
 | Where | Answer | Source |
