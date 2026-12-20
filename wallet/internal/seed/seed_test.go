@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"pixfake/wallet/internal/ledger"
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/pixkey"
 	"pixfake/wallet/internal/platform/db/dbtest"
 	"pixfake/wallet/internal/seed"
@@ -13,7 +13,7 @@ import (
 func TestRunIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	pool := dbtest.NewPool(t)
-	l, keys := ledger.New(pool), pixkey.NewPostgres(pool)
+	l, keys := customer.Ledger(pool), pixkey.NewPostgres(pool)
 
 	for range 2 {
 		if err := seed.Run(ctx, l, keys); err != nil {

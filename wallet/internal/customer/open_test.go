@@ -95,3 +95,12 @@ func TestOpeningTheSameAccountAgainIsStillRefusedAndKeepsItsHolder(t *testing.T)
 		t.Errorf("Holder = %+v, %v", holder, err)
 	}
 }
+
+// noHolders is a ledger.Holders that knows nobody: an account opened with it has no customer, which is what the tests of the
+// customer module need to grant access to customers they make themselves.
+type noHolders struct{}
+
+func (noHolders) HolderOf(context.Context, string) (string, string, bool, error) {
+	return "", "", false, nil
+}
+func (noHolders) OpenHolder(context.Context, string, string, string, string) error { return nil }

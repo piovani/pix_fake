@@ -7,13 +7,14 @@ import (
 	"sync"
 	"testing"
 
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/platform/db/dbtest"
 )
 
 func newLedger(t *testing.T) *ledger.Ledger {
 	t.Helper()
-	return ledger.New(dbtest.NewPool(t))
+	return customer.Ledger(dbtest.NewPool(t))
 }
 
 // account opens an account with the given available balance.
