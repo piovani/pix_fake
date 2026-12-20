@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
@@ -35,10 +34,10 @@ type sim struct {
 	health   grpc_health_v1.HealthClient
 }
 
-func newSim(cfg config, conn *grpc.ClientConn) *sim {
+func newSim(cfg config, conn *grpc.ClientConn, client *http.Client) *sim {
 	return &sim{
 		cfg:      cfg,
-		http:     &http.Client{Timeout: 15 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport)},
+		http:     client,
 		accounts: walletv1.NewAccountServiceClient(conn),
 		keys:     walletv1.NewKeyServiceClient(conn),
 		payments: walletv1.NewPaymentServiceClient(conn),
