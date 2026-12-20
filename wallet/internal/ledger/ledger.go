@@ -26,6 +26,13 @@ var (
 	ErrAccountNotActive    = errors.New("ledger: account not active")
 )
 
+// Holders says who the holder of an account is. The ledger asks it on every read of an account, so the name and the tax id of
+// an Account come from the customer and not from the account's own columns; an account the Holders knows nothing about
+// keeps its columns.
+type Holders interface {
+	HolderOf(ctx context.Context, accountID string) (name, taxID string, found bool, err error)
+}
+
 // Branch and Number match what the DICT holds, so the wallet recognizes its own keys.
 type Account struct {
 	ID         string // empty on Open means "generate one"
@@ -83,10 +90,33 @@ const (
 )
 
 type Ledger struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	holders Holders
 }
 
 func New(pool *pgxpool.Pool) *Ledger { return &Ledger{pool: pool} }
+
+// WithHolders is a ledger that reads the holder of the accounts it returns from h.
+func (l *Ledger) WithHolders(h Holders) *Ledger {
+	c := *l
+	c.holders = h
+	return &c
+}
+
+// withHolder replaces the holder columns of a with the customer's, when there is one.
+func (l *Ledger) withHolder(ctx context.Context, a Account) (Account, error) {
+	if l.holders == nil {
+		return a, nil
+	}
+	name, taxID, found, err := l.holders.HolderOf(ctx, a.ID)
+	if err != nil {
+		return Account{}, err
+	}
+	if found {
+		a.HolderName, a.TaxID = name, taxID
+	}
+	return a, nil
+}
 
 func (l *Ledger) Open(ctx context.Context, a Account) (Account, error) {
 	err := l.pool.QueryRow(ctx, `
@@ -108,7 +138,10 @@ func (l *Ledger) Account(ctx context.Context, accountID string) (Account, error)
 	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") {
 		return Account{}, ErrAccountNotFound
 	}
-	return a, err
+	if err != nil {
+		return a, err
+	}
+	return l.withHolder(ctx, a)
 }
 
 func (l *Ledger) SetStatus(ctx context.Context, accountID string, status AccountStatus) error {
@@ -154,7 +187,10 @@ func (l *Ledger) AccountByNumber(ctx context.Context, branch, number string) (Ac
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrAccountNotFound
 	}
-	return a, err
+	if err != nil {
+		return a, err
+	}
+	return l.withHolder(ctx, a)
 }
 
 type MovementKind string
