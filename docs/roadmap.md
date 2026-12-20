@@ -206,7 +206,7 @@ transitions, visible only to donor and claimer.
 - [ ] Wallet side: open, confirm, cancel and complete a claim; follow the DICT's notifications
 - [ ] Closing e2e test, as the other phases have
 
-## Phase 10: API Pix completion (planned)
+## Phase 10: API Pix completion (in progress)
 
 Fill the gaps of the wallet's API Pix: today it has `/cob`, `/cobv`, `/loc`, `/pix` (read only) and, for Pix Automático,
 `/rec`, `/solicrec` and `/cobr`. The main missing pieces of the real contract are webhooks, devolutions and `/locrec`.
