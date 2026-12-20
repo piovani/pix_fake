@@ -3,6 +3,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"time"
@@ -44,6 +45,14 @@ type Config struct {
 	TLSServerName string
 	STAURL        string
 	BacenRefresh  time.Duration
+	// The wallet's own servers (gRPC and API Pix) over mTLS (phase 8): ServerMTLS "on" serves them with the server
+	// certificate ServerCertFile/ServerKeyFile (a bc-channel certificate, with the intermediate behind it), requires a
+	// client certificate (a CERTCLI) from the root in TLSRootsFile, and takes the actor from it; "off" keeps the header
+	// identity (RequireActor). PKIEnv is the environment letter a client certificate must carry, "t" or "p".
+	ServerMTLS     string
+	ServerCertFile string
+	ServerKeyFile  string
+	PKIEnv         string
 	// Pix Agendado: how often the worker looks for due payments, and from what time of day (HH:MM in Brasília) it
 	// executes those of the day. AllowToday lets a payment be scheduled for today, only for tests: with RunAt 00:00
 	// the worker executes it at its next look.
@@ -89,6 +98,10 @@ func Load() Config {
 		TLSServerName:    os.Getenv("WALLET_TLS_SERVER_NAME"),
 		STAURL:           env("WALLET_STA_URL", "http://localhost:8082"),
 		BacenRefresh:     duration("WALLET_BACEN_REFRESH", time.Hour),
+		ServerMTLS:       env("WALLET_SERVER_MTLS", "off"),
+		ServerCertFile:   os.Getenv("WALLET_SERVER_CERT"),
+		ServerKeyFile:    os.Getenv("WALLET_SERVER_KEY"),
+		PKIEnv:           env("WALLET_PKI_ENV", "t"),
 
 		ScheduleEvery:      duration("WALLET_SCHEDULE_EVERY", time.Minute),
 		ScheduleRunAt:      env("WALLET_SCHEDULE_RUN_AT", "06:00"),
@@ -103,6 +116,26 @@ func Load() Config {
 		AutomaticRetries:    count("WALLET_AUTOMATIC_RETRIES", 3),
 		AutomaticRetryEvery: duration("WALLET_AUTOMATIC_RETRY_EVERY", 2*time.Hour),
 	}
+}
+
+// CheckServerMTLS says what is wrong with the settings of the server identity, naming the variable.
+func (c Config) CheckServerMTLS() error {
+	switch c.ServerMTLS {
+	case "off":
+		return nil
+	case "on":
+	default:
+		return fmt.Errorf("WALLET_SERVER_MTLS is on or off, not %q", c.ServerMTLS)
+	}
+	for name, value := range map[string]string{"WALLET_SERVER_CERT": c.ServerCertFile, "WALLET_SERVER_KEY": c.ServerKeyFile, "WALLET_TLS_ROOTS": c.TLSRootsFile} {
+		if value == "" {
+			return fmt.Errorf("%s is required with WALLET_SERVER_MTLS=on", name)
+		}
+	}
+	if c.PKIEnv != "t" && c.PKIEnv != "p" {
+		return fmt.Errorf("WALLET_PKI_ENV is t or p, not %q", c.PKIEnv)
+	}
+	return nil
 }
 
 func env(key, fallback string) string {

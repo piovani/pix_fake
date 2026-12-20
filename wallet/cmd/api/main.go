@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
 	"net"
@@ -20,6 +21,7 @@ import (
 	"pixfake/wallet/internal/cob"
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/grpcapi"
+	"pixfake/wallet/internal/identity"
 	"pixfake/wallet/internal/jws"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/med"
@@ -101,10 +103,28 @@ func main() {
 		WithLocations(pix.NewLocationClient(cfg.QRLocationScheme))
 	payments.WithRecurrences(auto)
 	auto.WithReceiver(recurrences)
-	web := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).WithRecurrences(recurrences).Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
+	customers := customer.New(customer.NewPostgres(pool))
+	contests := med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone})
+	if err := cfg.CheckServerMTLS(); err != nil {
+		slog.Error("server identity", "err", err)
+		os.Exit(1)
 	}
+	grpcOptions := []grpc.ServerOption{grpc.StatsHandler(otelgrpc.NewServerHandler())}
+	pixServer := pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).WithRecurrences(recurrences)
+	if cfg.ServerMTLS == "on" {
+		verifier, err := identity.NewVerifier(identity.Config{RootsFile: cfg.TLSRootsFile, CertFile: cfg.ServerCertFile, KeyFile: cfg.ServerKeyFile, Env: cfg.PKIEnv})
+		if err != nil {
+			slog.Error("server identity", "err", err)
+			os.Exit(1)
+		}
+		grpcOptions = append(grpcOptions, grpcapi.Identity(verifier)...)
+		pixServer.WithIdentity(verifier, customers)
+		httpLis = tls.NewListener(httpLis, verifier.TLSConfig())
+		slog.Info("the servers require a client certificate", "env", cfg.PKIEnv)
+	} else {
+		slog.Warn("the identity of a caller is a header: WALLET_SERVER_MTLS is off")
+	}
+	web := &http.Server{Addr: cfg.HTTPAddr, Handler: pixServer.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		slog.Info("listening", "addr", cfg.HTTPAddr, "api", "pix")
 		if err := web.Serve(httpLis); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -112,9 +132,8 @@ func main() {
 		}
 	}()
 
-	customers := customer.New(customer.NewPostgres(pool))
-	contests := med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone})
-	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()), grpcapi.Authorization(customers, grpcapi.NewOwners(payments, contests, schedules), cfg.RequireActor))
+	grpcOptions = append(grpcOptions, grpcapi.Authorization(customers, grpcapi.NewOwners(payments, contests, schedules), cfg.RequireActor))
+	srv := grpcapi.New(accounts, keys, payments, grpcOptions...)
 	grpcapi.RegisterContests(srv, contests)
 	grpcapi.RegisterSchedules(srv, schedules)
 	grpcapi.RegisterAutomatic(srv, auto)

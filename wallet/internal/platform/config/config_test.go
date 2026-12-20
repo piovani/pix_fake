@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -106,5 +107,55 @@ func TestTheChannelSettingsHaveSafeDefaults(t *testing.T) {
 	if c.PKIMode != "on" || c.TLSCertFile != "/c.pem" || c.TLSKeyFile != "/c.key" || c.TLSRootsFile != "/r.pem" || c.TLSServerName != "bacen" ||
 		c.STAURL != "http://sta:8082" || c.BacenRefresh != 10*time.Minute {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestTheServerIdentityIsOffByDefault(t *testing.T) {
+	for _, k := range []string{"WALLET_SERVER_MTLS", "WALLET_SERVER_CERT", "WALLET_SERVER_KEY", "WALLET_PKI_ENV", "WALLET_TLS_ROOTS"} {
+		t.Setenv(k, "")
+	}
+	c := Load()
+
+	if c.ServerMTLS != "off" || c.ServerCertFile != "" || c.ServerKeyFile != "" || c.PKIEnv != "t" || c.CheckServerMTLS() != nil {
+		t.Fatalf("%+v, check: %v", c, c.CheckServerMTLS())
+	}
+}
+
+func TestServerMTLSNeedsItsFilesAndAKnownValue(t *testing.T) {
+	good := map[string]string{"WALLET_SERVER_MTLS": "on", "WALLET_SERVER_CERT": "/s.pem", "WALLET_SERVER_KEY": "/s.key", "WALLET_TLS_ROOTS": "/root.pem", "WALLET_PKI_ENV": "t"}
+	set := func(drop, key, value string) {
+		for k, v := range good {
+			t.Setenv(k, v)
+		}
+		if drop != "" {
+			t.Setenv(drop, "")
+		}
+		if key != "" {
+			t.Setenv(key, value)
+		}
+	}
+
+	set("", "", "")
+	if err := Load().CheckServerMTLS(); err != nil {
+		t.Fatalf("a full configuration: %v", err)
+	}
+	for _, missing := range []string{"WALLET_SERVER_CERT", "WALLET_SERVER_KEY", "WALLET_TLS_ROOTS"} {
+		set(missing, "", "")
+		if err := Load().CheckServerMTLS(); err == nil || !strings.Contains(err.Error(), missing) {
+			t.Errorf("without %s: %v; want an error that names it", missing, err)
+		}
+	}
+	set("", "WALLET_SERVER_MTLS", "maybe")
+	if err := Load().CheckServerMTLS(); err == nil {
+		t.Error("WALLET_SERVER_MTLS=maybe was accepted")
+	}
+	set("", "WALLET_PKI_ENV", "x")
+	if err := Load().CheckServerMTLS(); err == nil {
+		t.Error("WALLET_PKI_ENV=x was accepted")
+	}
+	set("", "WALLET_SERVER_MTLS", "off")
+	t.Setenv("WALLET_SERVER_CERT", "")
+	if err := Load().CheckServerMTLS(); err != nil {
+		t.Errorf("off needs no files: %v", err)
 	}
 }

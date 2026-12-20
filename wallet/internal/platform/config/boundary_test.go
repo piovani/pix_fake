@@ -67,10 +67,12 @@ func TestNoMockImports(t *testing.T) {
 	}
 }
 
-// Only the configuration and the seed (fake customers, which the real thing does not have) may name a place or a participant.
+// Only the configuration, the seed (fake customers, which the real thing does not have) and the helper that builds test
+// certificates (it is linked into no binary) may name a place or a participant.
 func TestNoHardCodedEndpoints(t *testing.T) {
 	allowed := func(name string) bool {
-		return name == "internal/platform/config/config.go" || strings.HasPrefix(name, "internal/seed/")
+		return name == "internal/platform/config/config.go" || strings.HasPrefix(name, "internal/seed/") ||
+			strings.HasPrefix(name, "internal/identity/identitytest/")
 	}
 	for name, f := range sources(t) {
 		if allowed(name) {
