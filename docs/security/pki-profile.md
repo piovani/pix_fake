@@ -122,4 +122,5 @@ in `mock/spi`, `mock/dict` and the wallet, a copy in each):
 - `O=ICP-Brasil` becomes `O=SIMULATED - NOT ICP-BRASIL`, and the chain is a simulated root and one intermediate (R1).
 - No online revocation check, as in the real RSFN; the CRL is read by the STA mock (R9).
 - The QR code site and JWS certificates, which the Bacen asks from a CA known to browsers (extended validation), are issued by the same simulated chain.
+- The wallet's own servers (phase 8): the gRPC API and the API Pix require a client certificate of purpose `cli` (CERTCLI), whose URI SAN names the customer (`urn:pixfake:customer:<uuid>`) or the operator (`urn:pixfake:operator:<name>`). The real Pix API authenticates its clients with OAuth 2.0 over mTLS; here the certificate is the identity and the OAuth scopes are a later stage.
 - Time is injected into every service (`now`), never controlled from outside.

@@ -123,8 +123,8 @@ and the locations payers read the charges at. The spec is Bacen's OpenAPI of the
 | `GET /qr/v2/cobv/{token}` | the location of a cobv: its payload for the payment date `DPP`, signed |
 | `GET /qr/v2/jwks` | the key that verifies the payload |
 
-Every `/api/v2` route takes the account's ID in the `X-Account-Id` header, a stand-in for OAuth 2.0 over mTLS: without it the
-answer is `403` `AcessoNegado`. The locations take no account.
+Every `/api/v2` route takes the account's ID in the `X-Account-Id` header: without it the
+answer is `403` `AcessoNegado`. With `WALLET_SERVER_MTLS=on` the API Pix also requires a client certificate and the header only names the account the certificate must have access to (OAuth 2.0 scopes are stage 2 of phase 8). The locations take no account.
 
 A charge's location is `{WALLET_PUBLIC_HOST}/qr/v2/cob/{token}`, without the protocol, as the BR Code carries it. Payers
 read it over `WALLET_QR_LOCATION_SCHEME`. The payload is a compact JWS (RFC 7515) signed with RS256. Its header has `kid`
@@ -170,12 +170,17 @@ Simplifications against the real API:
 - `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
   is listed appears under `status=ATIVA`, with its new status.
 - Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`. With `https` the location client also refuses to connect to a loopback, private, link-local, CGNAT or unspecified address; with `http` it reaches the mocks on the same machine.
-- `X-Account-Id` instead of OAuth 2.0 and mTLS.
-- Customers and access (phase 27): the gRPC metadata `x-customer-id` says which customer a call acts as, and the module `customer` allows or refuses it by role (owner, delegate with a ceiling, read only). It proves nothing until phase 8 adds authentication. A call without it still works unless `WALLET_REQUIRE_ACTOR=true`. Eight RPCs that take no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `GetScheduledPayment`, `CancelScheduledPayment`, `ContestPayment`, `GetContest`, `CancelContest`) are not checked yet.
+- `X-Account-Id` names the account on the API Pix and, with `WALLET_SERVER_MTLS=on`, a client certificate proves who asks; there are no OAuth 2.0 scopes yet.
+- Customers and access (phase 27): the gRPC metadata `x-customer-id` says which customer a call acts as, and the module `customer` allows or refuses it by role (owner, delegate with a ceiling, read only). It proves nothing with mTLS off; with `WALLET_SERVER_MTLS=on` the actor is the client certificate's principal and the metadata is ignored. A call without an actor still works unless `WALLET_REQUIRE_ACTOR=true` (mTLS off). The eight RPCs that take no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `GetScheduledPayment`, `CancelScheduledPayment`, `ContestPayment`, `GetContest`, `CancelContest`) are checked through the account that owns the object.
 
 | Variable | Default | |
 |----------|---------|-|
-| `WALLET_HTTP_ADDR` | `:9091` | where the API Pix and the locations listen |
+| `WALLET_HTTP_ADDR` | `:9091` | where the API Pix and the locations listen (with mTLS on, only the API Pix, over TLS) |
+| `WALLET_SERVER_MTLS` | `off` | `on` makes the gRPC API and the API Pix require a client certificate (purpose `cli`) of the simulated PKI and take the actor from it; needs the four settings below |
+| `WALLET_SERVER_CERT`, `WALLET_SERVER_KEY` | empty | the server certificate chain (a `qrc` certificate for the host the clients name, such as `wallet-h`) and its key; `make pki-wallet` issues them |
+| `WALLET_TLS_ROOTS` | empty | the root that signs the client certificates (and, for the DICT and SPI, their server certificates) |
+| `WALLET_PKI_ENV` | `t` | the environment letter the client certificates must carry (`t` test, `p` production) |
+| `WALLET_QR_ADDR` | empty | with mTLS on, where the public QR locations listen in plain HTTP (payers have no certificate); required then, and `WALLET_PUBLIC_HOST` points at it |
 | `WALLET_PUBLIC_HOST` | `localhost:9091` | the host payers reach the locations at; the BR Codes carry it |
 | `WALLET_QR_LOCATION_SCHEME` | `http` | how the locations are read and the `jku` is written: `http` for the local mocks, `https` in production |
 | `WALLET_QR_SIGNING_KEY_FILE` | empty | PEM file (PKCS#1 or PKCS#8) with the RSA key, at least 2048 bits, that signs the payloads; empty makes an ephemeral key, fine for a single instance |

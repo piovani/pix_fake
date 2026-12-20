@@ -1,6 +1,6 @@
 # Wallet identity over mTLS (phase 8)
 
-Status: **approved by the owner (2026-12-19), with the three changes of the plan** (`docs/superpowers/plans/2026-12-19-wallet-mtls-identity.md`: the operator is a superuser and sends no header, the server has its own settings and `WALLET_SERVER_MTLS` switch, `WALLET_REQUIRE_ACTOR` matters only with mTLS off). Where this text differs, the plan wins.
+Status: **approved by the owner (2026-12-19), with the three changes of the plan** (`docs/superpowers/plans/2026-12-19-wallet-mtls-identity.md`: the operator is a superuser and sends no header, the server has its own settings and `WALLET_SERVER_MTLS` switch, `WALLET_REQUIRE_ACTOR` matters only with mTLS off). Where this text differs, the plan wins. Built as the plan says; two further calls made while building are in the plan's ledger rulings and in `docs/reviews/2026-12-19-phase-8-wallet-mtls.md` (the public QR locations on their own plain listener, `WALLET_QR_ADDR`; the server certificate is a `qrc` one).
 
 ## Intent
 

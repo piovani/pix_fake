@@ -48,7 +48,7 @@ flowchart LR
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
 | 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático as the payer's participant; the receiver's journey 1 is already in phase 10) |
 | 7 | Security testing: attack plan against the wallet and mocks | In progress (waves 1 to 4 done) |
-| 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Planned |
+| 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | In progress (wallet identity done; OAuth scopes open) |
 | 9 | Key claims and portability in the DICT | Planned |
 | 10 | API Pix completion: webhooks and devolutions | In progress (Pix Automático as the receiver, journey 1, is done) |
 | 11 | Simulator / control dashboard refresh | Planned |
@@ -179,7 +179,7 @@ withdrawal limits and the charge-settlement races hold up.
 - [x] Wave 4 (low/verify): SQLi (queries are parameterized — confirm), CORS and security headers; findings in `docs/reviews/2026-12-15-phase-7-wave-4.md`
 - [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done for waves 1 to 4
 
-## Phase 8: Real security (planned)
+## Phase 8: Real security (in progress)
 
 Undo the simplifications that are "on purpose" today, so the security layer matches Bacen too and the
 Phase 7 findings are closed. This flips the **"Security is simplified on purpose"** principle, so it keeps
@@ -188,11 +188,11 @@ a local-dev switch that still runs without certificates.
 - [ ] mTLS between the wallet and the DICT/SPI (and between participants), replacing the header/path identity: **moved to phase 32**
 - [ ] ICP-Brasil certificate chain validation (the real trust anchor): **moved to phase 32**, with a simulated chain
 - [ ] XML digital signatures (XMLDSig) on the DICT and SPI messages: **moved to phase 32**
-- [ ] OAuth 2.0 over mTLS on the API Pix, replacing the `X-Account-Id` stand-in (on the chain and tools of phase 32)
+- [ ] OAuth 2.0 with scopes on the API Pix (stage 2): the access token and its scopes (`cob.read`, `cob.write`, ...) on top of the certificate identity below; the mTLS half is done
 - [x] Fixes of the findings that need no identity: H1, H2, G5, K1, J4, C1 and J3; see `docs/reviews/2026-12-15-phase-8-independent-fixes.md`
 - [x] Object-level authorization on the 8 gRPC methods that carry an object id and no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `ContestPayment`, `GetContest`, `CancelContest`, `GetScheduledPayment`, `CancelScheduledPayment`): the object says which account it belongs to (`grpcapi.Owners`), and the same `Authorize` of phase 27 decides. An unknown id is refused like an object of someone else. Every gRPC method is now covered; the actor is still the `x-customer-id` stand-in, so a caller that names no actor still passes until `WALLET_REQUIRE_ACTOR` is the default
-- [ ] Real authentication in the wallet: an identity the caller cannot forge (replaces `x-customer-id` and `X-Account-Id`), `WALLET_REQUIRE_ACTOR` on by default with an opt-out for `make up`/`make sim`, and the exploit tests of A1 to A5 and L1 turned into refusal tests (closes the BOLA findings of phase 7)
-- [ ] A local-dev switch to keep `make up`/`make sim` working without certificates (phase 32 builds it: `PKI_MODE=off`)
+- [x] Real authentication in the wallet, as built (spec `docs/superpowers/specs/2026-12-19-wallet-mtls-identity-design.md`, findings in `docs/reviews/2026-12-19-phase-8-wallet-mtls.md`): with `WALLET_SERVER_MTLS=on` the gRPC API and the API Pix require a client certificate of the simulated PKI (purpose `cli`, principal in a URI SAN), the actor comes from it and the headers decide nothing; an operator certificate is allowed on every account. Planned as: an identity the caller cannot forge (replaces `x-customer-id` and `X-Account-Id`), `WALLET_REQUIRE_ACTOR` on by default with an opt-out for `make up`/`make sim`, and the exploit tests of A1 to A5 and L1 turned into refusal tests (closes the BOLA findings of phase 7)
+- [x] A local-dev switch: `WALLET_SERVER_MTLS` is `off` by default (the header mode, with `WALLET_REQUIRE_ACTOR` as before); `make e2e` and `make sim` turn it on with the certificates of `make pki-wallet`
 
 ## Phase 9: Key claims and portability (planned)
 
