@@ -89,3 +89,24 @@ func TestCustomersOfADatabaseSeededBeforeThemAreNotDuplicated(t *testing.T) {
 		t.Fatalf("customers = %d, accesses = %d, owners of the joint account = %d; want 4 (the 3 migrated plus Eduarda), 6 and 2", customers, accesses, ownersOfJoint)
 	}
 }
+
+func TestTheJointAccountOfTheSeedIsHeldByAna(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.NewPool(t)
+	svc := customer.New(customer.NewPostgres(pool))
+	if err := seed.Run(ctx, customer.Ledger(pool), pixkey.NewPostgres(pool)); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Customers(ctx, svc); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]string{seed.AnaID: seed.AnaID, seed.BrunoID: seed.BrunoID, seed.PadariaID: seed.PadariaID, seed.ConjuntaID: seed.AnaID} {
+		if holder, err := svc.Holder(ctx, id); err != nil || holder.ID != want {
+			t.Errorf("holder of %s = %+v, %v; want %s", id, holder, err, want)
+		}
+	}
+	if _, err := svc.Get(ctx, seed.ConjuntaID); !errors.Is(err, customer.ErrNotFound) {
+		t.Errorf("the joint account got a customer of its own (%v); Ana holds it", err)
+	}
+}

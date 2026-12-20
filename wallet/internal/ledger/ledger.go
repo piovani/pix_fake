@@ -31,6 +31,9 @@ var (
 // keeps its columns.
 type Holders interface {
 	HolderOf(ctx context.Context, accountID string) (name, taxID string, found bool, err error)
+	// OpenHolder makes holderID the owner and holder of a new account; empty makes a customer with the account's id from
+	// name and taxID. A holderID that names no customer is an error.
+	OpenHolder(ctx context.Context, accountID, holderID, name, taxID string) error
 }
 
 // Branch and Number match what the DICT holds, so the wallet recognizes its own keys.
@@ -40,8 +43,11 @@ type Account struct {
 	Number     string
 	HolderName string
 	TaxID      string
-	Type       string        // CACC (the default), SVGS or TRAN
-	Status     AccountStatus // Active when opened
+	// HolderID is the customer that holds the account, on Open, when a Holders is set: empty makes a new customer with the
+	// account's id from HolderName and TaxID. It is not read back (the holder comes from Holders).
+	HolderID string
+	Type     string        // CACC (the default), SVGS or TRAN
+	Status   AccountStatus // Active when opened
 
 	// 0 means no limit.
 	ReceiveLimitCents int64
@@ -127,7 +133,17 @@ func (l *Ledger) Open(ctx context.Context, a Account) (Account, error) {
 	if isCode(err, "23505") {
 		return Account{}, ErrAccountExists
 	}
-	return a, err
+	if err != nil || l.holders == nil {
+		return a, err
+	}
+	if err := l.holders.OpenHolder(ctx, a.ID, a.HolderID, a.HolderName, a.TaxID); err != nil {
+		// The account was made a moment ago and has no entries: take it back, so a failed Open leaves nothing.
+		if _, derr := l.pool.Exec(ctx, `DELETE FROM accounts WHERE id = $1`, a.ID); derr != nil {
+			return Account{}, errors.Join(err, derr)
+		}
+		return Account{}, err
+	}
+	return a, nil
 }
 
 func (l *Ledger) Account(ctx context.Context, accountID string) (Account, error) {
