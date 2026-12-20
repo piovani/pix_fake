@@ -208,3 +208,27 @@ func (h holders) HolderOf(ctx context.Context, accountID string) (string, string
 func Ledger(pool *pgxpool.Pool) *ledger.Ledger {
 	return ledger.New(pool).WithHolders(LedgerHolders(New(NewPostgres(pool))))
 }
+
+func (h holders) OpenHolder(ctx context.Context, accountID, holderID, name, taxID string) error {
+	return h.s.openHolder(ctx, accountID, holderID, name, taxID)
+}
+
+// openHolder is what ledger.Open asks for a new account: without a holder it makes the customer from the account's own
+// data (the same id, as the migration of phase 27 did) and, either way, makes it the account's first owner, so it is the
+// holder. The data is the account's and is not validated again here.
+func (s *Service) openHolder(ctx context.Context, accountID, holderID, name, taxID string) error {
+	if holderID == "" {
+		holderID = accountID
+		kind := Person
+		if cnpj.MatchString(taxID) {
+			kind = Company
+		}
+		if _, err := s.store.Insert(ctx, Customer{ID: holderID, Kind: kind, Name: strings.TrimSpace(name), TaxID: taxID}); err != nil && !errors.Is(err, ErrInvalid) {
+			return err
+		}
+	}
+	if _, err := s.Get(ctx, holderID); err != nil {
+		return err
+	}
+	return s.Grant(ctx, Access{AccountID: accountID, CustomerID: holderID, Role: Owner})
+}

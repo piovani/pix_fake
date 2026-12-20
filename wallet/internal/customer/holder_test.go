@@ -122,7 +122,8 @@ func TestTheLedgerReadsTheHolderThroughTheCustomer(t *testing.T) {
 	ctx := context.Background()
 	svc := New(NewPostgres(pool))
 	accounts := ledger.New(pool).WithHolders(LedgerHolders(svc))
-	if _, err := accounts.Open(ctx, ledger.Account{ID: jointID, Branch: "0001", Number: "00000001", HolderName: "old name", TaxID: cpfBru}); err != nil {
+	// an account of the old shape: opened by a ledger that knows no holders, so it has no customer of its own
+	if _, err := ledger.New(pool).Open(ctx, ledger.Account{ID: jointID, Branch: "0001", Number: "00000001", HolderName: "old name", TaxID: cpfBru}); err != nil {
 		t.Fatal(err)
 	}
 	ana, err := svc.Create(ctx, Customer{Kind: Person, Name: "Ana Souza", TaxID: cpfAna})
