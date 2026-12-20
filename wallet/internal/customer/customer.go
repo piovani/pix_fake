@@ -190,7 +190,7 @@ func allows(role Role, action Action) bool {
 	return false
 }
 
-// LedgerHolders is the Service as the ledger reads holders from it: ledger.New(pool).WithHolders(customer.LedgerHolders(svc)).
+// LedgerHolders is the Service as the ledger reads holders from it: ledger.New(pool, customer.LedgerHolders(svc)).
 func LedgerHolders(s *Service) ledger.Holders { return holders{s} }
 
 type holders struct{ s *Service }
@@ -206,7 +206,7 @@ func (h holders) HolderOf(ctx context.Context, accountID string) (string, string
 // Ledger is the ledger on pool whose accounts carry the holder the customer module names, which is how every binary
 // should open it.
 func Ledger(pool *pgxpool.Pool) *ledger.Ledger {
-	return ledger.New(pool).WithHolders(LedgerHolders(New(NewPostgres(pool))))
+	return ledger.New(pool, LedgerHolders(New(NewPostgres(pool))))
 }
 
 func (h holders) OpenHolder(ctx context.Context, accountID, holderID, name, taxID string) error {

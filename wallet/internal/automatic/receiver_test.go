@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
@@ -46,7 +47,7 @@ type receiverFixture struct {
 func newReceiverFixture(t *testing.T) *receiverFixture {
 	t.Helper()
 	pool := dbtest.NewPool(t)
-	accounts := ledger.New(pool)
+	accounts := customer.Ledger(pool)
 	ctx := context.Background()
 	for _, a := range []ledger.Account{
 		{ID: padariaID, Branch: "0001", Number: "00345678", HolderName: "Padaria Pão Quente Ltda", TaxID: padariaCNPJ},

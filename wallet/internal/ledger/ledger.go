@@ -26,9 +26,8 @@ var (
 	ErrAccountNotActive    = errors.New("ledger: account not active")
 )
 
-// Holders says who the holder of an account is. The ledger asks it on every read of an account, so the name and the tax id of
-// an Account come from the customer and not from the account's own columns; an account the Holders knows nothing about
-// keeps its columns.
+// Holders says who the holder of an account is. The ledger asks it on every read of an account: the name and the tax id of an
+// Account come from the customer, the accounts table keeps neither.
 type Holders interface {
 	HolderOf(ctx context.Context, accountID string) (name, taxID string, found bool, err error)
 	// OpenHolder makes holderID the owner and holder of a new account; empty makes a customer with the account's id from
@@ -43,7 +42,7 @@ type Account struct {
 	Number     string
 	HolderName string
 	TaxID      string
-	// HolderID is the customer that holds the account, on Open, when a Holders is set: empty makes a new customer with the
+	// HolderID is the customer that holds the account, on Open: empty makes a new customer with the
 	// account's id from HolderName and TaxID. It is not read back (the holder comes from Holders).
 	HolderID string
 	Type     string        // CACC (the default), SVGS or TRAN
@@ -100,20 +99,11 @@ type Ledger struct {
 	holders Holders
 }
 
-func New(pool *pgxpool.Pool) *Ledger { return &Ledger{pool: pool} }
+// New is a ledger that reads the holder of the accounts it returns from holders, and opens the holder of the accounts it makes.
+func New(pool *pgxpool.Pool, holders Holders) *Ledger { return &Ledger{pool: pool, holders: holders} }
 
-// WithHolders is a ledger that reads the holder of the accounts it returns from h.
-func (l *Ledger) WithHolders(h Holders) *Ledger {
-	c := *l
-	c.holders = h
-	return &c
-}
-
-// withHolder replaces the holder columns of a with the customer's, when there is one.
+// withHolder sets the name and the tax id of a from its holder, when it has one.
 func (l *Ledger) withHolder(ctx context.Context, a Account) (Account, error) {
-	if l.holders == nil {
-		return a, nil
-	}
 	name, taxID, found, err := l.holders.HolderOf(ctx, a.ID)
 	if err != nil {
 		return Account{}, err
@@ -126,14 +116,14 @@ func (l *Ledger) withHolder(ctx context.Context, a Account) (Account, error) {
 
 func (l *Ledger) Open(ctx context.Context, a Account) (Account, error) {
 	err := l.pool.QueryRow(ctx, `
-		INSERT INTO accounts (id, branch, number, holder_name, tax_id, account_type)
-		VALUES (COALESCE(NULLIF($1, '')::uuid, gen_random_uuid()), $2, $3, $4, $5, COALESCE(NULLIF($6, ''), 'CACC'))
+		INSERT INTO accounts (id, branch, number, account_type)
+		VALUES (COALESCE(NULLIF($1, '')::uuid, gen_random_uuid()), $2, $3, COALESCE(NULLIF($4, ''), 'CACC'))
 		RETURNING id, account_type, status, COALESCE(receive_limit_cents, 0), created_at`,
-		strings.ToLower(a.ID), a.Branch, a.Number, a.HolderName, a.TaxID, a.Type).Scan(&a.ID, &a.Type, &a.Status, &a.ReceiveLimitCents, &a.OpenedAt)
+		strings.ToLower(a.ID), a.Branch, a.Number, a.Type).Scan(&a.ID, &a.Type, &a.Status, &a.ReceiveLimitCents, &a.OpenedAt)
 	if isCode(err, "23505") {
 		return Account{}, ErrAccountExists
 	}
-	if err != nil || l.holders == nil {
+	if err != nil {
 		return a, err
 	}
 	if err := l.holders.OpenHolder(ctx, a.ID, a.HolderID, a.HolderName, a.TaxID); err != nil {
@@ -149,8 +139,8 @@ func (l *Ledger) Open(ctx context.Context, a Account) (Account, error) {
 func (l *Ledger) Account(ctx context.Context, accountID string) (Account, error) {
 	var a Account
 	err := l.pool.QueryRow(ctx, `
-		SELECT id, branch, number, holder_name, tax_id, account_type, status, COALESCE(receive_limit_cents, 0), created_at FROM accounts WHERE id = $1`,
-		strings.ToLower(accountID)).Scan(&a.ID, &a.Branch, &a.Number, &a.HolderName, &a.TaxID, &a.Type, &a.Status, &a.ReceiveLimitCents, &a.OpenedAt)
+		SELECT id, branch, number, account_type, status, COALESCE(receive_limit_cents, 0), created_at FROM accounts WHERE id = $1`,
+		strings.ToLower(accountID)).Scan(&a.ID, &a.Branch, &a.Number, &a.Type, &a.Status, &a.ReceiveLimitCents, &a.OpenedAt)
 	if errors.Is(err, pgx.ErrNoRows) || isCode(err, "22P02") {
 		return Account{}, ErrAccountNotFound
 	}
@@ -198,8 +188,8 @@ func notSpendable(ctx context.Context, tx pgx.Tx, accountID string) error {
 func (l *Ledger) AccountByNumber(ctx context.Context, branch, number string) (Account, error) {
 	var a Account
 	err := l.pool.QueryRow(ctx, `
-		SELECT id, branch, number, holder_name, tax_id, account_type, status, COALESCE(receive_limit_cents, 0), created_at FROM accounts WHERE branch = $1 AND number = $2`,
-		branch, number).Scan(&a.ID, &a.Branch, &a.Number, &a.HolderName, &a.TaxID, &a.Type, &a.Status, &a.ReceiveLimitCents, &a.OpenedAt)
+		SELECT id, branch, number, account_type, status, COALESCE(receive_limit_cents, 0), created_at FROM accounts WHERE branch = $1 AND number = $2`,
+		branch, number).Scan(&a.ID, &a.Branch, &a.Number, &a.Type, &a.Status, &a.ReceiveLimitCents, &a.OpenedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrAccountNotFound
 	}
