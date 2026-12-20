@@ -113,8 +113,9 @@ func main() {
 	}()
 
 	customers := customer.New(customer.NewPostgres(pool))
-	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()), grpcapi.Authorization(customers, cfg.RequireActor))
-	grpcapi.RegisterContests(srv, med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone}))
+	contests := med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone})
+	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()), grpcapi.Authorization(customers, grpcapi.NewOwners(payments, contests, schedules), cfg.RequireActor))
+	grpcapi.RegisterContests(srv, contests)
 	grpcapi.RegisterSchedules(srv, schedules)
 	grpcapi.RegisterAutomatic(srv, auto)
 
