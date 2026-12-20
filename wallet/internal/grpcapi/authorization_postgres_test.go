@@ -33,7 +33,7 @@ func TestTheCustomerModuleDecidesWhoReadsWhichBalance(t *testing.T) {
 		t.Fatal(err)
 	}
 	lis := bufconn.Listen(1 << 20)
-	srv := grpcapi.New(accounts, nil, nil, grpcapi.Authorization(customers, true))
+	srv := grpcapi.New(accounts, nil, nil, grpcapi.Authorization(customers, nil, true))
 	go srv.Serve(lis)
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("passthrough:///bufnet",

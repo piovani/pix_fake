@@ -190,7 +190,8 @@ a local-dev switch that still runs without certificates.
 - [ ] XML digital signatures (XMLDSig) on the DICT and SPI messages: **moved to phase 32**
 - [ ] OAuth 2.0 over mTLS on the API Pix, replacing the `X-Account-Id` stand-in (on the chain and tools of phase 32)
 - [x] Fixes of the findings that need no identity: H1, H2, G5, K1, J4, C1 and J3; see `docs/reviews/2026-12-15-phase-8-independent-fixes.md`
-- [ ] Real authentication and object-level authorization in the wallet (closes the BOLA findings of phase 7: A1 to A5, L1), after phase 27
+- [x] Object-level authorization on the 8 gRPC methods that carry an object id and no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `ContestPayment`, `GetContest`, `CancelContest`, `GetScheduledPayment`, `CancelScheduledPayment`): the object says which account it belongs to (`grpcapi.Owners`), and the same `Authorize` of phase 27 decides. An unknown id is refused like an object of someone else. Every gRPC method is now covered; the actor is still the `x-customer-id` stand-in, so a caller that names no actor still passes until `WALLET_REQUIRE_ACTOR` is the default
+- [ ] Real authentication in the wallet: an identity the caller cannot forge (replaces `x-customer-id` and `X-Account-Id`), `WALLET_REQUIRE_ACTOR` on by default with an opt-out for `make up`/`make sim`, and the exploit tests of A1 to A5 and L1 turned into refusal tests (closes the BOLA findings of phase 7)
 - [ ] A local-dev switch to keep `make up`/`make sim` working without certificates (phase 32 builds it: `PKI_MODE=off`)
 
 ## Phase 9: Key claims and portability (planned)

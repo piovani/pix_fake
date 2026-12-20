@@ -41,25 +41,75 @@ var methodActions = map[string]customer.Action{
 	"/wallet.v1.ScheduleService/ListScheduledPayments":  customer.Read,
 }
 
-var methodsWithoutAnAccount = map[string]bool{
-	"/wallet.v1.ContestService/ContestPayment":          true,
-	"/wallet.v1.ContestService/GetContest":              true,
-	"/wallet.v1.ContestService/CancelContest":           true,
-	"/wallet.v1.PaymentService/CreatePayment":           true,
-	"/wallet.v1.PaymentService/GetPayment":              true,
-	"/wallet.v1.PaymentService/ReturnPayment":           true,
-	"/wallet.v1.ScheduleService/GetScheduledPayment":    true,
-	"/wallet.v1.ScheduleService/CancelScheduledPayment": true,
+// ObjectKind names what an id in a request points at, for the methods that carry an object and not an account.
+type ObjectKind string
+
+const (
+	PaymentObject    ObjectKind = "payment"
+	ResolutionObject ObjectKind = "resolution"
+	ContestObject    ObjectKind = "contest"
+	ScheduleObject   ObjectKind = "schedule"
+	OccurrenceObject ObjectKind = "occurrence"
+)
+
+// ErrUnknownObject is what Owners answers for an id that points at nothing.
+var ErrUnknownObject = errors.New("unknown object")
+
+// Owners tells which account an object belongs to, so a method that carries only an object id is authorized against
+// the account of that object and not against one the caller names.
+type Owners interface {
+	OwnerOf(ctx context.Context, kind ObjectKind, id string) (accountID string, err error)
+}
+
+// methodObjects are the methods whose request carries an object id and no account id: the object says whose it is.
+var methodObjects = map[string]struct {
+	action customer.Action
+	object func(req any) (ObjectKind, string)
+}{
+	"/wallet.v1.ContestService/ContestPayment": {customer.Manage, func(r any) (ObjectKind, string) {
+		return PaymentObject, r.(interface{ GetPaymentId() string }).GetPaymentId()
+	}},
+	"/wallet.v1.ContestService/GetContest": {customer.Read, func(r any) (ObjectKind, string) {
+		return ContestObject, r.(interface{ GetContestId() string }).GetContestId()
+	}},
+	"/wallet.v1.ContestService/CancelContest": {customer.Manage, func(r any) (ObjectKind, string) {
+		return ContestObject, r.(interface{ GetContestId() string }).GetContestId()
+	}},
+	"/wallet.v1.PaymentService/CreatePayment": {customer.Pay, func(r any) (ObjectKind, string) {
+		return ResolutionObject, r.(interface{ GetResolutionId() string }).GetResolutionId()
+	}},
+	"/wallet.v1.PaymentService/GetPayment": {customer.Read, func(r any) (ObjectKind, string) {
+		return PaymentObject, r.(interface{ GetPaymentId() string }).GetPaymentId()
+	}},
+	"/wallet.v1.PaymentService/ReturnPayment": {customer.Pay, func(r any) (ObjectKind, string) {
+		return PaymentObject, r.(interface{ GetPaymentId() string }).GetPaymentId()
+	}},
+	"/wallet.v1.ScheduleService/GetScheduledPayment": {customer.Read, func(r any) (ObjectKind, string) {
+		return ScheduleObject, r.(interface{ GetScheduledPaymentId() string }).GetScheduledPaymentId()
+	}},
+	"/wallet.v1.ScheduleService/CancelScheduledPayment": {customer.Manage, func(r any) (ObjectKind, string) {
+		c := r.(interface {
+			GetScheduledPaymentId() string
+			GetOccurrenceId() string
+		})
+		if c.GetOccurrenceId() != "" {
+			return OccurrenceObject, c.GetOccurrenceId()
+		}
+		return ScheduleObject, c.GetScheduledPaymentId()
+	}},
 }
 
 type accountRequest interface{ GetAccountId() string }
-
 type amountRequest interface{ GetAmountCents() int64 }
 
-func AuthorizationInterceptor(a Authorizer, require bool) grpc.UnaryServerInterceptor {
+// AuthorizationInterceptor asks a whether the actor named in the request's metadata may do what the method does on the
+// account it reaches: the account the request names or, for a method that carries an object id, the account of that
+// object. Without an actor the call goes on, unless require is set.
+func AuthorizationInterceptor(a Authorizer, owners Owners, require bool) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
-		action, covered := methodActions[info.FullMethod]
-		if !covered {
+		action, onAccount := methodActions[info.FullMethod]
+		object, onObject := methodObjects[info.FullMethod]
+		if !onAccount && !onObject {
 			return next(ctx, req)
 		}
 		var actor string
@@ -75,7 +125,23 @@ func AuthorizationInterceptor(a Authorizer, require bool) grpc.UnaryServerInterc
 			return next(ctx, req)
 		}
 		var account string
-		if r, ok := req.(accountRequest); ok {
+		if onObject {
+			action = object.action
+			if owners == nil {
+				slog.ErrorContext(ctx, "authorize", "err", "no owners wired for a method that carries an object", "method", info.FullMethod)
+				return nil, status.Error(codes.Internal, "internal error")
+			}
+			kind, id := object.object(req)
+			owner, err := owners.OwnerOf(ctx, kind, id)
+			switch {
+			case errors.Is(err, ErrUnknownObject):
+				return nil, denied() // the same answer as an object of another customer
+			case err != nil:
+				slog.ErrorContext(ctx, "authorize", "err", err)
+				return nil, status.Error(codes.Internal, "internal error")
+			}
+			account = owner
+		} else if r, ok := req.(accountRequest); ok {
 			account = r.GetAccountId()
 		}
 		var amount int64
@@ -84,7 +150,7 @@ func AuthorizationInterceptor(a Authorizer, require bool) grpc.UnaryServerInterc
 		}
 		switch err := a.Authorize(ctx, actor, account, action, amount); {
 		case errors.Is(err, customer.ErrDenied):
-			return nil, status.Error(codes.PermissionDenied, "access denied")
+			return nil, denied()
 		case err != nil:
 			slog.ErrorContext(ctx, "authorize", "err", err)
 			return nil, status.Error(codes.Internal, "internal error")
@@ -93,6 +159,8 @@ func AuthorizationInterceptor(a Authorizer, require bool) grpc.UnaryServerInterc
 	}
 }
 
-func Authorization(a Authorizer, require bool) grpc.ServerOption {
-	return grpc.ChainUnaryInterceptor(AuthorizationInterceptor(a, require))
+func denied() error { return status.Error(codes.PermissionDenied, "access denied") }
+
+func Authorization(a Authorizer, owners Owners, require bool) grpc.ServerOption {
+	return grpc.ChainUnaryInterceptor(AuthorizationInterceptor(a, owners, require))
 }
