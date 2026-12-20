@@ -14,9 +14,19 @@
 [![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 [![ISO 20022](https://img.shields.io/badge/ISO%2020022-pacs%20%C2%B7%20camt%20%C2%B7%20trck-6a737d)](mock/spi/README.md#messages)
 
-A Pix wallet built against mocks of the Bacen infrastructure. Only regulated participants can reach the real Pix, so
-this repo mocks the **DICT** (key directory and MED) and the **SPI** (settlement) with the contracts Bacen documents.
-The wallet talks to them as it would to the real thing: going live is a config change.
+A Pix sandbox in Go: local mocks of Bacen's **DICT** (key directory and MED) and **SPI** (settlement), built from the
+same ISO 20022 and DICT API contracts the real infrastructure uses, plus a reference wallet that talks to them like any
+other participant would. Only regulated institutions can reach the real Pix, so this is how you build and test a Pix
+participant without being one. The wallet's client code points at these mocks today; pointing it at the real Bacen
+endpoints would still mean dealing with ICP-Brasil certificates, real settlement and the simplifications listed below
+— see [What is simplified](#what-is-simplified).
+
+### Why / who this is for
+
+If you are building something that talks to Pix — a wallet, a PSP's core, a reconciliation job, a client library —
+you cannot reach Bacen's real DICT and SPI without being a registered participant. This repo gives you a local,
+scriptable stand-in for both, with the same request/response shapes, so you can develop and test against realistic
+behavior (including faults, timeouts and the SPI's test-account outcomes) before ever touching production access.
 
 | Part | What | Docs |
 |------|------|------|
@@ -39,18 +49,26 @@ participant against the mocks) · [roadmap](docs/roadmap.md) (plan and decisions
 
 ## Running
 
-Needs Go 1.27.3+ and Docker.
+Needs Go 1.27+ and Docker.
 
 ```sh
-make up                # mocks, the wallet's database and Grafana
-cd wallet
-go run ./cmd/api       # gRPC on :9090
-go run ./cmd/worker    # in another terminal
-make down
+make demo               # mocks, the wallet's database, Grafana, the wallet and the simulator — one command
+```
+
+Open http://localhost:8090. The first run takes a few minutes (Docker has to pull and build images, and Grafana's own
+startup check waits up to 3 minutes). `Ctrl-C` stops the wallet and the simulator; `make down` stops the rest.
+
+`make demo` is `make up` (mocks, wallet database, Grafana) followed by `make sim` (wallet API, worker and simulator);
+run them separately if you want the mocks up without the wallet, or to restart only the wallet side:
+
+```sh
+make up                 # mocks, the wallet's database and Grafana
+make sim                # wallet API + worker + simulator on :8090
 ```
 
 | Target | |
 |--------|-|
+| `make demo` | everything in one command (see above) |
 | `make sim` | wallet API + worker + simulator on :8090 (after `make up`) |
 | `make setup` / `make reset` | only the mocks, seeded / back to the seed |
 | `make check` | closing test against `make setup` |
@@ -95,8 +113,9 @@ the SPI's outcomes and the warnings and errors with their traces.
 ## What is simplified
 
 No ICP-Brasil certificates or XML signatures, and no mTLS unless `PKI_MODE=on make setup` (the DICT and SPI mocks then
-require a simulated client certificate, see their READMEs; the default stays `off` until the wallet's client side, phase 32.9): the caller is `X-Participant-ISPB` (DICT) or the `{ispb}` in the
-path (SPI). No real settlement or liquidity. Each mock lists its own simplifications.
+require a simulated client certificate, see their READMEs; the default stays `off` until the wallet also speaks mTLS
+as a client): the caller is `X-Participant-ISPB` (DICT) or the `{ispb}` in the path (SPI). No real settlement or
+liquidity. Each mock lists its own simplifications.
 
 ## Layout
 
