@@ -46,13 +46,17 @@ type Config struct {
 	STAURL        string
 	BacenRefresh  time.Duration
 	// The wallet's own servers (gRPC and API Pix) over mTLS (phase 8): ServerMTLS "on" serves them with the server
-	// certificate ServerCertFile/ServerKeyFile (a bc-channel certificate, with the intermediate behind it), requires a
+	// certificate ServerCertFile/ServerKeyFile (a qrc certificate, with the intermediate behind it), requires a
 	// client certificate (a CERTCLI) from the root in TLSRootsFile, and takes the actor from it; "off" keeps the header
 	// identity (RequireActor). PKIEnv is the environment letter a client certificate must carry, "t" or "p".
 	ServerMTLS     string
 	ServerCertFile string
 	ServerKeyFile  string
 	PKIEnv         string
+	// With ServerMTLS on, the API Pix (/api/) listens on HTTPAddr over TLS and the public locations of the QR codes (/qr/),
+	// which payers read with no certificate, listen on QRAddr in plain HTTP (until they get a CERTQRC, phase 32.10);
+	// PublicHost is then the host of QRAddr. Empty with ServerMTLS off: one listener serves both.
+	QRAddr string
 	// Pix Agendado: how often the worker looks for due payments, and from what time of day (HH:MM in Brasília) it
 	// executes those of the day. AllowToday lets a payment be scheduled for today, only for tests: with RunAt 00:00
 	// the worker executes it at its next look.
@@ -102,6 +106,7 @@ func Load() Config {
 		ServerCertFile:   os.Getenv("WALLET_SERVER_CERT"),
 		ServerKeyFile:    os.Getenv("WALLET_SERVER_KEY"),
 		PKIEnv:           env("WALLET_PKI_ENV", "t"),
+		QRAddr:           os.Getenv("WALLET_QR_ADDR"),
 
 		ScheduleEvery:      duration("WALLET_SCHEDULE_EVERY", time.Minute),
 		ScheduleRunAt:      env("WALLET_SCHEDULE_RUN_AT", "06:00"),
@@ -127,7 +132,7 @@ func (c Config) CheckServerMTLS() error {
 	default:
 		return fmt.Errorf("WALLET_SERVER_MTLS is on or off, not %q", c.ServerMTLS)
 	}
-	for name, value := range map[string]string{"WALLET_SERVER_CERT": c.ServerCertFile, "WALLET_SERVER_KEY": c.ServerKeyFile, "WALLET_TLS_ROOTS": c.TLSRootsFile} {
+	for name, value := range map[string]string{"WALLET_SERVER_CERT": c.ServerCertFile, "WALLET_SERVER_KEY": c.ServerKeyFile, "WALLET_TLS_ROOTS": c.TLSRootsFile, "WALLET_QR_ADDR": c.QRAddr} {
 		if value == "" {
 			return fmt.Errorf("%s is required with WALLET_SERVER_MTLS=on", name)
 		}
