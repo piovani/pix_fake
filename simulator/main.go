@@ -89,7 +89,7 @@ func main() {
 	}
 	defer conn.Close()
 
-	sim := newSim(cfg, conn, newHTTPClient(tc))
+	sim := newSim(cfg, conn, newHTTPClient(tc, cfg.PixAPI))
 	static, _ := fs.Sub(web, "web")
 	mux := http.NewServeMux()
 	sim.routes(mux)

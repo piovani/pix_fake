@@ -3,9 +3,13 @@ package e2e
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -79,12 +83,63 @@ func dialWallet(t *testing.T, who string) *grpc.ClientConn {
 	return conn
 }
 
-// httpClient is the HTTP client of who for the API Pix ("" presents no certificate).
-func httpClient(t *testing.T, who string) *http.Client {
+// rawHTTPClient is the HTTP client of who for the API Pix with no token ("" presents no certificate).
+func rawHTTPClient(t *testing.T, who string) *http.Client {
 	t.Helper()
 	c := &http.Client{Transport: &http.Transport{TLSClientConfig: clientTLS(t, who)}}
 	t.Cleanup(c.CloseIdleConnections)
 	return c
+}
+
+// httpClient is the HTTP client of who for the API Pix ("" presents no certificate). Over mTLS it calls with the bearer token
+// the wallet issues to the certificate (OAuth 2.0 client credentials), asked for on the first call.
+func httpClient(t *testing.T, who string) *http.Client {
+	t.Helper()
+	c := rawHTTPClient(t, who)
+	if who != "" && os.Getenv("WALLET_E2E_CERT_DIR") != "" {
+		c.Transport = &bearerTransport{base: c.Transport}
+	}
+	return c
+}
+
+// bearerTransport asks for a token at the host of the first request and adds it to every request.
+type bearerTransport struct {
+	base  http.RoundTripper
+	mu    sync.Mutex
+	token string
+}
+
+func (b *bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	b.mu.Lock()
+	if b.token == "" {
+		tokenReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, req.URL.Scheme+"://"+req.URL.Host+"/oauth/token",
+			strings.NewReader("grant_type=client_credentials"))
+		if err != nil {
+			b.mu.Unlock()
+			return nil, err
+		}
+		tokenReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := b.base.RoundTrip(tokenReq)
+		if err != nil {
+			b.mu.Unlock()
+			return nil, err
+		}
+		var out struct {
+			AccessToken string `json:"access_token"`
+		}
+		err = json.NewDecoder(resp.Body).Decode(&out)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK || out.AccessToken == "" {
+			b.mu.Unlock()
+			return nil, fmt.Errorf("no access token: %d, %v", resp.StatusCode, err)
+		}
+		b.token = out.AccessToken
+	}
+	token := b.token
+	b.mu.Unlock()
+	r := req.Clone(req.Context())
+	r.Header.Set("Authorization", "Bearer "+token)
+	return b.base.RoundTrip(r)
 }
 
 // asCustomer is e with its gRPC and API Pix clients bound to the certificate of customer-<name>.

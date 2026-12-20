@@ -87,7 +87,7 @@ func TestTheHTTPTransportPresentsTheCertificate(t *testing.T) {
 	tc, err := tlsConfig(cfg)
 	must(t, err)
 
-	client := newHTTPClient(tc)
+	client := newHTTPClient(tc, "https://wallet.test")
 
 	if client.Timeout == 0 || client.Transport == nil {
 		t.Errorf("client = %+v; want a timeout and a transport", client)

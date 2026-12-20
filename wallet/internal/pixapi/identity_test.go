@@ -12,6 +12,7 @@ import (
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/identity"
 	"pixfake/wallet/internal/identity/identitytest"
+	"pixfake/wallet/internal/oauth"
 )
 
 // grants maps a customer to the one account it owns.
@@ -28,9 +29,13 @@ type mtlsFixture struct {
 	*fixture
 	chain *identitytest.Chain
 	srv   *httptest.Server
+	certs map[string]*tls.Certificate
 }
 
-func newMTLSFixture(t *testing.T) *mtlsFixture {
+func newMTLSFixture(t *testing.T) *mtlsFixture { return newMTLSFixtureWith(t, nil) }
+
+// newMTLSFixtureWith is the fixture with the API behind the bearer tokens of issuer, when it is not nil.
+func newMTLSFixtureWith(t *testing.T, issuer *oauth.Issuer) *mtlsFixture {
 	t.Helper()
 	f := newTwoAccountFixture()
 	chain := identitytest.New(t)
@@ -39,7 +44,11 @@ func newMTLSFixture(t *testing.T) *mtlsFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.h = New(f.charges, f.payments, []byte(`{"keys":[]}`)).WithAccounts(f.accounts).WithIdentity(v, grants{anaID: anaID, brunoID: brunoID}).Handler()
+	srvAPI := New(f.charges, f.payments, []byte(`{"keys":[]}`)).WithAccounts(f.accounts).WithIdentity(v, grants{anaID: anaID, brunoID: brunoID})
+	if issuer != nil {
+		srvAPI.WithOAuth(issuer)
+	}
+	f.h = srvAPI.Handler()
 	srv := httptest.NewUnstartedServer(f.h)
 	srv.TLS = v.TLSConfig()
 	srv.StartTLS()
@@ -73,8 +82,16 @@ func (m *mtlsFixture) do(t *testing.T, cert *tls.Certificate, method, path, body
 	return res.StatusCode, string(b), nil
 }
 
+// cert is the certificate of the principal: always the same one, as a client keeps its own.
 func (m *mtlsFixture) cert(kind, id string) *tls.Certificate {
+	if c, ok := m.certs[kind+":"+id]; ok {
+		return c
+	}
 	c := m.chain.Client(identitytest.Principal{Kind: kind, ID: id})
+	if m.certs == nil {
+		m.certs = map[string]*tls.Certificate{}
+	}
+	m.certs[kind+":"+id] = &c
 	return &c
 }
 
