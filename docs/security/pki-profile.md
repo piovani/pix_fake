@@ -38,8 +38,9 @@ Subject: `C=BR`, `O=SIMULATED - NOT ICP-BRASIL` (replacing `O=ICP-Brasil`, a dif
 | `CERTPIA` | `CPIA` | message signing (XMLDSig) | digital signature (non-repudiation allowed), **no** data encipherment | none | Vol. II 5.1; Vol. I 4.1.5 |
 | `CERTQRC` | `CQRC` | QR code site (TLS server) | digital signature, key encipherment | server authentication | Vol. II 4, 5.1 |
 | JWS signer | none | signs the payload of a dynamic QR code | digital signature | none | Vol. II 4, 5.1 |
+| `CERTCLI` | none (not uploaded to the STA) | client of the wallet's own servers: a customer or an operator (phase 8) | digital signature, key encipherment | client authentication | Ours (the manuals read state nothing for it) |
 
-One purpose per certificate; a `CERTPIC` must not verify as a `CERTPIA` and the reverse (the tool's tests check it).
+A `CERTCLI` names who it is in a single URI SAN: `urn:pixfake:customer:<uuid>` (a customer of the wallet) or `urn:pixfake:operator:<name>` (staff and tools, with `<name>` 2 to 31 characters of `a-z`, digits and `-`). It carries `OU=ISPB-<the wallet's ISPB>` and no SISBACEN code, and no other purpose carries a URI SAN. One purpose per certificate; a `CERTPIC` must not verify as a `CERTPIA` and the reverse (the tool's tests check it).
 The `CERTQRC` host is in the SAN and the CN, with no wildcard; in homologation the host ends in `-h` (Vol. II 4, 5.1). The JWS
 certificate and its whole chain go in `x5c` (Vol. II 4).
 
@@ -121,4 +122,5 @@ in `mock/spi`, `mock/dict` and the wallet, a copy in each):
 - `O=ICP-Brasil` becomes `O=SIMULATED - NOT ICP-BRASIL`, and the chain is a simulated root and one intermediate (R1).
 - No online revocation check, as in the real RSFN; the CRL is read by the STA mock (R9).
 - The QR code site and JWS certificates, which the Bacen asks from a CA known to browsers (extended validation), are issued by the same simulated chain.
+- The wallet's own servers (phase 8): the gRPC API and the API Pix require a client certificate of purpose `cli` (CERTCLI), whose URI SAN names the customer (`urn:pixfake:customer:<uuid>`) or the operator (`urn:pixfake:operator:<name>`). The real Pix API authenticates its clients with OAuth 2.0 over mTLS; here the certificate is the identity and the OAuth scopes are a later stage.
 - Time is injected into every service (`now`), never controlled from outside.

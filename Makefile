@@ -7,7 +7,7 @@ SPI_ADMIN_URL  ?= http://localhost:9081
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
-.PHONY: pki pki-clean sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
+.PHONY: pki pki-wallet pki-clean sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
 
 sim: ## the wallet's API and worker plus the simulator on :8090, against make up (see scripts/sim.sh)
 	./scripts/sim.sh
@@ -15,6 +15,8 @@ sim: ## the wallet's API and worker plus the simulator on :8090, against make up
 pki: ## make the simulated root and intermediate in .pki/ if they are not there (keys are git-ignored; see docs/security/pki-profile.md)
 	@test -f .pki/root.pem || (cd pki && go run . init --dir ../.pki)
 
+pki-wallet: pki ## issue the certificates of the wallet's own servers: the server, the operator and one per seeded customer (phase 8)
+	./scripts/pki-wallet.sh
 pki-clean: ## delete .pki/ (every simulated certificate and key)
 	rm -rf .pki
 

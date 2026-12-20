@@ -22,6 +22,7 @@ DICT_PORT="${DICT_PORT:-18080}"
 SPI_PORT="${SPI_PORT:-18081}"
 WALLET_PORT="${WALLET_PORT:-19090}"
 WALLET_HTTP_PORT="${WALLET_HTTP_PORT:-19091}"
+WALLET_QR_PORT="${WALLET_QR_PORT:-19092}"
 TIMEOUT="${PIX_E2E_TIMEOUT:-2s}"
 SCHEMA=""
 
@@ -91,8 +92,13 @@ if [ "$rc" -eq 0 ]; then
   # a charge with a due date (cobv) can be made already late, to see its fine and interest (Pix Cobrança)
   export WALLET_COBV_ALLOW_PAST_DUE=true
   if [ -n "${WALLET_COVERDIR:-}" ]; then export GOCOVERDIR="$WALLET_COVERDIR"; fi
+  # the wallet's servers require a client certificate (phase 8); the public QR code locations stay on their own port
+  (cd "$ROOT" && make -s pki-wallet >/dev/null)
+  PKI="$ROOT/.pki"
+  export WALLET_SERVER_MTLS=on WALLET_SERVER_CERT="$PKI/wallet-api-server-chain.pem" WALLET_SERVER_KEY="$PKI/keys/wallet-api-server.key" \
+    WALLET_TLS_ROOTS="$PKI/root.pem" WALLET_QR_ADDR=":$WALLET_QR_PORT"
   "$WORK/wallet-seed"
-  WALLET_GRPC_ADDR=":$WALLET_PORT" WALLET_HTTP_ADDR=":$WALLET_HTTP_PORT" WALLET_PUBLIC_HOST="localhost:$WALLET_HTTP_PORT" \
+  WALLET_GRPC_ADDR=":$WALLET_PORT" WALLET_HTTP_ADDR=":$WALLET_HTTP_PORT" WALLET_PUBLIC_HOST="localhost:$WALLET_QR_PORT" \
     WALLET_QR_LOCATION_SCHEME=http DICT_BASE_URL="http://localhost:$DICT_PORT/api/v2" SPI_BASE_URL="http://localhost:$SPI_PORT/api/v1" \
     "$WORK/wallet-api" >"$WORK/wallet.log" 2>&1 &
   pids+=("$!")
@@ -100,9 +106,11 @@ if [ "$rc" -eq 0 ]; then
     if (exec 3<>"/dev/tcp/localhost/$WALLET_PORT") 2>/dev/null; then break; fi
     sleep 0.2
   done
-  for _ in $(seq 1 50); do
-    if (exec 3<>"/dev/tcp/localhost/$WALLET_HTTP_PORT") 2>/dev/null; then break; fi
-    sleep 0.2
+  for port in "$WALLET_HTTP_PORT" "$WALLET_QR_PORT"; do
+    for _ in $(seq 1 50); do
+      if (exec 3<>"/dev/tcp/localhost/$port") 2>/dev/null; then break; fi
+      sleep 0.2
+    done
   done
   # the API has applied the migrations by now; the worker settles the payments
   DICT_BASE_URL="http://localhost:$DICT_PORT/api/v2" SPI_BASE_URL="http://localhost:$SPI_PORT/api/v1" \
@@ -110,7 +118,8 @@ if [ "$rc" -eq 0 ]; then
   pids+=("$!")
 
   echo "==> running the wallet end-to-end tests"
-  (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="http://localhost:$WALLET_HTTP_PORT" WALLET_E2E_DICT_URL="http://localhost:$DICT_PORT/api/v2" \
+  (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="http://localhost:$WALLET_QR_PORT" \
+    WALLET_E2E_CERT_DIR="$PKI" WALLET_E2E_TLS_SERVER_NAME=wallet-h WALLET_E2E_DICT_URL="http://localhost:$DICT_PORT/api/v2" \
     WALLET_E2E_SPI_URL="http://localhost:$SPI_PORT/api/v1" WALLET_E2E_BIN="$WORK" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
     go test -count=1 -v ./e2e) || rc=$?
 fi

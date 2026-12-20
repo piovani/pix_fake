@@ -30,8 +30,8 @@ const usage = `pki <command> [flags]
   crl      write the list of revoked serials, signed by the intermediate
   list     show what was issued
 
-Every command takes --dir (default .pki). sign and issue take --name and --type (pic, pia, qrc, jws, bc-channel, bc-sign),
---ispb, --sisbacen, --env (p or t, default t), --legal-name, --control, --host (qrc, bc-channel), --not-before and
+Every command takes --dir (default .pki). sign and issue take --name and --type (pic, pia, qrc, jws, bc-channel, bc-sign, cli),
+--ispb, --sisbacen, --env (p or t, default t), --legal-name, --control, --host (qrc, bc-channel), --principal (cli), --not-before and
 --not-after (RFC 3339 or YYYY-MM-DD).`
 
 type app struct {
@@ -269,6 +269,7 @@ func (a *app) sign(args []string, makeCSR bool) error {
 	fs.StringVar(&o.Name, "legal-name", "", "")
 	fs.IntVar(&o.Control, "control", 1, "")
 	fs.StringVar(&o.Host, "host", "", "")
+	fs.StringVar(&o.Principal, "principal", "", "")
 	fs.StringVar(&nb, "not-before", "", "")
 	fs.StringVar(&na, "not-after", "", "")
 	if err := fs.Parse(args); err != nil {

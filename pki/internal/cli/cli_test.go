@@ -143,6 +143,7 @@ func TestEveryTypeCanBeIssuedThroughTheTool(t *testing.T) {
 		"jws":        {"--type", "jws", "--ispb", "99000001", "--sisbacen", "1", "--legal-name", "Banco Alfa"},
 		"bc-channel": {"--type", "bc-channel", "--ispb", "00038166", "--host", "spi-h.example.com"},
 		"bc-sign":    {"--type", "bc-sign", "--ispb", "00038166", "--legal-name", "Bacen"},
+		"cli":        {"--type", "cli", "--ispb", "99000001", "--legal-name", "Ana Souza", "--principal", "urn:pixfake:customer:0a1b2c3d-0001-4000-8000-000000000001"},
 	} {
 		c.must(append([]string{"issue", "--name", name}, args...)...)
 

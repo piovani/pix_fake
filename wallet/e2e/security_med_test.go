@@ -10,29 +10,19 @@ import (
 	"pixfake/wallet/internal/seed"
 )
 
-func TestExploitL1_ACallerWithNoAccountContestsAndCancelsAPayment(t *testing.T) {
+// L1 was the finding that a caller who knew a payment id opened, read and cancelled the contest of another customer.
+func TestL1_AnotherCustomerCannotContestListOrCancelAPayment(t *testing.T) {
 	e := needMED(t)
+	needMTLS(t)
 	paid := e.paidToCarlos(t, 100)
+	bruno := e.asCustomer(t, "bruno")
 
-	res, err := e.contests.ContestPayment(ctx(t), &walletv1.ContestPaymentRequest{
-		PaymentId: paid.Id, Situation: walletv1.ContestSituation_CONTEST_SITUATION_OTHER, Details: "contested by a caller with no account", RequestId: requestID(t),
+	_, err := bruno.contests.ContestPayment(ctx(t), &walletv1.ContestPaymentRequest{
+		PaymentId: paid.Id, Situation: walletv1.ContestSituation_CONTEST_SITUATION_OTHER, Details: "contested by someone else", RequestId: requestID(t),
 	})
-	if err != nil {
-		t.Fatalf("ContestPayment with only the payment id: %v", err)
-	}
-
-	list, err := e.contests.ListContests(ctx(t), &walletv1.ListContestsRequest{AccountId: seed.AnaID})
-	if err != nil {
-		t.Fatalf("ListContests(Ana): %v", err)
-	}
-	found := false
-	for _, c := range list.Contests {
-		found = found || c.Id == res.Contest.Id
-	}
-	cancelled, err := e.contests.CancelContest(ctx(t), &walletv1.CancelContestRequest{ContestId: res.Contest.Id})
-	if !found || err != nil || cancelled.Contest.Status != walletv1.ContestStatus_CONTEST_STATUS_CANCELLED {
-		t.Fatalf("listed by Ana: %v; CancelContest: %v, %v; the finding is that the contest of Ana is opened, read and cancelled by a caller who proves nothing", found, cancelled, err)
-	}
+	wantRefused(t, "ContestPayment of Ana's payment as Bruno", err, codes.PermissionDenied)
+	_, err = bruno.contests.ListContests(ctx(t), &walletv1.ListContestsRequest{AccountId: seed.AnaID})
+	wantRefused(t, "ListContests of Ana as Bruno", err, codes.PermissionDenied)
 }
 
 func TestLDefense_ContestRulesHoldForTheStateOfThePayment(t *testing.T) {

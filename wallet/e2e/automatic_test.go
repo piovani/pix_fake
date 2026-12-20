@@ -3,13 +3,9 @@ package e2e
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	walletv1 "pixfake/wallet/gen/wallet/v1"
 	"pixfake/wallet/internal/seed"
@@ -25,12 +21,7 @@ const (
 
 func automaticClient(t *testing.T) walletv1.AutomaticServiceClient {
 	t.Helper()
-	conn, err := grpc.NewClient(os.Getenv("WALLET_E2E_GRPC_ADDR"), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	return walletv1.NewAutomaticServiceClient(conn)
+	return walletv1.NewAutomaticServiceClient(dialWallet(t, operator))
 }
 
 // mockAutomatic calls the SPI mock's control API of the Pix Automático and decodes the answer into out.
