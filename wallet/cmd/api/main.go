@@ -26,6 +26,7 @@ import (
 	"pixfake/wallet/internal/jws"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/med"
+	"pixfake/wallet/internal/oauth"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixapi"
@@ -119,7 +120,7 @@ func main() {
 			os.Exit(1)
 		}
 		grpcOptions = append(grpcOptions, grpcapi.Identity(verifier)...)
-		pixServer.WithIdentity(verifier, customers)
+		pixServer.WithIdentity(verifier, customers).WithOAuth(oauth.NewIssuer())
 		httpLis = tls.NewListener(httpLis, verifier.TLSConfig())
 		slog.Info("the servers require a client certificate", "env", cfg.PKIEnv)
 	} else {
@@ -133,14 +134,14 @@ func main() {
 			slog.Error("listen", "addr", cfg.QRAddr, "api", "qr", "err", err)
 			os.Exit(1)
 		}
-		qrWeb = &http.Server{Addr: cfg.QRAddr, Handler: onlyUnder("/qr/", handler), ReadHeaderTimeout: 5 * time.Second}
+		qrWeb = &http.Server{Addr: cfg.QRAddr, Handler: onlyUnder(handler, "/qr/"), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
 			slog.Info("listening", "addr", cfg.QRAddr, "api", "qr")
 			if err := qrWeb.Serve(qrLis); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				slog.Error("serve qr", "err", err)
 			}
 		}()
-		handler = onlyUnder("/api/", handler)
+		handler = onlyUnder(handler, "/api/", "/oauth/")
 	}
 	web := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -198,12 +199,14 @@ func flush(shutdown func(context.Context) error) {
 
 // onlyUnder serves h for the paths that start with prefix and answers 404 to the rest, so a listener carries one of the two
 // halves of the API Pix server.
-func onlyUnder(prefix string, h http.Handler) http.Handler {
+func onlyUnder(h http.Handler, prefixes ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, prefix) {
-			http.NotFound(w, r)
-			return
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(r.URL.Path, prefix) {
+				h.ServeHTTP(w, r)
+				return
+			}
 		}
-		h.ServeHTTP(w, r)
+		http.NotFound(w, r)
 	})
 }

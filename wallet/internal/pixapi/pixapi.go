@@ -23,6 +23,7 @@ import (
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/identity"
 	"pixfake/wallet/internal/ledger"
+	"pixfake/wallet/internal/oauth"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
 )
@@ -68,6 +69,8 @@ type Authorizer interface {
 type Server struct {
 	verifier    *identity.Verifier
 	authorizer  Authorizer
+	issuer      *oauth.Issuer
+	routes      []Route
 	charges     Charges
 	payments    Payments
 	accounts    Accounts
@@ -93,24 +96,45 @@ func (s *Server) WithIdentity(v *identity.Verifier, a Authorizer) *Server {
 	return s
 }
 
+// WithOAuth makes every route of /api/v2 require a bearer token of i, issued at POST /oauth/token to the holder of a client
+// certificate and bound to it, with the scope the OpenAPI names for the route. It only means something with WithIdentity: the
+// token endpoint knows the client by its certificate.
+func (s *Server) WithOAuth(i *oauth.Issuer) *Server {
+	s.issuer = i
+	return s
+}
+
+// Route is a route of /api/v2 and the OAuth scope it needs (the one of its security in the OpenAPI).
+type Route struct{ Pattern, Scope string }
+
+// handle registers h on pattern, behind the authentication and the scope.
+func (s *Server) handle(mux *http.ServeMux, pattern, scope string, h handler) {
+	s.routes = append(s.routes, Route{pattern, scope})
+	mux.HandleFunc(pattern, s.auth(scope, h))
+}
+
 // Handler serves the API at /api/v2 and the locations at /qr/v2.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("PUT /api/v2/cob/{txid}", s.auth(s.putCob))
-	mux.HandleFunc("POST /api/v2/cob", s.auth(s.postCob))
-	mux.HandleFunc("PATCH /api/v2/cob/{txid}", s.auth(s.patchCob))
-	mux.HandleFunc("GET /api/v2/cob/{txid}", s.auth(s.getCob))
-	mux.HandleFunc("GET /api/v2/cob", s.auth(s.listCob))
-	mux.HandleFunc("PUT /api/v2/cobv/{txid}", s.auth(s.putCobV))
-	mux.HandleFunc("PATCH /api/v2/cobv/{txid}", s.auth(s.patchCobV))
-	mux.HandleFunc("GET /api/v2/cobv/{txid}", s.auth(s.getCobV))
-	mux.HandleFunc("GET /api/v2/cobv", s.auth(s.listCobV))
-	mux.HandleFunc("POST /api/v2/loc", s.auth(s.postLoc))
-	mux.HandleFunc("GET /api/v2/loc/{id}", s.auth(s.getLoc))
-	mux.HandleFunc("GET /api/v2/loc", s.auth(s.listLoc))
-	mux.HandleFunc("DELETE /api/v2/loc/{id}/txid", s.auth(s.unbindLoc))
-	mux.HandleFunc("GET /api/v2/pix", s.auth(s.listPix))
-	mux.HandleFunc("GET /api/v2/pix/{e2eid}", s.auth(s.getPix))
+	s.routes = nil
+	if s.issuer != nil && s.verifier != nil {
+		mux.Handle("POST /oauth/token", s.issuer.TokenEndpoint(s.verifier))
+	}
+	s.handle(mux, "PUT /api/v2/cob/{txid}", "cob.write", s.putCob)
+	s.handle(mux, "POST /api/v2/cob", "cob.write", s.postCob)
+	s.handle(mux, "PATCH /api/v2/cob/{txid}", "cob.write", s.patchCob)
+	s.handle(mux, "GET /api/v2/cob/{txid}", "cob.read", s.getCob)
+	s.handle(mux, "GET /api/v2/cob", "cob.read", s.listCob)
+	s.handle(mux, "PUT /api/v2/cobv/{txid}", "cobv.write", s.putCobV)
+	s.handle(mux, "PATCH /api/v2/cobv/{txid}", "cobv.write", s.patchCobV)
+	s.handle(mux, "GET /api/v2/cobv/{txid}", "cobv.read", s.getCobV)
+	s.handle(mux, "GET /api/v2/cobv", "cobv.read", s.listCobV)
+	s.handle(mux, "POST /api/v2/loc", "payloadlocation.write", s.postLoc)
+	s.handle(mux, "GET /api/v2/loc/{id}", "payloadlocation.read", s.getLoc)
+	s.handle(mux, "GET /api/v2/loc", "payloadlocation.read", s.listLoc)
+	s.handle(mux, "DELETE /api/v2/loc/{id}/txid", "payloadlocation.write", s.unbindLoc)
+	s.handle(mux, "GET /api/v2/pix", "pix.read", s.listPix)
+	s.handle(mux, "GET /api/v2/pix/{e2eid}", "pix.read", s.getPix)
 	s.recurrenceRoutes(mux)
 	mux.HandleFunc("GET /qr/v2/cob/{token}", s.location)
 	mux.HandleFunc("GET /qr/v2/cobv/{token}", s.dueLocation)
@@ -149,10 +173,13 @@ func refuseNul(next http.Handler) http.Handler {
 
 type handler func(w http.ResponseWriter, r *http.Request, accountID string)
 
-func (s *Server) auth(h handler) http.HandlerFunc {
+func (s *Server) auth(scope string, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSpace(r.Header.Get(AccountHeader))
 		if s.verifier != nil {
+			if s.issuer != nil && !s.bearer(w, r, scope) {
+				return
+			}
 			if s.certified(w, r, id) {
 				h(w, r, id)
 			}
@@ -175,6 +202,30 @@ func (s *Server) auth(h handler) http.HandlerFunc {
 		}
 		h(w, r, id)
 	}
+}
+
+// bearer reports whether the request carries a token of the issuer, issued to the certificate of this connection, with scope.
+// A missing, unknown, expired or foreign token is 401 and tells which of them no more than that; a token without the scope is 403.
+func (s *Server) bearer(w http.ResponseWriter, r *http.Request, scope string) bool {
+	invalid := func() bool {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		problem(w, http.StatusUnauthorized, "NaoAutorizado", "Não autorizado", "a valid access token is required")
+		return false
+	}
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return invalid()
+	}
+	g, err := s.issuer.Verify(strings.TrimSpace(token), oauth.Thumbprint(r.TLS.PeerCertificates[0]))
+	if err != nil {
+		return invalid()
+	}
+	if !g.Has(scope) {
+		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+scope+`"`)
+		problem(w, http.StatusForbidden, "AcessoNegado", "Acesso Negado", "the access token lacks the scope "+scope)
+		return false
+	}
+	return true
 }
 
 // certified reports whether the certificate of the connection may act on account id, and answers 403 when it may not. Every

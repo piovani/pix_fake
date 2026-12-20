@@ -124,7 +124,28 @@ and the locations payers read the charges at. The spec is Bacen's OpenAPI of the
 | `GET /qr/v2/jwks` | the key that verifies the payload |
 
 Every `/api/v2` route takes the account's ID in the `X-Account-Id` header: without it the
-answer is `403` `AcessoNegado`. With `WALLET_SERVER_MTLS=on` the API Pix also requires a client certificate and the header only names the account the certificate must have access to (OAuth 2.0 scopes are stage 2 of phase 8). The locations take no account.
+answer is `403` `AcessoNegado`. With `WALLET_SERVER_MTLS=on` the API Pix also requires a client certificate and the header only names the account the certificate must have access to and every route also requires a bearer token with the scope the OpenAPI gives it (see OAuth 2.0 below). The locations take no account and no token.
+
+### OAuth 2.0 (with `WALLET_SERVER_MTLS=on`)
+
+The API Pix follows the OpenAPI's `securitySchemes.OAuth2`: client credentials, `tokenUrl` `/oauth/token`. The client is the one the
+certificate names (RFC 8705, `tls_client_auth`), so there is no client secret.
+
+```sh
+# a token for the charges only; without scope you get every scope of the API
+curl --cert operator.pem --key operator.key --cacert root.pem \
+  -d grant_type=client_credentials -d 'scope=cob.read cob.write' https://localhost:9091/oauth/token
+# {"access_token":"...","token_type":"Bearer","expires_in":3600,"scope":"cob.read cob.write"}
+curl --cert operator.pem --key operator.key --cacert root.pem -H "Authorization: Bearer $TOKEN" \
+  -H 'X-Account-Id: 0a1b2c3d-0001-4000-8000-000000000001' https://localhost:9091/api/v2/cob/$TXID
+```
+
+- A token lasts one hour and works only over the certificate it was issued to (the `x5t#S256` of RFC 8705): it is useless to anyone without the key.
+- No token, an expired one, an unknown one or one over another certificate is `401` (`WWW-Authenticate: Bearer error="invalid_token"`); a token without the scope of the route is `403` (`error="insufficient_scope"`).
+- Errors of the token endpoint are RFC 6749's: `invalid_scope`, `unsupported_grant_type`, `invalid_request` (400) and `invalid_client` (401).
+- Tokens live in the wallet's memory: a restart drops them and the clients ask again.
+- The scopes are the ones of the spec (`cob.*`, `cobv.*`, `pix.*`, `payloadlocation.*`, `rec.*`, `solicrec.*`, `cobr.*`, and the webhook and lot ones the wallet does not serve yet). A unit test checks every route against the OpenAPI.
+- `WALLET_SERVER_MTLS=off` (the default) has no tokens; `X-Account-Id` is the only identity, as before.
 
 A charge's location is `{WALLET_PUBLIC_HOST}/qr/v2/cob/{token}`, without the protocol, as the BR Code carries it. Payers
 read it over `WALLET_QR_LOCATION_SCHEME`. The payload is a compact JWS (RFC 7515) signed with RS256. Its header has `kid`
@@ -170,7 +191,7 @@ Simplifications against the real API:
 - `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
   is listed appears under `status=ATIVA`, with its new status.
 - Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`. With `https` the location client also refuses to connect to a loopback, private, link-local, CGNAT or unspecified address; with `http` it reaches the mocks on the same machine.
-- `X-Account-Id` names the account on the API Pix and, with `WALLET_SERVER_MTLS=on`, a client certificate proves who asks; there are no OAuth 2.0 scopes yet.
+- `X-Account-Id` names the account on the API Pix and, with `WALLET_SERVER_MTLS=on`, a client certificate proves who asks and a bearer token (OAuth 2.0 client credentials, bound to that certificate) carries the scopes.
 - Customers and access (phase 27): the gRPC metadata `x-customer-id` says which customer a call acts as, and the module `customer` allows or refuses it by role (owner, delegate with a ceiling, read only). It proves nothing with mTLS off; with `WALLET_SERVER_MTLS=on` the actor is the client certificate's principal and the metadata is ignored. A call without an actor still works unless `WALLET_REQUIRE_ACTOR=true` (mTLS off). The eight RPCs that take no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `GetScheduledPayment`, `CancelScheduledPayment`, `ContestPayment`, `GetContest`, `CancelContest`) are checked through the account that owns the object.
 
 | Variable | Default | |

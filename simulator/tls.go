@@ -38,9 +38,14 @@ func tlsConfig(cfg config) (*tls.Config, error) {
 	return &tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: roots, ServerName: cfg.TLSServerName, MinVersion: tls.VersionTLS12}, nil
 }
 
-// newHTTPClient is the client of the wallet's API Pix: with a TLS configuration it presents the certificate.
-func newHTTPClient(tc *tls.Config) *http.Client {
+// newHTTPClient is the client of the wallet's API Pix at pixAPI: with a TLS configuration it presents the certificate and
+// calls with the bearer token the wallet issues for it (the API Pix requires one when it requires the certificate).
+func newHTTPClient(tc *tls.Config, pixAPI string) *http.Client {
 	base := http.DefaultTransport.(*http.Transport).Clone()
 	base.TLSClientConfig = tc
-	return &http.Client{Timeout: 15 * time.Second, Transport: otelhttp.NewTransport(base)}
+	var rt http.RoundTripper = otelhttp.NewTransport(base)
+	if tc != nil {
+		rt = newTokenTransport(rt, pixAPI)
+	}
+	return &http.Client{Timeout: 15 * time.Second, Transport: rt}
 }
