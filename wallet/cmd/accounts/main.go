@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/platform/config"
 	"pixfake/wallet/internal/platform/db"
@@ -34,7 +35,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer pool.Close()
-	l := ledger.New(pool)
+	l := customer.Ledger(pool)
 
 	switch cmd {
 	case "status":

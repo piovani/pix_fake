@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"pixfake/wallet/internal/ledger"
 	"regexp"
 	"strings"
 	"time"
@@ -63,6 +65,8 @@ type Store interface {
 	Access(ctx context.Context, accountID, customerID string) (Access, bool, error)
 	OfAccount(ctx context.Context, accountID string) ([]Access, error)
 	OfCustomer(ctx context.Context, customerID string) ([]Access, error)
+	Holder(ctx context.Context, accountID string) (Customer, bool, error)
+	SetHolder(ctx context.Context, accountID, customerID string) error
 }
 
 type Service struct {
@@ -126,6 +130,29 @@ func (s *Service) Revoke(ctx context.Context, accountID, customerID string) erro
 	return s.store.Remove(ctx, accountID, customerID)
 }
 
+// Holder is the customer an account is named after to the world: the owner of its keys in the DICT, the name on its QR codes
+// and statements. It is the first OWNER the account got, until SetHolder says otherwise, and it passes to another OWNER
+// when the holder leaves or is demoted. ErrNotFound when the account has no owner.
+func (s *Service) Holder(ctx context.Context, accountID string) (Customer, error) {
+	c, found, err := s.store.Holder(ctx, accountID)
+	if err != nil {
+		return Customer{}, err
+	}
+	if !found {
+		return Customer{}, ErrNotFound
+	}
+	return c, nil
+}
+
+// SetHolder makes an OWNER of the account its holder: ErrInvalid for a customer that is not an owner, ErrNotFound for one
+// with no access at all.
+func (s *Service) SetHolder(ctx context.Context, accountID, customerID string) error {
+	if accountID == "" || customerID == "" {
+		return fmt.Errorf("%w: account and customer required", ErrInvalid)
+	}
+	return s.store.SetHolder(ctx, accountID, customerID)
+}
+
 func (s *Service) AccessOf(ctx context.Context, accountID string) ([]Access, error) {
 	return s.store.OfAccount(ctx, accountID)
 }
@@ -161,4 +188,23 @@ func allows(role Role, action Action) bool {
 		return action == Read
 	}
 	return false
+}
+
+// LedgerHolders is the Service as the ledger reads holders from it: ledger.New(pool).WithHolders(customer.LedgerHolders(svc)).
+func LedgerHolders(s *Service) ledger.Holders { return holders{s} }
+
+type holders struct{ s *Service }
+
+func (h holders) HolderOf(ctx context.Context, accountID string) (string, string, bool, error) {
+	c, err := h.s.Holder(ctx, accountID)
+	if errors.Is(err, ErrNotFound) {
+		return "", "", false, nil
+	}
+	return c.Name, c.TaxID, err == nil, err
+}
+
+// Ledger is the ledger on pool whose accounts carry the holder the customer module names, which is how every binary
+// should open it.
+func Ledger(pool *pgxpool.Pool) *ledger.Ledger {
+	return ledger.New(pool).WithHolders(LedgerHolders(New(NewPostgres(pool))))
 }

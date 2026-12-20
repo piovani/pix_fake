@@ -17,7 +17,7 @@ func TestAJointAccountPaysAndIsPaid(t *testing.T) {
 	ana, joint, bruno := e.balance(t), e.balanceOf(t, seed.ConjuntaID), e.balanceOf(t, seed.BrunoID)
 
 	toJoint := e.resolve(t, key.Key)
-	if !toJoint.BookTransfer || toJoint.Payee.Name != "Ana Souza e Bruno Lima" {
+	if !toJoint.BookTransfer || toJoint.Payee.Name != "Ana Souza" { // the holder of the account, its first owner (27.4); it used to be the account's own "Ana Souza e Bruno Lima"
 		t.Fatalf("resolution of the joint account's key: %v", toJoint)
 	}
 	in, err := e.pay(t, toJoint.ResolutionId, 300, "to the joint account")
