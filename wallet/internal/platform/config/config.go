@@ -3,6 +3,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -114,8 +115,13 @@ func env(key, fallback string) string {
 
 // duration falls back on an unset, unreadable or non-positive value.
 func duration(key string, fallback time.Duration) time.Duration {
-	d, err := time.ParseDuration(os.Getenv(key))
+	value, set := os.LookupEnv(key)
+	if !set {
+		return fallback
+	}
+	d, err := time.ParseDuration(value)
 	if err != nil || d <= 0 {
+		slog.Warn("invalid duration, using default", "key", key, "default", fallback)
 		return fallback
 	}
 	return d
@@ -123,8 +129,13 @@ func duration(key string, fallback time.Duration) time.Duration {
 
 // count falls back on an unset, unreadable or non-positive value.
 func count(key string, fallback int) int {
-	n, err := strconv.Atoi(os.Getenv(key))
+	value, set := os.LookupEnv(key)
+	if !set {
+		return fallback
+	}
+	n, err := strconv.Atoi(value)
 	if err != nil || n <= 0 {
+		slog.Warn("invalid count, using default", "key", key, "default", fallback)
 		return fallback
 	}
 	return n
