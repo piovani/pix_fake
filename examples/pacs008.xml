@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Envelope xmlns="https://www.bcb.gov.br/pi/pacs.008/1.16">
+  <AppHdr>
+    <Fr><FIId><FinInstnId><Othr><Id>99000001</Id></Othr></FinInstnId></FIId></Fr>
+    <To><FIId><FinInstnId><Othr><Id>00038166</Id></Othr></FinInstnId></FIId></To>
+    <BizMsgIdr>{message}</BizMsgIdr>
+    <MsgDefIdr>pacs.008.spi.1.16</MsgDefIdr>
+    <CreDt>{now}</CreDt>
+    <Sgntr/>
+  </AppHdr>
+  <Document>
+    <FIToFICstmrCdtTrf>
+      <GrpHdr>
+        <MsgId>{message}</MsgId>
+        <CreDtTm>{now}</CreDtTm>
+        <NbOfTxs>1</NbOfTxs>
+        <SttlmInf><SttlmMtd>CLRG</SttlmMtd></SttlmInf>
+        <PmtTpInf><InstrPrty>HIGH</InstrPrty><SvcLvl><Prtry>PAGPRI</Prtry></SvcLvl></PmtTpInf>
+      </GrpHdr>
+      <CdtTrfTxInf>
+        <PmtId><EndToEndId>{e2e}</EndToEndId></PmtId>
+        <IntrBkSttlmAmt Ccy="BRL">25.90</IntrBkSttlmAmt>
+        <AccptncDtTm>{now}</AccptncDtTm>
+        <ChrgBr>SLEV</ChrgBr>
+        <MndtRltdInf><Tp><LclInstrm><Prtry>DICT</Prtry></LclInstrm></Tp></MndtRltdInf>
+        <Dbtr><Nm>Ana Souza</Nm><Id><PrvtId><Othr><Id>52998224725</Id></Othr></PrvtId></Id></Dbtr>
+        <DbtrAcct><Id><Othr><Id>00123456</Id><Issr>0001</Issr></Othr></Id><Tp><Cd>CACC</Cd></Tp></DbtrAcct>
+        <DbtrAgt><FinInstnId><ClrSysMmbId><MmbId>99000001</MmbId></ClrSysMmbId></FinInstnId></DbtrAgt>
+        <CdtrAgt><FinInstnId><ClrSysMmbId><MmbId>{participant}</MmbId></ClrSysMmbId></FinInstnId></CdtrAgt>
+        <Cdtr><Id><PrvtId><Othr><Id>{key}</Id></Othr></PrvtId></Id></Cdtr>
+        <CdtrAcct>
+          <Id><Othr><Id>{number}</Id><Issr>{branch}</Issr></Othr></Id>
+          <Tp><Cd>CACC</Cd></Tp>
+          <Prxy><Id>{key}</Id></Prxy>
+        </CdtrAcct>
+        <Purp><Cd>IPAY</Cd></Purp>
+      </CdtTrfTxInf>
+    </FIToFICstmrCdtTrf>
+  </Document>
+</Envelope>
