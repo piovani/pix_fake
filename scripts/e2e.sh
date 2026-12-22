@@ -212,11 +212,11 @@ CTL
     go test -race -count=1 -v ./e2e) || rc=$?
 
   echo "==> running the scenarios"
-  SCN_TLS=()
-  if [ -n "$PKI" ]; then
-    SCN_TLS=(SIM_WALLET_TLS_CERT="$PKI/operator-simulator-chain.pem" SIM_WALLET_TLS_KEY="$PKI/keys/operator-simulator.key"
-      SIM_WALLET_TLS_ROOTS="$PKI/root.pem" SIM_WALLET_TLS_SERVER_NAME=wallet-h
-      SIM_PKI_DIR="$PKI" SIM_DICT_API_URL="$DICT_API" SIM_DICT_SERVER_NAME=e2e-h)
+  # the wallet takes a client certificate either way; the DICT only with the mocks in PKI mode
+  SCN_TLS=(SIM_WALLET_TLS_CERT="$PKI/operator-simulator-chain.pem" SIM_WALLET_TLS_KEY="$PKI/keys/operator-simulator.key"
+    SIM_WALLET_TLS_ROOTS="$PKI/root.pem" SIM_WALLET_TLS_SERVER_NAME=wallet-h)
+  if [ "$PKI_MODE" = "on" ]; then
+    SCN_TLS+=(SIM_PKI_DIR="$PKI" SIM_DICT_API_URL="$DICT_API" SIM_DICT_SERVER_NAME=e2e-h)
   fi
   (cd "$ROOT/simulator" && env ${SCN_TLS[@]+"${SCN_TLS[@]}"} SIM_WALLET_ADDR="localhost:$WALLET_PORT" SIM_DICT_URL="$DICT_ADMIN_URL" \
     SIM_SPI_URL="$SPI_ADMIN_URL" go test -race -count=1 -v ./scenarios) || rc=$?
