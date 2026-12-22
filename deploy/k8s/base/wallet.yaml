@@ -1,0 +1,85 @@
+# The wallet on Kubernetes. It expects a Secret "wallet" (key database-url) and a ConfigMap "wallet" with the addresses
+# of the DICT and the SPI; an overlay provides both.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wallet-api
+spec:
+  # the API keeps no state of its own, so any replica answers
+  replicas: 2
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: wallet-api}
+  template:
+    metadata:
+      labels: {app: wallet-api}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          image: pixfake-wallet
+          imagePullPolicy: IfNotPresent
+          args: [api]
+          envFrom: [{configMapRef: {name: wallet}}]
+          env:
+            - {name: WALLET_DATABASE_URL, valueFrom: {secretKeyRef: {name: wallet, key: database-url}}}
+          ports:
+            - {name: grpc, containerPort: 9090}
+            - {name: pix, containerPort: 9091}
+          readinessProbe: {grpc: {port: 9090}, periodSeconds: 3}
+          livenessProbe: {tcpSocket: {port: grpc}, initialDelaySeconds: 10}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wallet-worker
+spec:
+  # One at a time: its operations are safe to repeat, but running two side by side was not proven. Kubernetes replaces
+  # it when it dies, and what it had not finished is picked up again from the database.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: wallet-worker}
+  template:
+    metadata:
+      labels: {app: wallet-worker}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: worker
+          image: pixfake-wallet
+          imagePullPolicy: IfNotPresent
+          args: [worker]
+          envFrom: [{configMapRef: {name: wallet}}]
+          env:
+            - {name: WALLET_DATABASE_URL, valueFrom: {secretKeyRef: {name: wallet, key: database-url}}}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wallet-api
+spec:
+  selector: {app: wallet-api}
+  ports:
+    - {name: grpc, port: 9090}
+    - {name: pix, port: 9091}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: wallet-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: wallet-api}

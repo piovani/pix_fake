@@ -1,0 +1,133 @@
+# Only for a local cluster: PostgreSQL without replicas, the DICT and SPI mocks without PKI, and development passwords.
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres-wallet}
+spec:
+  serviceName: postgres-wallet
+  selector: {matchLabels: {app: postgres-wallet}}
+  template:
+    metadata: {labels: {app: postgres-wallet}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - {name: POSTGRES_USER, value: wallet}
+            - {name: POSTGRES_PASSWORD, value: wallet}
+            - {name: POSTGRES_DB, value: wallet}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pg}
+          readinessProbe: {exec: {command: [pg_isready, -U, wallet, -d, wallet]}, periodSeconds: 3}
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres-wallet}
+spec: {selector: {app: postgres-wallet}, ports: [{port: 5432}]}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres-dict}
+spec:
+  serviceName: postgres-dict
+  selector: {matchLabels: {app: postgres-dict}}
+  template:
+    metadata: {labels: {app: postgres-dict}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - {name: POSTGRES_USER, value: dict}
+            - {name: POSTGRES_PASSWORD, value: dict}
+            - {name: POSTGRES_DB, value: dict}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pg}
+          readinessProbe: {exec: {command: [pg_isready, -U, dict, -d, dict]}, periodSeconds: 3}
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres-dict}
+spec: {selector: {app: postgres-dict}, ports: [{port: 5432}]}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres-spi}
+spec:
+  serviceName: postgres-spi
+  selector: {matchLabels: {app: postgres-spi}}
+  template:
+    metadata: {labels: {app: postgres-spi}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - {name: POSTGRES_USER, value: spi}
+            - {name: POSTGRES_PASSWORD, value: spi}
+            - {name: POSTGRES_DB, value: spi}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pg}
+          readinessProbe: {exec: {command: [pg_isready, -U, spi, -d, spi]}, periodSeconds: 3}
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres-spi}
+spec: {selector: {app: postgres-spi}, ports: [{port: 5432}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dict}
+spec:
+  selector: {matchLabels: {app: dict}}
+  template:
+    metadata: {labels: {app: dict}}
+    spec:
+      containers:
+        - name: dict
+          image: pixfake-dict
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: PKI_MODE, value: "off"}
+            - {name: DICT_DATABASE_URL, value: "postgres://dict:dict@postgres-dict:5432/dict?sslmode=disable"}
+            - {name: DICT_ADMIN_ADDR, value: ":9080"}
+          readinessProbe: {httpGet: {path: /healthz, port: 9080}, periodSeconds: 3}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dict}
+spec: {selector: {app: dict}, ports: [{name: api, port: 8080}, {name: admin, port: 9080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: spi}
+spec:
+  selector: {matchLabels: {app: spi}}
+  template:
+    metadata: {labels: {app: spi}}
+    spec:
+      containers:
+        - name: spi
+          image: pixfake-spi
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: PKI_MODE, value: "off"}
+            - {name: SPI_DATABASE_URL, value: "postgres://spi:spi@postgres-spi:5432/spi?sslmode=disable"}
+            - {name: SPI_ADMIN_ADDR, value: ":9081"}
+            - {name: SPI_DICT_URL, value: "http://dict:9080"}
+            - {name: SPI_PUBLIC_URL, value: "http://spi:8081"}
+          readinessProbe: {httpGet: {path: /healthz, port: 9081}, periodSeconds: 3}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: spi}
+spec: {selector: {app: spi}, ports: [{name: api, port: 8081}, {name: admin, port: 9081}]}

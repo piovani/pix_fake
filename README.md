@@ -118,6 +118,7 @@ simulator/              web page to drive and watch every situation (make sim)
 mcp/                    MCP server over the wallet's gRPC API
 e2e/                    closing tests of the two mocks together
 scripts/                e2e.sh, coverage.sh
+deploy/                 Kubernetes manifests, kind deployment and disaster recovery drill
 monitoring/             Grafana dashboards
 docs/                   architecture, integration guide, roadmap
 ```
