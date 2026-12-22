@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package wallet.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "pixfake/wallet/gen/wallet/v1;walletv1";
+
+// OpenFinanceService makes the wallet a payment initiator (Open Finance Brasil, Payments API 4.0.0): the money leaves an
+// account the customer holds at another institution, so nothing here touches the wallet's ledger or limits.
+service OpenFinanceService {
+  // CreateInitiation asks the holder for a consent to pay a Pix key, now. Repeating it with the same request_id answers
+  // the same initiation.
+  rpc CreateInitiation(CreateInitiationRequest) returns (CreateInitiationResponse);
+  // SubmitInitiation makes the payment, once the user authorised the consent at the holder.
+  rpc SubmitInitiation(SubmitInitiationRequest) returns (SubmitInitiationResponse);
+  // GetInitiation reads the consent or the payment at the holder again.
+  rpc GetInitiation(GetInitiationRequest) returns (GetInitiationResponse);
+  rpc ListInitiations(ListInitiationsRequest) returns (ListInitiationsResponse);
+}
+
+message Initiation {
+  string id = 1;
+  string account_id = 2;
+  string key = 3;
+  string creditor_name = 4;
+  string creditor_ispb = 5;
+  int64 amount_cents = 6;
+  string description = 7;
+  string end_to_end_id = 8;
+  string consent_id = 9;
+  // The statuses and codes of the specification: AWAITING_AUTHORISATION, AUTHORISED, CONSUMED or REJECTED.
+  string consent_status = 10;
+  string payment_id = 11;
+  // RCVD, ACCP, ACPD, PDNG, ACSC or RJCT; empty until the payment is made.
+  string payment_status = 12;
+  string rejection_code = 13;
+  google.protobuf.Timestamp created_at = 14;
+}
+
+message CreateInitiationRequest {
+  string account_id = 1;
+  string request_id = 2;
+  string key = 3;
+  int64 amount_cents = 4;
+  string description = 5;
+}
+
+message CreateInitiationResponse {
+  Initiation initiation = 1;
+}
+
+message SubmitInitiationRequest {
+  string account_id = 1;
+  string initiation_id = 2;
+  // The amount of the initiation, again: what the payer is confirming.
+  int64 amount_cents = 3;
+}
+
+message SubmitInitiationResponse {
+  Initiation initiation = 1;
+}
+
+message GetInitiationRequest {
+  string account_id = 1;
+  string initiation_id = 2;
+}
+
+message GetInitiationResponse {
+  Initiation initiation = 1;
+}
+
+message ListInitiationsRequest {
+  string account_id = 1;
+}
+
+message ListInitiationsResponse {
+  repeated Initiation initiations = 1;
+}

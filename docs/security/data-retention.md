@@ -33,6 +33,7 @@ This reading of the rules was not reviewed by a lawyer.
 | `webhooks` | key, CNPJ, address | deleted after the account closes | convenience |
 | `webhook_deliveries` | key | deleted with its webhook | convenience |
 | `payments` | counterparty, message, received key | emptied | operation |
+| `openfinance_initiations` | key, payee, payer's tax id, description | emptied | operation |
 | `resolutions` | key, payee, signed charge | emptied with its payment; unpaid ones 90 days after they expire | operation / convenience |
 | `charges` | debtor, free text | emptied | operation |
 | `charge_revisions` | debtor, free text | emptied with its charge | operation |

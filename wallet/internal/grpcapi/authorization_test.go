@@ -43,6 +43,10 @@ func (f *fakeAuthorizer) Authorize(_ context.Context, actor, account string, act
 }
 
 var requestsByMethod = map[string]any{
+	"/wallet.v1.OpenFinanceService/CreateInitiation":    &walletv1.CreateInitiationRequest{AccountId: "acc-1"},
+	"/wallet.v1.OpenFinanceService/SubmitInitiation":    &walletv1.SubmitInitiationRequest{AccountId: "acc-1"},
+	"/wallet.v1.OpenFinanceService/GetInitiation":       &walletv1.GetInitiationRequest{AccountId: "acc-1"},
+	"/wallet.v1.OpenFinanceService/ListInitiations":     &walletv1.ListInitiationsRequest{AccountId: "acc-1"},
 	"/wallet.v1.AccountService/GetBalance":              &walletv1.GetBalanceRequest{AccountId: "acc-1"},
 	"/wallet.v1.AccountService/GetStatement":            &walletv1.GetStatementRequest{AccountId: "acc-1"},
 	"/wallet.v1.AutomaticService/ListAuthorizations":    &walletv1.ListAuthorizationsRequest{AccountId: "acc-1"},
@@ -91,7 +95,7 @@ func runWith(a Authorizer, o Owners, require bool, ctx context.Context, method s
 func TestEveryMethodIsAuthorizedOnAnAccountOrOnAnObject(t *testing.T) {
 	var all []string
 	for _, desc := range []grpc.ServiceDesc{
-		walletv1.AccountService_ServiceDesc, walletv1.AutomaticService_ServiceDesc, walletv1.ContestService_ServiceDesc, walletv1.ContactService_ServiceDesc,
+		walletv1.AccountService_ServiceDesc, walletv1.AutomaticService_ServiceDesc, walletv1.ContestService_ServiceDesc, walletv1.ContactService_ServiceDesc, walletv1.OpenFinanceService_ServiceDesc,
 		walletv1.KeyService_ServiceDesc, walletv1.PaymentService_ServiceDesc, walletv1.ScheduleService_ServiceDesc,
 	} {
 		for _, m := range desc.Methods {

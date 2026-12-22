@@ -31,6 +31,7 @@ import (
 	"pixfake/wallet/internal/jws"
 	"pixfake/wallet/internal/med"
 	"pixfake/wallet/internal/oauth"
+	"pixfake/wallet/internal/openfinance"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixapi"
@@ -188,6 +189,11 @@ func main() {
 	grpcapi.RegisterSchedules(srv, schedules)
 	grpcapi.RegisterContacts(srv, contact.New(contact.NewPostgres(pool), cfg.MaxContacts))
 	grpcapi.RegisterAutomatic(srv, auto)
+	var holder openfinance.Holder
+	if cfg.OpenFinanceURL != "" {
+		holder = openfinance.NewClient(cfg.OpenFinanceURL, cfg.OpenFinanceToken, cfg.OpenFinanceCNPJ, openfinance.DefaultHTTP())
+	}
+	grpcapi.RegisterOpenFinance(srv, openfinance.New(accounts, keys, dict, holder, openfinance.NewPostgres(pool), cfg.ISPB))
 	if cfg.ClockControl {
 		grpcapi.RegisterClock(srv, func(ctx context.Context, d time.Duration) error { return clock.Save(ctx, pool, d) })
 	}

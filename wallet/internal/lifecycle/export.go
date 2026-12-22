@@ -35,6 +35,19 @@ type accountData struct {
 	Keys     []keyData     `json:"keys"`
 	Contacts []contactData `json:"contacts"`
 	Payments []paymentData `json:"payments"`
+	// payments from accounts the customer holds elsewhere, initiated here
+	Initiations []initiationData `json:"openFinance,omitempty"`
+}
+
+type initiationData struct {
+	EndToEndID  string    `json:"endToEndId"`
+	At          time.Time `json:"at"`
+	Status      string    `json:"status"`
+	AmountCents int64     `json:"amountCents"`
+	Key         string    `json:"key,omitempty"` // masked, like the name and the tax id: they may be another person's
+	Description string    `json:"description,omitempty"`
+	OtherName   string    `json:"otherName,omitempty"`
+	OtherTaxID  string    `json:"otherTaxId,omitempty"`
 }
 
 type keyData struct {
@@ -100,6 +113,19 @@ func Export(ctx context.Context, pool *pgxpool.Pool, customerID string, w io.Wri
 			ORDER BY created_at, id`, a.ID,
 			func(row pgx.CollectableRow) (p paymentData, err error) {
 				err = row.Scan(&p.EndToEndID, &p.At, &p.Direction, &p.Status, &p.AmountCents, &p.Message, &p.OtherName, &p.OtherTaxID)
+				p.At, p.OtherName, p.OtherTaxID = p.At.UTC(), maskName(p.OtherName), maskTaxID(p.OtherTaxID)
+				return p, err
+			}); err != nil {
+			return err
+		}
+		if a.Initiations, err = collect(ctx, pool, `SELECT end_to_end_id, created_at, COALESCE(NULLIF(payment_status, ''), consent_status),
+			amount_cents, key, description, COALESCE(creditor->>'name', ''), COALESCE(creditor->>'taxId', '')
+			FROM openfinance_initiations WHERE account_id = $1 ORDER BY created_at, id`, a.ID,
+			func(row pgx.CollectableRow) (p initiationData, err error) {
+				err = row.Scan(&p.EndToEndID, &p.At, &p.Status, &p.AmountCents, &p.Key, &p.Description, &p.OtherName, &p.OtherTaxID)
+				if p.Key != "" {
+					p.Key = maskKey(p.Key)
+				}
 				p.At, p.OtherName, p.OtherTaxID = p.At.UTC(), maskName(p.OtherName), maskTaxID(p.OtherTaxID)
 				return p, err
 			}); err != nil {
