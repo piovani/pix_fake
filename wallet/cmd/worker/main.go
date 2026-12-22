@@ -76,7 +76,8 @@ func main() {
 	accounts := customer.Ledger(pool)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)
 	spi := pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...)
-	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
+	keyStore := pixkey.NewPostgres(pool)
+	keys := pixkey.New(accounts, dict, keyStore, cfg.ISPB).WithClaims(dict, keyStore)
 	payments := payment.New(accounts, keys, dict, spi, payment.NewPostgres(pool), cfg.ISPB)
 	// checks the charges of the pacs.008 QRDN the wallet receives; the worker serves no location, so there is no signer
 	payments.WithOwnCharges(cob.New(accounts, keys, payments, cob.NewPostgres(pool), nil, cfg.PublicHost, cfg.QRCity))
@@ -163,6 +164,7 @@ func main() {
 				sweep(ctx, "med-returns", fraud.ProcessRefunds)
 				sweep(ctx, "med-contests", fraud.SyncContests)
 				sweep(ctx, "med-events", fraud.SyncEvents)
+				sweep(ctx, "claims", keys.SweepClaims)
 			}
 		}
 	}()

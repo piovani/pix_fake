@@ -15,6 +15,22 @@ service KeyService {
 
   // RemoveKey is not an error for a key that is already gone.
   rpc RemoveKey(RemoveKeyRequest) returns (RemoveKeyResponse);
+
+  // ClaimKey asks for a key registered elsewhere: PORTABILITY moves the holder's own key here, OWNERSHIP takes a phone
+  // number registered to someone else. Errors: FAILED_PRECONDITION (the DICT refuses it), INVALID_ARGUMENT, NOT_FOUND.
+  rpc ClaimKey(ClaimKeyRequest) returns (ClaimKeyResponse);
+
+  // ListClaims lists the claims the account made and those on its keys.
+  rpc ListClaims(ListClaimsRequest) returns (ListClaimsResponse);
+
+  // ConfirmClaim gives the claimed key away; only the account that holds it can.
+  rpc ConfirmClaim(ClaimRequest) returns (ClaimResponse);
+
+  // CancelClaim gives up a claim made, or refuses one. The DICT does not let the holder refuse an ownership claim.
+  rpc CancelClaim(ClaimRequest) returns (ClaimResponse);
+
+  // CompleteClaim registers the key to the account that claimed it, once the holder let it go.
+  rpc CompleteClaim(ClaimRequest) returns (ClaimResponse);
 }
 
 enum KeyType {
@@ -60,3 +76,59 @@ message RemoveKeyRequest {
 }
 
 message RemoveKeyResponse {}
+
+enum ClaimType {
+  CLAIM_TYPE_UNSPECIFIED = 0;
+  CLAIM_TYPE_PORTABILITY = 1;
+  CLAIM_TYPE_OWNERSHIP = 2;
+}
+
+enum ClaimStatus {
+  CLAIM_STATUS_UNSPECIFIED = 0;
+  CLAIM_STATUS_OPEN = 1;
+  CLAIM_STATUS_WAITING_RESOLUTION = 2;
+  CLAIM_STATUS_CONFIRMED = 3;
+  CLAIM_STATUS_CANCELLED = 4;
+  CLAIM_STATUS_COMPLETED = 5;
+}
+
+message Claim {
+  string id = 1;
+  ClaimType type = 2;
+  string key = 3;
+  KeyType key_type = 4;
+  ClaimStatus status = 5;
+  // Whether the key is the account's, claimed by someone else.
+  bool incoming = 6;
+  google.protobuf.Timestamp resolution_period_end = 7;
+  // Ownership claims only: when the claim can be completed.
+  google.protobuf.Timestamp completion_period_end = 8;
+}
+
+message ClaimKeyRequest {
+  string account_id = 1;
+  ClaimType type = 2;
+  KeyType key_type = 3;
+  string key = 4;
+}
+
+message ClaimKeyResponse {
+  Claim claim = 1;
+}
+
+message ListClaimsRequest {
+  string account_id = 1;
+}
+
+message ListClaimsResponse {
+  repeated Claim claims = 1;
+}
+
+message ClaimRequest {
+  string account_id = 1;
+  string claim_id = 2;
+}
+
+message ClaimResponse {
+  Claim claim = 1;
+}

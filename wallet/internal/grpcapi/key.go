@@ -78,6 +78,12 @@ func keyError(op string, err error) error {
 		return status.Error(codes.NotFound, "key not found for this account")
 	case errors.Is(err, pixkey.ErrKeyTaken):
 		return status.Error(codes.AlreadyExists, "key already registered")
+	case errors.Is(err, pixkey.ErrClaimNotFound):
+		return status.Error(codes.NotFound, "claim not found for this account")
+	case errors.Is(err, pixkey.ErrClaimRefused):
+		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, pixkey.ErrKeyLocked):
+		return status.Error(codes.FailedPrecondition, "the key is under a claim")
 	case errors.Is(err, pixkey.ErrRequestConflict):
 		return status.Error(codes.AlreadyExists, "request_id reused with other data")
 	case errors.Is(err, pix.ErrRateLimited):

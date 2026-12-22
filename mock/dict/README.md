@@ -99,6 +99,7 @@ curl -s -H "X-Participant-ISPB: 99000001" -H "PI-RequestingParticipant: 99000001
 
 | Area | Operations |
 |------|------------|
+| Claims | `POST /claims`, `GET` (list), `GET /{Id}`, `POST /{Id}/acknowledge`, `/confirm`, `/cancel`, `/complete` |
 | Entries | `createEntry` `POST /entries` · `getEntry` `GET /entries/{Key}` · `updateEntry` `PUT /entries/{Key}` · `deleteEntry` `POST /entries/{Key}/delete` · `checkKeys` `POST /keys/check` |
 | Reconciliation | `createSyncVerification` `POST /sync-verifications` · `createCidSetFile` `POST /cids/files` · `getCidSetFile` `GET /cids/files/{Id}` · `listCidSetEvents` `GET /cids/events` · `getEntryByCid` `GET /cids/entries/{Cid}` |
 | Infraction reports | `POST /infraction-reports`, `GET` (list), `GET /{Id}`, `PUT /{Id}`, `POST /{Id}/acknowledge`, `/cancel`, `/close` |
@@ -108,7 +109,7 @@ curl -s -H "X-Participant-ISPB: 99000001" -H "PI-RequestingParticipant: 99000001
 | Funds recovery | `POST /funds-recoveries`, `GET /{Id}`, `PUT /{Id}`, `GET /{Id}/tracking-graph`, `GET /{Id}/infraction-reports`, `POST /{Id}/refund`, `GET /{Id}/refunds`, `POST /{Id}/cancel`; `createTrackingGraph` and `blockFundsRecovery` are `410` (deprecated) |
 | Events | `listEventNotifications` `GET /event-notifications` |
 
-Creates answer `201`, everything else `200`. Claims and policies are `404`.
+Creates answer `201`, everything else `200`. Policies are `404`.
 
 ## Behavior
 
@@ -118,6 +119,13 @@ Creates answer `201`, everything else `200`. Claims and policies are `404`.
   generated here (`Key` omitted). `SLRY` accounts are `AccountTypeInvalid`.
 - **`getEntry`** needs `PI-RequestingParticipant`, `PI-PayerId` and `PI-EndToEndId`. A key of the requesting
   participant is `400 EntryCannotBeQueriedForBookTransfer`.
+- **Claims.** `PORTABILITY` moves a person's key from another participant; `OWNERSHIP` takes a phone registered to
+  someone else. The claimer opens it, the donor acknowledges it and confirms (the entry is removed) or cancels, and the
+  claimer completes it (the entry is created; a portability keeps the `KeyOwnershipDate`). While it is not over, the key
+  cannot be changed, removed or registered (`EntryLockedByClaim`). Deadlines: `DICT_CLAIM_RESOLUTION_PERIOD` (7 days),
+  after which the donor may use `DEFAULT_OPERATION`, and `DICT_CLAIM_COMPLETION_PERIOD` (14 days), before which an
+  ownership claim confirmed without the customer cannot be completed. No claim events in `/event-notifications`:
+  follow them with `GET /claims?ModifiedAfter=`.
 - **`checkKeys`** takes 1–200 keys and keeps their order.
 - **Reconciliation.** Every entry has a CID (`hmacSha256` keyed by the `RequestId` that created it) and every write
   records a CID event in the same transaction. `createSyncVerification` compares the caller's VSync with the DICT's.
@@ -217,7 +225,7 @@ and the block example has a status (`BLOCKING`) the enumeration no longer has.
   what the Bacen signs. Metrics: `signature.faults` and `signature.refused`.
 - mTLS and XML signatures only with `PKI_MODE=on`: requests that include or alter data must be signed
   (`RequestSignatureInvalid`) and every XML answer is signed with the Bacen's certificate (`PKI_SIGN_CERT`,
-  `PKI_SIGN_KEY`). No rate limiting of its own, no claims. Check digits are not verified.
+  `PKI_SIGN_KEY`). No rate limiting of its own. Check digits are not verified.
 - A key already registered is `409 ResourceConflict`; an unexpected error is `503` with `Retry-After` (the spec has no
   `500`). Deleting removes the row, so its `RequestId` can be reused.
 - MED: no `EffectiveRefundedAmount`, `RefundAccount` or `MonitorAccount`; an accepted refund is not checked against the

@@ -56,7 +56,7 @@ turns it off.
 | Service | Calls |
 |---------|-------|
 | `AccountService` | `GetBalance`, `GetStatement` |
-| `KeyService` | `RegisterKey`, `ListKeys`, `RemoveKey` |
+| `KeyService` | `RegisterKey`, `ListKeys`, `RemoveKey`, `ClaimKey`, `ListClaims`, `ConfirmClaim`, `CancelClaim`, `CompleteClaim` |
 | `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
 | `ScheduleService` | `SchedulePayment`, `ListScheduledPayments`, `GetScheduledPayment`, `CancelScheduledPayment` |
@@ -96,6 +96,14 @@ Paying is two calls: `ResolveKey` (or `ResolveQRCode`) shows who owns the key, `
 
 **Worker jobs**, every 5 s: resend what the SPI didn't take, finish interrupted book transfers, send reports, release
 reservations no payment points to (after 10 min), and follow the MED.
+
+## Key claims
+
+`ClaimKey` asks for a key registered elsewhere (`PORTABILITY` of the customer's own key, or `OWNERSHIP` of a phone held
+by another person) and `CompleteClaim` registers it once the other side let it go. For a claim on one of the wallet's
+keys, the worker tells the DICT it was received and the customer answers with `ConfirmClaim` or `CancelClaim` (the DICT
+does not let the holder cancel an ownership claim). After the resolution deadline the worker does the donor's default: it
+confirms an ownership claim and cancels a portability. `ListClaims` reads the claims from the DICT.
 
 ## API Pix
 

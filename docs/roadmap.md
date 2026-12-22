@@ -11,8 +11,8 @@ flowchart LR
     P5 --> P6["6. More Pix products<br/>Done"]
     P6 --> P7["7. Security testing<br/>In progress"]
     P7 --> P8["8. Real security<br/>Done"]
-    P8 --> P9["9. Key claims<br/>Planned"]
-    P9 --> P10["10. API Pix completion<br/>In progress"]
+    P8 --> P9["9. Key claims<br/>Done"]
+    P9 --> P10["10. API Pix completion<br/>Done"]
     P10 --> P11["11. Simulator refresh<br/>Planned"]
     P11 --> P12["12. Wallet MCP server<br/>Planned"]
     P12 --> P13["13. SPI settlement<br/>Later"]
@@ -49,7 +49,7 @@ flowchart LR
 | 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático as the payer's participant; the receiver's journey 1 is already in phase 10) |
 | 7 | Security testing: attack plan against the wallet and mocks | In progress (waves 1 to 4 done) |
 | 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Done (mTLS on the wallet, OAuth 2.0 scopes and object-level authorization; the mTLS between participants, the chain and XMLDSig are phase 32) |
-| 9 | Key claims and portability in the DICT | Planned |
+| 9 | Key claims and portability in the DICT | Done |
 | 10 | API Pix completion: webhooks and devolutions | In progress (Pix Automático as the receiver, journey 1, is done) |
 | 11 | Simulator / control dashboard refresh | Planned |
 | 12 | Wallet MCP server | Planned |
@@ -195,18 +195,17 @@ a local-dev switch that still runs without certificates.
 - [x] Real authentication in the wallet, as built (spec `docs/superpowers/specs/2026-12-19-wallet-mtls-identity-design.md`, findings in `docs/reviews/2026-12-19-phase-8-wallet-mtls.md`): with `WALLET_SERVER_MTLS=on` the gRPC API and the API Pix require a client certificate of the simulated PKI (purpose `cli`, principal in a URI SAN), the actor comes from it and the headers decide nothing; an operator certificate is allowed on every account. Planned as: an identity the caller cannot forge (replaces `x-customer-id` and `X-Account-Id`), `WALLET_REQUIRE_ACTOR` on by default with an opt-out for `make up`/`make sim`, and the exploit tests of A1 to A5 and L1 turned into refusal tests (closes the BOLA findings of phase 7)
 - [x] A local-dev switch: `WALLET_SERVER_MTLS` is `off` by default (the header mode, with `WALLET_REQUIRE_ACTOR` as before); `make e2e` and `make sim` turn it on with the certificates of `make pki-wallet`
 
-## Phase 9: Key claims and portability (planned)
+## Phase 9: Key claims and portability (done)
 
-Bring back the DICT claim flow left out to keep the mock lean. The first-version design is already written
-down (see [Left out on purpose](#left-out-on-purpose)): its own service and repository, one open claim per
-key (a partial unique index), `confirm` and `complete` each in one transaction, 7-day deadlines, no automatic
-transitions, visible only to donor and claimer.
+The DICT claim flow, first left out to keep the mock lean: its own service and repository, one open claim per key (a
+partial unique index), `confirm` and `complete` each in one transaction, visible only to donor and claimer. Nothing moves
+by itself in the DICT; the donor's participant acts by default after the deadlines.
 
-- [ ] Ownership claim (same person proving a key held elsewhere)
-- [ ] Portability claim (moving a key between participants)
-- [ ] Claim service and repository, isolated from the other DICT tables
-- [ ] Wallet side: open, confirm, cancel and complete a claim; follow the DICT's notifications
-- [ ] Closing e2e test, as the other phases have
+- [x] Ownership claim (a phone registered to another person)
+- [x] Portability claim (moving a key between participants)
+- [x] Claim service and repository, isolated from the other DICT tables
+- [x] Wallet side: open, confirm, cancel and complete a claim; follow the claims on the wallet's keys
+- [x] Closing e2e test
 
 ## Phase 10: API Pix completion (done)
 
@@ -807,7 +806,6 @@ as any participant does, to send its certificates and to read the Bacen's.
 
 | Item | Why |
 |------|-----|
-| Claims (ownership, portability) | Not needed to pay or receive |
 | Rate-limit policies | Failure simulation covers the `429` case |
 | Pix Parcelado, Pix Garantido | On the Bacen's agenda but no spec checked yet; they wait for one like phases 5 and 16 |
 | Reconciliation with SPI statements | Same: the spec was not checked; phase 13 is where it would come in |
@@ -815,7 +813,3 @@ as any participant does, to send its certificates and to read the Bacen's.
 | Online certificate revocation checks (CRL, OCSP) | The Pix does not do them either (Vol. II 5.6); revocation comes from the registry |
 | Receipts as PDF | The structured receipt (phase 20) is what a front end needs; a PDF is presentation |
 | Indirect participants | Only direct participants exist |
-
-If claims come back, the first version (removed to keep the mock lean) was: its own service and repository, one open
-claim per key (a partial unique index), `confirm` and `complete` each in one transaction, deadlines of 7 days by
-default, no automatic transitions, visible only to donor and claimer.
