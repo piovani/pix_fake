@@ -24,6 +24,11 @@ type ReturnInput struct {
 	// BE08 or FR01 when the MED does. A return of the MED takes the money even from a blocked account, the block FromBlock first.
 	Reason    string
 	FromBlock string // a block of the ledger (ledger.Block) to give back into the return
+	// Of a return asked through the API Pix. Nature is ORIGINAL (the Pix, or the purchase of a Pix Troco), RETIRADA (the
+	// cash of a Pix Saque or Troco) or empty, which takes it from the payment.
+	Nature   string
+	ClientID string
+	Message  string // to the payer, up to 140 characters
 }
 
 var medReasons = map[string]bool{pix.ReturnReasonOperationalFlaw: true, pix.ReturnReasonFraud: true}
@@ -75,6 +80,16 @@ func (s *Service) Return(ctx context.Context, in ReturnInput) (Payment, error) {
 		reason = pix.ReturnReasonCustomer
 	}
 
+	var limit int64
+	if in.Nature != "" && in.Reason == "" {
+		if reason, limit, err = natureOf(orig, in.Nature); err != nil {
+			return Payment{}, err
+		}
+		if in.AmountCents > limit {
+			return Payment{}, ErrReturnTooLarge
+		}
+	}
+
 	at := s.now()
 	rtrID, err := pix.NewReturnID(s.ispb, at)
 	if err != nil {
@@ -101,6 +116,7 @@ func (s *Service) Return(ctx context.Context, in ReturnInput) (Payment, error) {
 		AccountID: orig.AccountID, Direction: Outbound, Type: TypeReturn, Status: Pending, AmountCents: in.AmountCents,
 		EndToEndID: rtrID, ReservationID: rsv.ID, Counterparty: orig.Counterparty, OriginalPaymentID: orig.ID,
 		RequestID: in.RequestID, ReturnReason: reason, CreatedAt: at,
+		ClientID: in.ClientID, Message: in.Message, NatureLimitCents: limit,
 	})
 	if err != nil {
 		if rerr := s.accounts.Release(context.WithoutCancel(ctx), rsv.ID); rerr != nil {
@@ -112,6 +128,33 @@ func (s *Service) Return(ctx context.Context, in ReturnInput) (Payment, error) {
 		return s.repeatReturn(ctx, stored, in)
 	}
 	return s.submit(ctx, stored)
+}
+
+const (
+	NatureOriginal   = "ORIGINAL"
+	NatureWithdrawal = "RETIRADA"
+)
+
+// natureOf gives the reason code of a devolution of the nature and how much of the payment that nature covers.
+func natureOf(orig Payment, nature string) (string, int64, error) {
+	w := orig.Withdrawal
+	switch {
+	case nature == NatureOriginal && w == nil:
+		return pix.ReturnReasonCustomer, orig.AmountCents, nil
+	case nature == NatureOriginal && w.Change():
+		return pix.ReturnReasonCustomer, w.PurchaseCents, nil
+	case nature == NatureWithdrawal && w != nil:
+		return pix.ReturnReasonWithdrawal, w.CashCents, nil
+	}
+	return "", 0, fmt.Errorf("%w: a payment of this kind has no devolution of nature %s", ErrNotReturnable, nature)
+}
+
+// ReturnsOf lists the returns of the payments, the oldest first.
+func (s *Service) ReturnsOf(ctx context.Context, originalIDs ...string) ([]Payment, error) {
+	if len(originalIDs) == 0 {
+		return nil, nil
+	}
+	return s.store.ReturnsOf(ctx, originalIDs)
 }
 
 func (s *Service) checkReturnable(orig Payment, cents int64) error {
@@ -149,7 +192,7 @@ func (s *Service) returnOrderOf(ctx context.Context, p Payment) ([]byte, error) 
 	}
 	_, body, err := pix.NewPacs004(s.ispb, pix.PaymentReturn{
 		ReturnID: p.EndToEndID, EndToEndID: orig.EndToEndID, AmountCents: p.AmountCents, To: orig.Counterparty.Participant,
-		ReasonCode: p.ReturnReason,
+		ReasonCode: p.ReturnReason, Message: p.Message,
 	}, s.now())
 	return body, err
 }

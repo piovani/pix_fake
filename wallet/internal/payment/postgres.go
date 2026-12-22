@@ -106,19 +106,19 @@ func unmarshalWithdrawal(raw []byte) (*pix.Withdrawal, error) {
 const columns = `id, account_id, direction, type, status, amount_cents, end_to_end_id, resolution_id, reservation_id,
 	counterparty, message, reject_code, reject_reason, resource_id, submitted_at, created_at, finished_at,
 	report_status, report_sent_at, report_reason, original_payment_id, request_id, return_reason, initiation, tx_id,
-	received_key, withdrawal, (SELECT COALESCE(SUM(r.amount_cents), 0)::bigint FROM payments r
+	received_key, withdrawal, client_id, (SELECT COALESCE(SUM(r.amount_cents), 0)::bigint FROM payments r
 	 WHERE r.original_payment_id = payments.id AND r.status <> 'REJECTED')`
 
 func scan(row pgx.Row) (Payment, error) {
 	var p Payment
 	var direction, typ, status string
-	var resolution, reservation, resource, original, request *string
+	var resolution, reservation, resource, original, request, client *string
 	var counterparty, withdrawal []byte
 	var submitted, finished, reportSent *time.Time
 	err := row.Scan(&p.ID, &p.AccountID, &direction, &typ, &status, &p.AmountCents, &p.EndToEndID, &resolution, &reservation,
 		&counterparty, &p.Message, &p.RejectCode, &p.RejectReason, &resource, &submitted, &p.CreatedAt, &finished,
 		&p.ReportStatus, &reportSent, &p.ReportReason, &original, &request, &p.ReturnReason, &p.Initiation, &p.TxID, &p.ReceivedKey,
-		&withdrawal, &p.ReturnedCents)
+		&withdrawal, &client, &p.ReturnedCents)
 	if err != nil {
 		return Payment{}, err
 	}
@@ -127,7 +127,7 @@ func scan(row pgx.Row) (Payment, error) {
 	}
 	p.Direction, p.Type, p.Status = Direction(direction), Type(typ), Status(status)
 	p.ResolutionID, p.ReservationID, p.ResourceID = deref(resolution), deref(reservation), deref(resource)
-	p.OriginalPaymentID, p.RequestID = deref(original), deref(request)
+	p.OriginalPaymentID, p.RequestID, p.ClientID = deref(original), deref(request), deref(client)
 	if submitted != nil {
 		p.SubmittedAt = *submitted
 	}
@@ -275,13 +275,25 @@ func (p *Postgres) InsertReturn(ctx context.Context, in Payment) (Payment, bool,
 		if returned+in.AmountCents > original {
 			return ErrReturnTooLarge
 		}
+		if in.NatureLimitCents > 0 {
+			var ofReason int64
+			if err := tx.QueryRow(ctx, `
+				SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM payments
+				WHERE original_payment_id = $1 AND status <> 'REJECTED' AND return_reason = $2`,
+				in.OriginalPaymentID, in.ReturnReason).Scan(&ofReason); err != nil {
+				return err
+			}
+			if ofReason+in.AmountCents > in.NatureLimitCents {
+				return ErrReturnTooLarge
+			}
+		}
 		stored, err = scan(tx.QueryRow(ctx, `
 			INSERT INTO payments (account_id, direction, type, status, amount_cents, end_to_end_id, reservation_id, counterparty,
-				original_payment_id, request_id, return_reason, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+				original_payment_id, request_id, return_reason, created_at, message, client_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 			RETURNING `+columns,
 			in.AccountID, string(in.Direction), string(in.Type), string(in.Status), in.AmountCents, in.EndToEndID,
-			nullable(in.ReservationID), cp, in.OriginalPaymentID, in.RequestID, in.ReturnReason, in.CreatedAt))
+			nullable(in.ReservationID), cp, in.OriginalPaymentID, in.RequestID, in.ReturnReason, in.CreatedAt, in.Message, nullable(in.ClientID)))
 		created = err == nil
 		return err
 	})
@@ -415,4 +427,8 @@ func (p *Postgres) Received(ctx context.Context, q ReceivedQuery) ([]Payment, in
 	list, err := p.many(ctx, `SELECT `+columns+` FROM payments WHERE `+where+` ORDER BY finished_at, id LIMIT $9 OFFSET $10`,
 		append(args, q.Limit, q.Offset)...)
 	return list, total, err
+}
+
+func (p *Postgres) ReturnsOf(ctx context.Context, originalIDs []string) ([]Payment, error) {
+	return p.many(ctx, `SELECT `+columns+` FROM payments WHERE original_payment_id = ANY($1) ORDER BY created_at, id`, originalIDs)
 }
