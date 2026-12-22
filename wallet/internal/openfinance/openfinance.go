@@ -188,6 +188,10 @@ func (s *Service) pay(ctx context.Context, i Initiation) (Initiation, error) {
 	// ERRO_IDEMPOTENCIA says the key was used, so a payment may exist
 	case errors.As(err, &no) && no.Code != "ERRO_IDEMPOTENCIA":
 		if i.ConsentStatus != Consumed {
+			// spent after it was read: maybe by a concurrent request that paid, so the next replay finds out
+			if no.Code == "CONSENTIMENTO_INVALIDO" {
+				return i, err
+			}
 			c, readErr := s.holder.Consent(ctx, i.ConsentID)
 			if readErr != nil || c.Status != Consumed {
 				return i, err

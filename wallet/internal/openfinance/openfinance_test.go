@@ -342,3 +342,17 @@ func TestStaleInitiation(t *testing.T) {
 		}
 	}
 }
+
+// Another Submit may spend the consent while this one is on its way: its refusal says nothing about that payment.
+func TestConsentSpentByAConcurrentSubmit(t *testing.T) {
+	ctx := context.Background()
+	s, h, i := authorised(t)
+	h.refuse, h.spend = "CONSENTIMENTO_INVALIDO", true
+	if _, err := s.Submit(ctx, "ana", i.ID, 100); err == nil {
+		t.Fatal("refused payment accepted")
+	}
+	h.refuse = ""
+	if got, err := s.Get(ctx, "ana", i.ID); err != nil || got.PaymentID != "pay-1" || got.RejectionCode != "" {
+		t.Errorf("Get = %+v, %v", got, err)
+	}
+}
