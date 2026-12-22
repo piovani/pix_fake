@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"pixfake/wallet/internal/lifecycle"
 	"pixfake/wallet/internal/locrec"
 	"pixfake/wallet/internal/pixapi"
 	"pixfake/wallet/internal/webhook"
@@ -132,7 +133,25 @@ func main() {
 
 	slog.Info("worker started", "spi", cfg.SPIBaseURL, "ispb", cfg.ISPB)
 	var wg sync.WaitGroup
-	wg.Add(5)
+	wg.Add(6)
+	go func() {
+		defer wg.Done()
+		// docs/security/data-retention.md: the periods are years and days, an hour late is on time
+		tick := time.NewTicker(time.Hour)
+		defer tick.Stop()
+		for {
+			if changed, err := lifecycle.Sweep(ctx, pool, clock.Now()); err != nil && ctx.Err() == nil {
+				slog.Warn("job failed", "job", "retention", "err", err)
+			} else if len(changed) > 0 {
+				slog.Info("personal data no longer kept", "rows", changed)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
 	go func() {
 		defer wg.Done()
 		tick := time.NewTicker(time.Second)

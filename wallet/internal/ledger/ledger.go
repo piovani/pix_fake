@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"errors"
+	"pixfake/wallet/internal/platform/clock"
 	"strings"
 	"time"
 
@@ -164,7 +165,8 @@ func (l *Ledger) NotActive(ctx context.Context) ([]Account, error) {
 }
 
 func (l *Ledger) SetStatus(ctx context.Context, accountID string, status AccountStatus) error {
-	tag, err := l.pool.Exec(ctx, `UPDATE accounts SET status = $2 WHERE id = $1`, strings.ToLower(accountID), status)
+	tag, err := l.pool.Exec(ctx, `UPDATE accounts SET status = $2,
+		closed_at = CASE WHEN $2 = 'CLOSED' THEN COALESCE(closed_at, $3) END WHERE id = $1`, strings.ToLower(accountID), status, clock.Now())
 	if isCode(err, "22P02") || (err == nil && tag.RowsAffected() == 0) {
 		return ErrAccountNotFound
 	}
