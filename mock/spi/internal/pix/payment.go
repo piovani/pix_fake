@@ -71,6 +71,7 @@ type Payment struct {
 
 // PaymentStore keeps the payments.
 type PaymentStore interface {
+	PIStore
 	// CreatePayment stores a new payment. When the ID already exists it stores nothing
 	// and returns the existing payment with created == false.
 	CreatePayment(ctx context.Context, p Payment) (existing Payment, created bool, err error)

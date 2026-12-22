@@ -308,8 +308,22 @@ hits them as well. `/mock/` and `/healthz` are never affected.
   `jku` alone.
 - One port and one queue per participant (no primary/secondary split); parallel streams may see the same messages, so
   dedupe by `ResourceId`.
-- Orders are processed inside the sender's `POST`. No Conta PI balances (no `AM04`), no 6-stream limit, no rate limit
-  of its own, no `Host` check. `MsgId` repeats aren't checked.
+- Orders are processed inside the sender's `POST`. No 6-stream limit, no rate limit of its own, no `Host` check.
+  `MsgId` repeats aren't checked.
+- PI accounts: no liquidity transfers from the STR, no remuneration, no minimum operating balance, no statement of
+  entries (`camt.052`, `camt.054`).
+
+## PI accounts (Conta PI, phase 13)
+
+Resolução BCB 195: the SPI settles each order on its own and at once (real-time gross settlement, every hour of every
+day), blocks the amount when it accepts the order (art. 36 §2) and refuses for good one the available balance does not
+cover (art. 36 §4), with `AM04`. There is no queue, netting or settlement window.
+
+Every participant starts with a balance large enough never to run out. `PUT /mock/pi-accounts/{ispb}`
+`{"balance_cents": 1000}` sets one, `GET /mock/pi-accounts` reads them all, and `POST /mock/reset` removes them. A
+participant reads its own with a `camt.060` (`camt.053`, balance `CSA`), now or at the end of a previous day, answered
+with a `camt.053`: available (`SADP`) and blocked (`SABK`). The balances are computed from the payments, so they cannot
+drift from them.
 
 ## Specification source
 

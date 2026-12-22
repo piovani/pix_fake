@@ -70,7 +70,7 @@ Checks the SPI makes that depend on the mock's state, not on the message alone:
 | Payer or receiver participant not registered | `DS27` / `RC09` / `RC10` | SPI |
 | Payer and receiver are the same participant (book transfer) | `AG12` | SPI |
 | `idFimAFim` already used in another operation | `DU03` is for charges settled elsewhere; for a repeated `pacs.008` the SPI is idempotent and returns the original outcome | SPI |
-| The payer participant has no funds in its PI account | `AM04` (out of scope: no liquidity management) | SPI |
+| The payer participant has no funds in its PI account | `AM04` | SPI |
 | No answer from the receiving participant within 40 s | `AB03` | SPI |
 
 ## `pacs.002`: fields the mock sends and reads
@@ -141,100 +141,5 @@ the return deadline).
 - **Book transfer through the SPI is rejected with `AG12`.** A payment between two wallet customers sent to the SPI
   must fail, which confirms the rule in [architecture](../../../../docs/architecture.md): it is settled in the
   wallet's ledger and only reported afterwards.
-- **Insufficient funds (`AM04`) is about the participant's PI account**, not the customer's balance. The mock has no
-  liquidity management, so it never produces it, unless a test asks for it.
-
-## `admi.002`: error notification
-
-Sent by the SPI to the sender of a message it cannot process. The mock builds it from `admi.002.spi.1.5`:
-
-| Field (XML tag) | Rule |
-|-----------------|------|
-| `Ref` (`RltdRef/Ref`) | Up to 33 characters: the `PI-ResourceId` of the rejected message (the manual says the notification carries it) |
-| `RjctgPtyRsn` | Short title, up to 35 characters |
-| `RjctnDtTm` | Date and time of the rejection (UTC) |
-| `ErrLctn`, `RsnDesc` | Where and what, up to 350 characters each |
-
-The mock sends it for invalid XML, a message type it does not support, and a `pacs.008` whose `EndToEndId` is malformed
-(a `pacs.002` cannot be built without a valid one).
-
-## `pacs.004`: return
-
-Schema `pacs.004.spi.1.5`. Sent by the participant that **received** a payment, to send money back to the payer.
-`DbtrAgt` is the participant that sends it (it holds the account that is debited) and `CdtrAgt` the one that receives
-the money: respectively the receiving and the paying participant of the original payment.
-
-| Field (XML tag) | Rule |
-|-----------------|------|
-| `idOperacao` (`TxInf/RtrId`) | 32 characters: `D` + ISPB of the sender (8) + `yyyyMMddHHmm` UTC (12) + 11 alphanumeric. Date within 12 hours of processing (`FF08`). Identifies the return; unique |
-| `idFimAFim` (`OrgnlEndToEndId`) | `EndToEndId` of the original `pacs.008` |
-| `valor` (`RtrdIntrBkSttlmAmt`) | `Ccy="BRL"`, up to 18 digits, 2 decimals. Zero: `AM01` |
-| `prioridadePagamento` (`SttlmPrty`) | `HIGH` (the mock does not support `NORM`) |
-| `participanteTarifado` (`ChrgBr`) | `SLEV` |
-| `codigoDevolucao` (`RtrRsnInf/Rsn/Cd`) | `MD06`, `SL02` (an error or disagreement about a Pix Saque or Troco, asked by the receiving user), `BE08` and `FR01` (MED) |
-| `motivoDevolucao` (`RtrRsnInf/AddtlInf`) | Optional, up to 105 characters |
-| `informacoesEntreUsuarios` (`OrgnlTxRef/RmtInf/Ustrd`) | Optional, up to 140 characters |
-
-The group header has `MsgId`, `CreDtTm`, `NbOfTxs` and `SttlmMtd` (`CLRG`), like `pacs.008` without the priority.
-
-Rejections of a return: by the SPI, `AG12` (same participant), `AG13` (return of a return), `DT05` (more than 90 days
-after settlement); by the participant that receives it, `AM09` (the returns add up to more than the original payment),
-`AM02`, `SL02` (a return `SL02` of a payment that is not a Pix Saque or Troco), and the account reasons of payments. The `pacs.002` answering a return uses the `RtrId` as
-`OrgnlInstrId` and the `EndToEndId` of the original payment as `OrgnlEndToEndId`.
-
-## `trck.002`: report of transactions settled outside the SPI
-
-Schema `trck.002.spi.1.1`. A participant reports transactions it settled in its own systems. The mock accepts up to 500
-per message.
-
-| Field (XML tag) | Rule |
-|-----------------|------|
-| `idMensagem` (`GrpHdr/MsgId`) | `M` + ISPB of the sender + 23 alphanumeric. Malformed: `admi.002` |
-| `situacaoDaTransacao` (`TrckrStsAndTx/TxSts/Sts`) | Always `ACCC` |
-| `idFimAFim` (`Tx/PmtId/EndToEndId`) | `EndToEndId` of the payment |
-| `idInstrucaoDevolucao` (`Tx/PmtId/InstrId`) | Only for a return: its `RtrId`. Then the initiation is `MANU` |
-| `formaDeIniciacao` (`PmtTpInf/LclInstrm/Prtry`) | `APDN`, `APES`, `AUTO`, `DICT`, `INIC`, `MANU`, `QRDN` or `QRES`. The key (`CdtrAcct/Prxy`) is absent for `MANU` and `AUTO` and present for the others |
-| `tipoDaTransacaoReportada` (`PmtScnro/Prtry`) | `BOK1` (same participant on both sides) or `BOK2` (different participants that settle through the same one) |
-| `valor` (`IntrBkSttlmAmt`) | `Ccy="BRL"`, up to 18 digits, 2 decimals. Zero: `AM01` |
-| `DataHoraDaTransacao` (`ReqdExctnDt/DtTm`) | When it settled, UTC. More than 30 days ago, or in the future: `FF08` |
-| `Dbtr`, `DbtrAcct`, `DbtrAgt` | Payer: CPF/CNPJ (`Pty/Id/PrvtId/Othr/Id`), account (type `CACC`, `SVGS`, `TRAN` or `OTHR`), participant ISPB |
-| `Cdtr`, `CdtrAcct`, `CdtrAgt` | Receiver: same, and the Pix key when there is one. The account cannot be `SLRY` |
-
-## `camt.025`: receipt for a `trck.002`
-
-Schema `camt.025.spi.1.0`, sent by the SPI to the participant that sent the report.
-
-| Field (XML tag) | Rule |
-|-----------------|------|
-| `idMensagemOriginal` (`RctDtls/OrgnlMsgId/MsgId`) | `MsgId` of the `trck.002` |
-| `idInstrucaoOriginal` (`RctDtls/OrgnlPmtId/PrtryId`) | The `EndToEndId`, or the `RtrId` when the transaction is a return |
-| `situacaoDaTransacao` (`ReqHdlg/Sts/Cd`) | `ACPT` or `RJCT` |
-| `codigoDeErro` (`ReqHdlg/StsRsn/Rsn/Prtry`) | With `RJCT`, one of `AG01`, `AM01`, `AM18`, `DT02`, `ED05`, `FF08`, `RC09`, `RC10` (the only ones the schema allows) |
-| `detalhamentoDoErro` (`ReqHdlg/StsRsn/AddtlInf`) | Optional, up to 105 characters |
-
-These reasons are generated by the tracking system (GRAF) in the catalog's wording. `AG01` means a transfer between
-participants linked to different settling participants, which cannot be reported (it must go through the SPI).
-`FF08` covers both a malformed identifier and the time limit for sending.
-
-## Pix Automático: `pain.009`, `pain.011`, `pain.012`, `pain.013`, `pain.014`
-
-Derived from `PAIN009.xlsx` to `PAIN014.xlsx` and the schemas `pain.009.spi.1.1`, `pain.011.spi.1.3`, `pain.012.spi.1.4`,
-`pain.013.spi.2.2` and `pain.014.spi.2.4`. The SPI only routes these messages (see the README); what the simulated banks
-send and read, as the receiver's PSP:
-
-| Message | Sent by the bank | Read by the bank |
-|---------|------------------|------------------|
-| `pain.009` | one `Mndt`: `MndtId` (`RR`/`RN` + ISPB + date + 11), `MndtReqId` (`SC`...), `Ocrncs` (`RCUR`, frequency, first and final date), `TrckgInd` `false`, `ColltnAmt` (fixed) or `Adjstmnt/Amt` (the floor for the payer's maximum), creditor (name, CNPJ, agent), debtor (CPF/CNPJ, `DbtrAcct` number and branch, agent), `RfrdDoc` (contract, description), `SplmtryData` with `CRTN`, `CRAT`, `EXPR` | refused with `AP15` |
-| `pain.012` | the confirmation back (`CFDB`, `MndtRef` = the payer's `IS`...), `AP07` for a late confirmation, `CCLD` or `MD01` answering a `pain.011` | `PDNG`, `CFDB` (with `PstlAdr/TwnNm`, the codMun IBGE), a refusal (`RjctRsn`) |
-| `pain.011` | `ERSL` or `SLCR`, `Orgtr` the creditor's CNPJ, `SplmtryData` with `CRTN`, `CLTN` | any reason: the recurrence is cancelled |
-| `pain.013` | one `PmtInf`: `PmtInfId` the txid, `ReqdExctnDt` for `AGND`, `XpryDt` the due date, `PAGAGD`/`AUTO`/`NORM`, `MndtId`, creditor account (`Tp` included), `Purp` `AGND`/`NTAG`/`RIFL`, `Ustrd` | refused with `MIDI` |
-| `pain.014` | never | `ACSP` schedules the instruction, `RJCT` refuses it with its reason |
-
-Not built: several recurrences or charges in one message (one is sent; all are read), `UltmtDbtr`, `Tax`, the journeys
-of a QR code (2 to 4).
-
-Cancelling one charge (`camt.055.spi.1.1`, answered with `camt.029.spi.1.2`, from `CAMT055.xlsx` and `CAMT029.xlsx`):
-the SPI forwards them from `Assgnr` (which must be the sender) to `Assgne`. Other shapes of these messages (a
-`PmtCxlId` not starting with `CA`, another processing type or status) are not supported (`admi.002`). The `camt.055` has
-the `CA` id, the `txid` and `EndToEndId` of the `pain.013`, the reason and `DHIP` (the payer's PSP informs) or `DHSR`
-(the receiver's PSP asks); the `camt.029` has `ACCR` (`DHAC`) or `RJCR` (`DHRC`) with its code.
+- **Insufficient funds (`AM04`) is about the participant's PI account**, not the customer's balance. See "PI accounts" in
+  the mock's README.

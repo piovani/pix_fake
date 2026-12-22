@@ -603,7 +603,7 @@ func TestUnprocessable(t *testing.T) {
 	bodies := [][]byte{
 		[]byte("<not-iso/>"),
 		[]byte("not xml at all"),
-		[]byte(`<Envelope><AppHdr><MsgDefIdr>camt.060.spi.1.9</MsgDefIdr></AppHdr></Envelope>`),
+		[]byte(`<Envelope><AppHdr><MsgDefIdr>camt.014.spi.1.6</MsgDefIdr></AppHdr></Envelope>`),
 		[]byte(`<Envelope><AppHdr><MsgDefIdr>pacs.008.spi.1.16</MsgDefIdr></AppHdr><Document><x></Envelope>`),
 	}
 	ids, err := e.svc.Receive(context.Background(), wallet, bodies)

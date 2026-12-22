@@ -68,6 +68,6 @@ func (r *Repository) ListAccounts(ctx context.Context) ([]pix.Account, error) {
 // stays meaningful.
 func (r *Repository) Reset(ctx context.Context) error {
 	_, err := r.pool.Exec(ctx, `TRUNCATE messages, cursors, payments, reported_transactions, charges, automatic_instructions, automatic_recurrences,
-		automatic_charges, automatic_authorizations`)
+		automatic_charges, automatic_authorizations, pi_accounts`)
 	return err
 }

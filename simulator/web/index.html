@@ -283,6 +283,20 @@
   </div>
 </section>
 
+<section class="tab" data-tab="pi" data-title="PI accounts">
+  <div class="card">
+    <h2>The participants' accounts in the SPI</h2>
+    <p class="hint">The SPI settles each order at once and blocks its amount when it accepts it. An order the available balance does not cover is refused (AM04). Reset mocks takes the limits away.</p>
+    <div class="grid">
+      <label>Participant<select id="pi-ispb"><option value="99000001">Wallet</option><option value="99000002">Banco Alfa</option><option value="99000003">Banco Beta</option></select></label>
+      <label>Balance (R$)<input id="pi-amount" value="10,00"></label>
+    </div>
+    <div class="row"><button class="btn" onclick="setPI(this)">Set balance</button><button class="btn ghost" onclick="loadPI(this)">Refresh</button></div>
+    <div class="err" id="pi-err"></div>
+    <table><thead><tr><th>Participant</th><th>Limited</th><th>Available</th><th>Blocked</th></tr></thead><tbody id="pi-list"></tbody></table>
+  </div>
+</section>
+
 <section class="tab" data-tab="faults" data-title="Faults">
   <div class="card">
     <h2>Break the mocks on purpose</h2>
@@ -501,6 +515,25 @@ async function failNotifications(btn) {
     try { await api("POST", "/api/notifications/faults", { status: 503, count: 3 }); event("wait", "The notification service fails the next 3 sends"); }
     catch (e) { $("n-err").textContent = e.message; }
   });
+}
+
+async function loadPI(btn) {
+  $("pi-err").textContent = "";
+  await busy(btn, async () => {
+    try {
+      const { data } = await api("GET", "/api/spi/pi-accounts");
+      $("pi-list").innerHTML = data.accounts.map((a) => `<tr><td>${esc(a.name)} <span class="mono">${esc(a.ispb)}</span></td><td>${a.limited ? "yes" : "no"}</td>
+      <td>${money(a.available_cents)}</td><td>${money(a.blocked_cents)}</td></tr>`).join("");
+    } catch (e) { $("pi-err").textContent = e.message; }
+  });
+}
+async function setPI(btn) {
+  $("pi-err").textContent = "";
+  await busy(btn, async () => {
+    try { await api("PUT", `/api/spi/pi-accounts/${$("pi-ispb").value}`, { balance_cents: cents($("pi-amount").value) }); event("wait", `PI account of ${$("pi-ispb").value} set to R$ ${$("pi-amount").value}`); }
+    catch (e) { $("pi-err").textContent = e.message; }
+  });
+  loadPI();
 }
 
 async function loadMessages(btn) {

@@ -250,3 +250,11 @@ func ParseAmount(s string) (int64, bool) {
 	v, err := strconv.ParseInt(whole+frac, 10, 64)
 	return v, err == nil
 }
+
+// FormatAmount writes cents as the messages carry money, with a minus sign below zero.
+func FormatAmount(cents int64) string {
+	if cents < 0 {
+		return "-" + FormatAmount(-cents)
+	}
+	return fmt.Sprintf("%d.%02d", cents/100, cents%100)
+}
