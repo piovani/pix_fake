@@ -71,6 +71,7 @@ func (p *Processor) SetClock(now func() time.Time) { p.now = now }
 func (p *Processor) Handle(ctx context.Context, sender string, m spi.Message) {
 	if p.Verify != nil {
 		if err := p.Verify(sender, m.Body); err != nil {
+			badSignature.Add(context.Background(), 1)
 			p.sendError(ctx, sender, m, "Assinatura inválida", "AppHdr/Sgntr", err.Error())
 			return
 		}

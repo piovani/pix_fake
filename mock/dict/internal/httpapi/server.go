@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric"
 	"io"
 	"log/slog"
 	"net/http"
@@ -25,6 +27,9 @@ const (
 
 	maxBodyBytes = 1 << 20
 )
+
+var badSignature, _ = otel.Meter("pixfake/mock/dict/httpapi").Int64Counter("signature.refused",
+	metric.WithDescription("requests refused for their signature"))
 
 type Server struct {
 	svc    *dict.Service
@@ -191,6 +196,7 @@ func (s *Server) api(fn handlerFunc) http.Handler {
 		}
 		if s.sig != nil && changesData(r) {
 			if err := s.verifySignature(r, caller); err != nil {
+				badSignature.Add(r.Context(), 1)
 				s.writeError(w, r, &dict.Error{Kind: dict.KindSignatureInvalid, Detail: "Request signature not accepted: " + err.Error()})
 				return
 			}

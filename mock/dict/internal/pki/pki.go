@@ -51,6 +51,7 @@ type Config struct {
 	NextSignCert string
 	NextSignKey  string
 	Rotation     *Rotation
+	Faults       *Faults
 	Refresh      time.Duration
 	MinRefresh   time.Duration
 	Now          func() time.Time
