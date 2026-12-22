@@ -43,3 +43,6 @@ go.work.sum
 
 # load/run.sh results
 load/out/
+
+# binary of `go build` in mcp/
+/mcp/mcp
