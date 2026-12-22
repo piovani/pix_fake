@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 )
@@ -38,7 +39,7 @@ func TestAcceptOfferRules(t *testing.T) {
 	}
 
 	// the account is blocked by the time the customer accepts
-	accounts := ledger.New(f.pool)
+	accounts := customer.Ledger(f.pool)
 	if err := accounts.SetStatus(ctx, anaID, ledger.Blocked); err != nil {
 		t.Fatal(err)
 	}

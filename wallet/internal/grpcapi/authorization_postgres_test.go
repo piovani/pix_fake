@@ -15,7 +15,6 @@ import (
 	walletv1 "pixfake/wallet/gen/wallet/v1"
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/grpcapi"
-	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/pixkey"
 	"pixfake/wallet/internal/platform/db/dbtest"
 	"pixfake/wallet/internal/seed"
@@ -24,7 +23,7 @@ import (
 func TestTheCustomerModuleDecidesWhoReadsWhichBalance(t *testing.T) {
 	ctx := context.Background()
 	pool := dbtest.NewPool(t)
-	accounts := ledger.New(pool)
+	accounts := customer.Ledger(pool)
 	if err := seed.Run(ctx, accounts, pixkey.NewPostgres(pool)); err != nil {
 		t.Fatal(err)
 	}

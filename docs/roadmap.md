@@ -67,12 +67,12 @@ flowchart LR
 | 24 | Payer risk signals: fraud markers, statistics, velocity | Planned |
 | 25 | Time control and a scenario library | Planned |
 | 26 | API Pix conformance to the official OpenAPI, and a client kit | Planned |
-| 27 | Customers and accounts model (before phase 8) | Planned |
+| 27 | Customers and accounts model (before phase 8) | Done |
 | 28 | Back office: MED queue and operations | Planned |
 | 29 | Data lifecycle (LGPD): retention, export, anonymization | Planned |
 | 30 | Performance baseline | Planned |
 | 31 | Release engineering: images, versions, SBOM | Planned |
-| 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | Planned |
+| 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | In progress (32.1 to 32.6 and 32.9 done) |
 
 Phase 17 is the notification mock; the numbers 18 and up were chosen to not collide with it. Phases 18 to 32 are independent of each other and of phases 7 to 16, with these
 exceptions: 21 after 20, 24 after 18, 26 after 10, 28 and 29 after 22. Phase 32 comes **before phase 8** and takes over
@@ -517,7 +517,7 @@ the wallet against it. After phase 10, so webhooks and devolutions are in the ch
   with `curl` and `grpcurl` for each flow of the integration guide), kept running by a CI job that runs them against
   `make up`. Done when: the job is green and a broken example fails it.
 
-## Phase 27: Customers and accounts model (planned)
+## Phase 27: Customers and accounts model (done)
 
 The wallet has accounts that carry the holder (`holder_name`, `tax_id` in `accounts`). There is no customer, so no one
 person with two accounts, no joint account and no company with people allowed to act for it. Phase 8 needs this to say
@@ -533,8 +533,7 @@ who is authenticated and what they may do, so it comes first.
 - [x] **27.3 Module.** A `customer` module (own repository, no access to other modules' tables) with create, read,
   link account, grant and revoke access. The ledger reads the holder through it. Done when: unit and PostgreSQL tests,
   including a joint account and a delegate.
-- [ ] **27.4 Use it.** *Partly done: the seed creates the customers, a joint account, a company and a delegate, and an end-to-end test pays from and to the joint account. Not done: `ResolveKey` and the statement still read the holder from the account's own columns, which stay until a later migration drops them.* `ResolveKey` and the statement show the holder from the customer, the seed creates customers
-  and a joint account and a company, and the old columns are dropped in a later migration. Done when: all existing
+- [x] **27.4 Use it.** *Done in three PRs: every read of an account takes its holder (name and tax id: `ResolveKey`, statements, QR codes, DICT owner, charges) from the customer module, through the account's holder (`account_access.is_holder`, migration 30); `ledger.Open` makes the account's customer or links one; and migration 31 drops `accounts.holder_name` and `tax_id`. `ledger.New` now takes the `Holders` it reads and opens holders through, so no ledger can make an account without one; the binaries build it with `customer.Ledger`. The seed creates the customers, a joint account, a company and a delegate, and an end-to-end test pays from and to the joint account.* Done when: all existing
   tests pass without edits to their expectations (if one needs an edit, the PR says why), and an end-to-end test pays
   from and to a joint account.
 - [x] **27.5 Authorization hook.** *Done as a gRPC interceptor (`grpcapi.Authorization`) that covers the 19 RPCs with an `account_id`; the 8 without one are phase 8's. Off until `WALLET_REQUIRE_ACTOR=true`.* One function `Authorize(ctx, actor, account, action)` in the module, returning
@@ -605,7 +604,7 @@ published. This matters when other teams run the mocks as their own test environ
 - [ ] **31.4 Consumer guide.** In the integration guide, how another project runs only the mocks from the published
   images with the seed and the control API. Done when: the commands in it were run from an empty folder.
 
-## Phase 32: Simulated PKI, production-like certificates (planned)
+## Phase 32: Simulated PKI, production-like certificates (in progress)
 
 Production Pix is secured in three layers: **mTLS** over the RSFN, **XMLDSig** on the SPI and DICT messages, and
 **ICP-Brasil certificates in the SPB standard, one per purpose**. This project does none of it: the caller is a header or

@@ -258,7 +258,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	pool := dbtest.NewPool(t)
 	ctx := context.Background()
-	if _, err := pool.Exec(ctx, `INSERT INTO accounts (id, branch, number, holder_name, tax_id) VALUES ($1, '0001', '00123456', 'Ana', '52998224725')`, account); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO accounts (id, branch, number) VALUES ($1, '0001', '00123456')`, account); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO payments (id, account_id, direction, type, status, amount_cents, end_to_end_id, counterparty, created_at)

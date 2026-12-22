@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
@@ -142,7 +143,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := dbtest.NewPool(t)
-	accounts := ledger.New(pool)
+	accounts := customer.Ledger(pool)
 	if _, err := accounts.Open(context.Background(), ledger.Account{ID: anaID, Branch: "0001", Number: anaNumber,
 		HolderName: "Ana Souza", TaxID: anaTaxID}); err != nil {
 		t.Fatal(err)

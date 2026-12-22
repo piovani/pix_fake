@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/platform/db/dbtest"
@@ -28,7 +29,7 @@ var start = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := dbtest.NewPool(t)
-	accounts := ledger.New(pool)
+	accounts := customer.Ledger(pool)
 	if _, err := accounts.Open(context.Background(), ledger.Account{ID: anaID, Branch: "0001", Number: "00123450",
 		HolderName: "Ana", TaxID: "12345678900"}); err != nil {
 		t.Fatal(err)
