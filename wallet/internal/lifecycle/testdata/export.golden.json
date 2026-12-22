@@ -1,0 +1,62 @@
+{
+  "customer": {
+    "id": "c0000000-0000-4000-8000-000000000002",
+    "kind": "PERSON",
+    "name": "Bia Alves",
+    "taxId": "39053344705",
+    "since": "2027-03-01T10:00:00Z"
+  },
+  "accounts": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000002",
+      "branch": "0001",
+      "number": "00000002",
+      "status": "ACTIVE",
+      "keys": [
+        {
+          "type": "EMAIL",
+          "key": "bia@example.com"
+        }
+      ],
+      "contacts": [
+        {
+          "nickname": "Carlos",
+          "keyType": "EMAIL",
+          "key": "ca****le"
+        }
+      ],
+      "payments": [
+        {
+          "endToEndId": "E2",
+          "at": "2027-03-01T10:00:00Z",
+          "direction": "INBOUND",
+          "status": "SETTLED",
+          "amountCents": 1000,
+          "message": "aluguel",
+          "otherName": "Carlos M. R.",
+          "otherTaxId": "***.982.247-**"
+        },
+        {
+          "endToEndId": "E3",
+          "at": "2027-03-01T11:00:00Z",
+          "direction": "INBOUND",
+          "status": "SETTLED",
+          "amountCents": 2000,
+          "message": "aluguel",
+          "otherName": "Davi R.",
+          "otherTaxId": "***.509.460-**"
+        },
+        {
+          "endToEndId": "E4",
+          "at": "2039-03-01T10:00:00Z",
+          "direction": "INBOUND",
+          "status": "SETTLED",
+          "amountCents": 3000,
+          "message": "aluguel",
+          "otherName": "Eva D.",
+          "otherTaxId": "***.883.667-**"
+        }
+      ]
+    }
+  ]
+}

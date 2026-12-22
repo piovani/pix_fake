@@ -147,6 +147,8 @@ the payer to confirm ([rules and settings](docs/risk.md)).
 Keys registered and removed, payments made, limits changed, contests opened and schedules created or cancelled are
 written to `audit_log` in the same transaction as the change, with who acted: `go run ./cmd/reports audit <account>`.
 Logs and spans are masked ([inventory](../docs/security/pii-inventory.md)).
+Personal data is anonymized after the periods of the [retention policy](../docs/security/data-retention.md), by an
+hourly job of the worker; `go run ./cmd/reports export-customer <customer>` writes a customer's own data as JSON.
 
 ## API Pix
 

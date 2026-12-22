@@ -22,6 +22,7 @@ import (
 	"pixfake/wallet/internal/channel"
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/invariant"
+	"pixfake/wallet/internal/lifecycle"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixkey"
@@ -31,8 +32,8 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] == "resend" && len(os.Args) != 3) || ((os.Args[1] == "statement" || os.Args[1] == "audit") && len(os.Args) < 3) || !slices.Contains([]string{"list", "resend", "balance-check", "statement", "audit"}, os.Args[1]) {
-		fmt.Fprintln(os.Stderr, "usage: reports list | reports resend <payment-id> | reports balance-check | reports audit <account-id> | reports statement <account-id> [--from date] [--to date]")
+	if len(os.Args) < 2 || ((os.Args[1] == "resend" || os.Args[1] == "export-customer") && len(os.Args) != 3) || ((os.Args[1] == "statement" || os.Args[1] == "audit") && len(os.Args) < 3) || !slices.Contains([]string{"list", "resend", "balance-check", "statement", "audit", "export-customer"}, os.Args[1]) {
+		fmt.Fprintln(os.Stderr, "usage: reports list | reports resend <payment-id> | reports balance-check | reports export-customer <customer-id> | reports audit <account-id> | reports statement <account-id> [--from date] [--to date]")
 		os.Exit(2)
 	}
 	cfg := config.Load()
@@ -48,6 +49,14 @@ func main() {
 		os.Exit(1)
 	}
 	defer pool.Close()
+
+	if os.Args[1] == "export-customer" {
+		if err := lifecycle.Export(ctx, pool, os.Args[2], os.Stdout); err != nil {
+			slog.Error("export", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if os.Args[1] == "audit" {
 		trail, err := audit.Of(ctx, pool, os.Args[2])

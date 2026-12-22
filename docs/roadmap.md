@@ -561,17 +561,17 @@ operator has no single place to see what needs a decision. After phase 22, so ev
 - [x] **28.4 Deadline alerts.** A metric and a Grafana panel for reports near the MED's response deadline, in the
   existing `monitoring/dashboards`. Done when: a test of the metric with a fake clock, and the dashboard file lints.
 
-## Phase 29: Data lifecycle (planned)
+## Phase 29: Data lifecycle (done)
 
 How long personal data stays and how a person gets it or loses it, as an actual rule in code. After phase 22.
 
-- [ ] **29.1 [judgment] Policy.** Per table with personal data (accounts, customers, contacts, payments, the audit
+- [x] **29.1 [judgment] Policy.** Per table with personal data (accounts, customers, contacts, payments, the audit
   log, the DICT and SPI mocks' own data): retention period, what is anonymized and what is kept for the Pix's own
   record-keeping duties. Write it in `docs/security/`. Done when: every table with personal data has a row.
-- [ ] **29.2 Export.** `reports export-customer <id>` (a JSON file with the customer's own data: accounts, keys,
+- [x] **29.2 Export.** `reports export-customer <id>` (a JSON file with the customer's own data: accounts, keys,
   contacts, payments with the other party's data masked). Done when: a golden-file test and a test that nothing of
   another customer is in the file.
-- [ ] **29.3 Anonymize and retention sweep.** A worker sweep that anonymizes what the policy says after its period
+- [x] **29.3 Anonymize and retention sweep.** A worker sweep that anonymizes what the policy says after its period
   (names and tax ids replaced, amounts and dates kept) and never touches rows still needed by an open payment, MED
   case or charge. Done when: tests with a fake clock, an open-case row left alone, and running the sweep twice changing
   nothing the second time.
