@@ -44,7 +44,7 @@ tidy: ## fail if a go.mod or go.sum is not what go mod tidy makes
 proto-check: ## fail if wallet/gen is not what the .proto files generate (needs protoc)
 	$(MAKE) -C wallet proto-check
 
-e2e: ## the closing test of the mocks and the wallet's end-to-end tests, on their own PostgreSQL (needs Docker; stop make setup first), see scripts/e2e.sh
+e2e: ## the closing test of the mocks and the wallet's end-to-end tests, on their own PostgreSQL (needs Docker; stop make setup first), see scripts/e2e.sh; PKI_MODE=off runs without mTLS and signatures
 	./scripts/e2e.sh
 
 coverage: ## coverage of the wallet: end to end and unit tests, each and merged; report in .coverage/ (needs what e2e needs), see scripts/coverage.sh
@@ -53,7 +53,7 @@ coverage: ## coverage of the wallet: end to end and unit tests, each and merged;
 setup: pki ## build and start PostgreSQL and the three mocks, with the seed data loaded; PKI_MODE=on turns mTLS on (needs Docker)
 	docker compose up -d --build --wait sta
 	STA_URL=$(STA_URL) ./scripts/pki-seed.sh
-	docker compose up -d --build --wait
+	$(if $(filter on,$(PKI_MODE)),SPI_PUBLIC_URL=$(SPI_ADMIN_URL)) docker compose up -d --build --wait
 	@echo
 	@echo "DICT mock  $(DICT_URL)   admin $(DICT_ADMIN_URL)"
 	@echo "SPI mock   $(SPI_URL)   admin $(SPI_ADMIN_URL)"

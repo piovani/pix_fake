@@ -62,8 +62,13 @@ for entry in $PARTICIPANTS; do
   # mock/spi signs for the simulated banks, from inside its container
   if [ "$name" != "wallet" ]; then chmod 644 "$PKI_DIR/keys/$name-pia.key"; fi
   for range in $ALLOWED_RANGES; do
-    curl -s -o /dev/null -X POST -H "Authorization: Bearer $STA_TOKEN" -H 'Content-Type: application/json' \
-      -d "{\"ip\":\"$range\"}" "$STA_URL/spbweb/api/v1/participants/$ispb/ips"
+    # a range already registered is a 409
+    status="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $STA_TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"ip\":\"$range\"}" "$STA_URL/spbweb/api/v1/participants/$ispb/ips")"
+    case "$status" in
+      2??|409) ;;
+      *) echo "pki-seed: the STA refused the range $range of $ispb ($status)" >&2; exit 1 ;;
+    esac
   done
 done
 

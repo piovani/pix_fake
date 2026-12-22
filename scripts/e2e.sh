@@ -25,6 +25,21 @@ WALLET_HTTP_PORT="${WALLET_HTTP_PORT:-19091}"
 WALLET_QR_PORT="${WALLET_QR_PORT:-19092}"
 TIMEOUT="${PIX_E2E_TIMEOUT:-2s}"
 SCHEMA=""
+# PKI_MODE=on (the default) runs everything with mTLS and XML signatures; off keeps the header identity.
+PKI_MODE="${PKI_MODE:-on}"
+STA_PORT="${STA_PORT:-18082}"
+DICT_ADMIN_PORT="${DICT_ADMIN_PORT:-19080}"
+SPI_ADMIN_PORT="${SPI_ADMIN_PORT:-19081}"
+DICT_SCHEME=http SPI_SCHEME=http
+DICT_ADMIN_URL="http://localhost:$DICT_PORT"
+SPI_ADMIN_URL="http://localhost:$SPI_PORT"
+if [ "$PKI_MODE" = "on" ]; then
+  DICT_SCHEME=https SPI_SCHEME=https
+  DICT_ADMIN_URL="http://localhost:$DICT_ADMIN_PORT"
+  SPI_ADMIN_URL="http://localhost:$SPI_ADMIN_PORT"
+fi
+DICT_API="$DICT_SCHEME://localhost:$DICT_PORT"
+SPI_API="$SPI_SCHEME://localhost:$SPI_PORT"
 
 WORK="$(mktemp -d)"
 pids=()
@@ -69,17 +84,48 @@ echo "==> loading the seed data"
 "$WORK/dict-seed"
 "$WORK/spi-seed"
 
+PKI="$ROOT/.pki"
+if [ "$PKI_MODE" = "on" ]; then
+  echo "==> starting the STA and making the certificates"
+  (cd "$ROOT/mock/sta" && docker compose up -d --wait postgres && go build -o "$WORK/sta" ./cmd/sta)
+  (cd "$ROOT" && make -s pki >/dev/null)
+  PKI_ROOT="$PKI/root.pem" PKI_INTERMEDIATE="$PKI/intermediate.pem" STA_ADDR=":$STA_PORT" \
+    STA_OPERATORS='[{"name":"proponente","role":"proponent","token":"dev-proponent"}]' "$WORK/sta" >"$WORK/sta.log" 2>&1 &
+  pids+=("$!")
+  wait_healthy "http://localhost:$STA_PORT" sta
+  participants="99000001:wallet:Wallet 99000002:alfa:Banco_Alfa 99000003:beta:Banco_Beta"
+  for ispb in 00123456 00234567 00345678 00456789 00567890 00678901 00999999; do
+    participants="$participants $ispb:e2e-$ispb:Banco_$ispb"
+  done
+  STA_URL="http://localhost:$STA_PORT" PKI_PARTICIPANTS="$participants" "$ROOT/scripts/pki-seed.sh"
+  # the mocks are reached as localhost, and checked under the homologation name e2e-h
+  if [ ! -f "$PKI/certs/e2e-server.pem" ]; then
+    (cd "$ROOT/pki" && go run . issue --name e2e-server --type bc-channel --ispb 00038166 --env t --host e2e-h --dir "$PKI" >/dev/null)
+  fi
+  cat "$PKI/certs/e2e-server.pem" "$PKI/intermediate.pem" >"$PKI/e2e-server-chain.pem"
+  export PKI_MODE PKI_ROOT="$PKI/root.pem" PKI_INTERMEDIATE="$PKI/intermediate.pem" PKI_SIM_DIR="$PKI" \
+    PKI_SERVER_CERT="$PKI/e2e-server-chain.pem" PKI_SERVER_KEY="$PKI/keys/e2e-server.key" \
+    PKI_SIGN_CERT="$PKI/certs/bc-sign.pem" PKI_SIGN_KEY="$PKI/keys/bc-sign.key" STA_URL="http://localhost:$STA_PORT"
+  export DICT_ADMIN_ADDR=":$DICT_ADMIN_PORT" SPI_ADMIN_ADDR=":$SPI_ADMIN_PORT"
+  export E2E_PKI_DIR="$PKI"
+fi
+export PKI_MODE
+
+# the wallet, its worker and its ops commands
+export DICT_BASE_URL="$DICT_API/api/v2" SPI_BASE_URL="$SPI_API/api/v1"
+
 echo "==> starting the mocks"
 DICT_ADDR=":$DICT_PORT" "$WORK/dict" >"$WORK/dict.log" 2>&1 &
 pids+=("$!")
-SPI_ADDR=":$SPI_PORT" SPI_PUBLIC_URL="http://localhost:$SPI_PORT" SPI_POLL_WAIT=1s SPI_TIMEOUT="$TIMEOUT" SPI_DICT_URL="http://localhost:$DICT_PORT" "$WORK/spi" >"$WORK/spi.log" 2>&1 &
+SPI_ADDR=":$SPI_PORT" SPI_PUBLIC_URL="$SPI_ADMIN_URL" SPI_POLL_WAIT=1s SPI_TIMEOUT="$TIMEOUT" SPI_DICT_URL="$DICT_ADMIN_URL" "$WORK/spi" >"$WORK/spi.log" 2>&1 &
 pids+=("$!")
-wait_healthy "http://localhost:$DICT_PORT" dict
-wait_healthy "http://localhost:$SPI_PORT" spi
+wait_healthy "$DICT_ADMIN_URL" dict
+wait_healthy "$SPI_ADMIN_URL" spi
 
 echo "==> running the closing test"
 rc=0
-(cd "$ROOT/e2e" && DICT_URL="http://localhost:$DICT_PORT" SPI_URL="http://localhost:$SPI_PORT" PIX_E2E_TIMEOUT="$TIMEOUT" \
+(cd "$ROOT/e2e" && DICT_URL="$DICT_API" SPI_URL="$SPI_API" DICT_ADMIN_URL="$DICT_ADMIN_URL" SPI_ADMIN_URL="$SPI_ADMIN_URL" \
+  PIX_E2E_TIMEOUT="$TIMEOUT" \
   go test -count=1 -v ./...) || rc=$?
 
 if [ "$rc" -eq 0 ]; then
@@ -94,12 +140,15 @@ if [ "$rc" -eq 0 ]; then
   if [ -n "${WALLET_COVERDIR:-}" ]; then export GOCOVERDIR="$WALLET_COVERDIR"; fi
   # the wallet's servers require a client certificate (phase 8); the public QR code locations stay on their own port
   (cd "$ROOT" && make -s pki-wallet >/dev/null)
-  PKI="$ROOT/.pki"
+  if [ "$PKI_MODE" = "on" ]; then
+    export WALLET_PKI_MODE=on WALLET_TLS_CERT="$PKI/certs/wallet-pic.pem" WALLET_TLS_KEY="$PKI/keys/wallet-pic.key" \
+      WALLET_PIA_CERT="$PKI/certs/wallet-pia.pem" WALLET_PIA_KEY="$PKI/keys/wallet-pia.key" WALLET_STA_URL="http://localhost:$STA_PORT" WALLET_TLS_SERVER_NAME=e2e-h
+  fi
   export WALLET_SERVER_MTLS=on WALLET_SERVER_CERT="$PKI/wallet-api-server-chain.pem" WALLET_SERVER_KEY="$PKI/keys/wallet-api-server.key" \
     WALLET_TLS_ROOTS="$PKI/root.pem" WALLET_QR_ADDR=":$WALLET_QR_PORT"
   "$WORK/wallet-seed"
   WALLET_GRPC_ADDR=":$WALLET_PORT" WALLET_HTTP_ADDR=":$WALLET_HTTP_PORT" WALLET_PUBLIC_HOST="localhost:$WALLET_QR_PORT" \
-    WALLET_QR_LOCATION_SCHEME=http DICT_BASE_URL="http://localhost:$DICT_PORT/api/v2" SPI_BASE_URL="http://localhost:$SPI_PORT/api/v1" \
+    WALLET_QR_LOCATION_SCHEME=http DICT_BASE_URL="$DICT_API/api/v2" SPI_BASE_URL="$SPI_API/api/v1" \
     "$WORK/wallet-api" >"$WORK/wallet.log" 2>&1 &
   pids+=("$!")
   for _ in $(seq 1 50); do
@@ -113,19 +162,19 @@ if [ "$rc" -eq 0 ]; then
     done
   done
   # the API has applied the migrations by now; the worker settles the payments
-  DICT_BASE_URL="http://localhost:$DICT_PORT/api/v2" SPI_BASE_URL="http://localhost:$SPI_PORT/api/v1" \
+  DICT_BASE_URL="$DICT_API/api/v2" SPI_BASE_URL="$SPI_API/api/v1" \
     "$WORK/wallet-worker" >"$WORK/wallet-worker.log" 2>&1 &
   pids+=("$!")
 
   echo "==> running the wallet end-to-end tests"
   (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="http://localhost:$WALLET_QR_PORT" \
-    WALLET_E2E_CERT_DIR="$PKI" WALLET_E2E_TLS_SERVER_NAME=wallet-h WALLET_E2E_DICT_URL="http://localhost:$DICT_PORT/api/v2" \
-    WALLET_E2E_SPI_URL="http://localhost:$SPI_PORT/api/v1" WALLET_E2E_BIN="$WORK" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
+    WALLET_E2E_CERT_DIR="$PKI" WALLET_E2E_TLS_SERVER_NAME=wallet-h WALLET_E2E_DICT_URL="$DICT_API/api/v2" \
+    WALLET_E2E_SPI_URL="$SPI_API/api/v1" WALLET_E2E_DICT_ADMIN_URL="$DICT_ADMIN_URL" WALLET_E2E_SPI_ADMIN_URL="$SPI_ADMIN_URL" WALLET_E2E_BIN="$WORK" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
     go test -count=1 -v ./e2e) || rc=$?
 fi
 
 if [ "$rc" -ne 0 ]; then
   echo "==> a test failed; the logs:" >&2
-  tail -n 30 "$WORK/dict.log" "$WORK/spi.log" "$WORK/wallet.log" "$WORK/wallet-worker.log" >&2 2>/dev/null || true
+  tail -n 30 "$WORK/dict.log" "$WORK/spi.log" "$WORK/sta.log" "$WORK/wallet.log" "$WORK/wallet-worker.log" >&2 2>/dev/null || true
 fi
 exit "$rc"

@@ -71,7 +71,11 @@ func cidFileToXML(r *http.Request, f dict.CIDFile) cidSetFileXML {
 	if f.Status == dict.FileAvailable {
 		created, size := isoTime(f.CreationTime), len(f.Content)
 		out.CreationTime, out.Bytes, out.Sha256 = &created, &size, f.Sha256
-		out.URL = "http://" + r.Host + cidFilesPath + strconv.FormatInt(f.ID, 10)
+		scheme := "http://"
+		if r.TLS != nil {
+			scheme = "https://"
+		}
+		out.URL = scheme + r.Host + cidFilesPath + strconv.FormatInt(f.ID, 10)
 	}
 	return out
 }

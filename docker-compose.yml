@@ -103,6 +103,8 @@ services:
       STA_ENV: ${STA_ENV:-t}
       # The DICT is told of every settled payment, so the MED can take reports and refunds on it. Empty tells no one.
       SPI_DICT_URL: ${SPI_DICT_URL-http://dict:9080}
+      # with PKI_MODE=on the QR code locations are on the admin port (make setup sets this)
+      SPI_PUBLIC_URL: ${SPI_PUBLIC_URL:-http://localhost:8081}
       # How long a payment waits for the receiving participant (the Pix limit is 40 seconds), and how long a read
       # waits for a message before answering that there is none.
       SPI_TIMEOUT: ${SPI_TIMEOUT:-40s}

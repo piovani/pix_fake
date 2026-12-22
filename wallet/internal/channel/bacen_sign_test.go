@@ -44,9 +44,9 @@ func TestBacenRefusesWhatItDidNotPublish(t *testing.T) {
 	doc, _ := signedByBacen(t)
 	_, other := signedByBacen(t)
 	sta := newFakeSTA(t, other)
-	b := NewBacen(sta.URL, nil, time.Hour, func() time.Time { return epoch.Add(time.Hour) })
-
 	for name, message := range map[string][]byte{"another signer": doc, "no signature": []byte(unsigned)} {
+		// each on a list not read yet, so the order of the cases does not matter
+		b := NewBacen(sta.URL, nil, time.Hour, func() time.Time { return epoch.Add(time.Hour) })
 		err := b.VerifyMessage(context.Background(), message)
 
 		if err == nil || errors.Is(err, pix.ErrUnavailable) {
