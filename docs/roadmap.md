@@ -320,24 +320,24 @@ Rules for every step:
 Prompt template for a step: "Confirm with me first, then do step X.Y of docs/roadmap.md. Follow 'How to run phases 18 to 32'. Do not start the
 next step."
 
-## Phase 18: Payer-side limits (planned)
+## Phase 18: Payer-side limits (done)
 
 Today the wallet has only a **receive** limit (`ledger.Account.ReceiveLimitCents`, checked in
 `wallet/internal/payment/receive.go`, set by `Ledger.SetReceiveLimit` and `cmd/accounts`). The Bacen requires the
 payer's institution to limit what a customer sends, with a lower limit at night and the customer choosing their own
 values. Nothing limits a payment today.
 
-- [ ] **18.1 [judgment] Spec check.** Read the Bacen rules on Pix limits (night period, per transaction, daily,
+- [x] **18.1 [judgment] Spec check.** Read the Bacen rules on Pix limits (night period, per transaction, daily,
   the delay before an increase takes effect, the cases the limit does not apply to, such as a return). Write the
   summary with source, version and date in `wallet/docs/limits.md`. Defaults become config (`wallet/internal/platform/config`),
   never constants, because the Bacen changes them. Done when: the file lists every rule the next steps implement and
   every rule they skip, with the reason.
-- [ ] **18.2 Schema and ledger.** Migration: nullable `per_transaction_limit_cents`, `daily_limit_cents`,
+- [x] **18.2 Schema and ledger.** Migration: nullable `per_transaction_limit_cents`, `daily_limit_cents`,
   `night_limit_cents` on `accounts` (null = the config default), and a `limit_changes` table (account, kind, new value,
   `effective_at`, `applied_at`) for increases that wait. Ledger methods beside `SetReceiveLimit` in
   `wallet/internal/ledger/ledger.go`: read the limits, set one (a decrease is immediate, an increase is queued). Done
   when: PostgreSQL tests cover set, read, decrease, queued increase and the "0 or null means default" rule.
-- [ ] **18.3 Enforcement.** One function that answers "may this account send `n` cents now", used by every path that
+- [x] **18.3 Enforcement.** One function that answers "may this account send `n` cents now", used by every path that
   sends money: `payment.go` (Pix), `book.go` (transfers inside the wallet), and whatever `schedule` and the Pix
   Automático debit call (check that they go through the same function; if one does not, route it, do not copy the
   check). The daily total sums the payments of the account in the calendar day of America/Sao_Paulo that are not failed
@@ -345,10 +345,10 @@ values. Nothing limits a payment today.
   both pass. Returns and MED refunds are not limited. Failure is `FAILED_PRECONDITION` with a reason that says which
   limit. Done when: unit tests for each limit and the night boundary (19:59, 20:00, 05:59, 06:00), a PostgreSQL test
   with concurrent payments that overshoot the daily limit (exactly the allowed ones succeed), and a test per path.
-- [ ] **18.4 Worker sweep.** The worker applies the queued increases whose `effective_at` passed (look at how
+- [x] **18.4 Worker sweep.** The worker applies the queued increases whose `effective_at` passed (look at how
   `cmd/worker` registers its other sweeps). Done when: a test with a fake clock moves an increase from queued to
   applied, once, even when the sweep runs twice.
-- [ ] **18.5 API.** `GetLimits` and `SetLimits` in `account.proto`, handlers in `wallet/internal/grpcapi`, `cmd/accounts`
+- [x] **18.5 API.** `GetLimits` and `SetLimits` in `account.proto`, handlers in `wallet/internal/grpcapi`, `cmd/accounts`
   commands to set them, seed with sensible values. Done when: gRPC tests (including another account's ID being refused),
   and an end-to-end test `wallet/e2e/limits_test.go` for: paying above the limit fails, paying at night fails, raising
   the limit waits, lowering it is immediate.

@@ -46,8 +46,8 @@ func (s *Service) completeBookTransfer(ctx context.Context, p Payment) (Payment,
 		return p, fmt.Errorf("resolution %s of payment %s missing", p.ResolutionID, p.ID)
 	}
 
-	err = s.accounts.Transfer(ctx, p.AccountID, res.PayeeAccountID, p.AmountCents, p.EndToEndID)
-	if errors.Is(err, ledger.ErrInsufficientFunds) || errors.Is(err, ledger.ErrAccountNotActive) {
+	err = s.accounts.Transfer(ctx, p.AccountID, res.PayeeAccountID, p.AmountCents, p.EndToEndID, spendOf(res, false))
+	if errors.Is(err, ledger.ErrInsufficientFunds) || errors.Is(err, ledger.ErrAccountNotActive) || errors.Is(err, ledger.ErrLimitExceeded) {
 		// nothing moved: forget the attempt, so the resolution can be paid after a deposit
 		if derr := s.store.Discard(ctx, p.ID); derr != nil {
 			return p, derr

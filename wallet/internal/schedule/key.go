@@ -52,6 +52,8 @@ func keyFailure(err error) error {
 		return Fail(ReasonKeyNotFound)
 	case errors.Is(err, ledger.ErrInsufficientFunds):
 		return Fail(ReasonInsufficientFunds)
+	case errors.Is(err, ledger.ErrLimitExceeded):
+		return Fail(ReasonLimitExceeded)
 	case errors.Is(err, ledger.ErrAccountNotActive), errors.Is(err, ledger.ErrAccountNotFound):
 		return Fail(ReasonAccountNotActive)
 	case errors.Is(err, payment.ErrInvalid), errors.Is(err, payment.ErrKeyNotRecorded):

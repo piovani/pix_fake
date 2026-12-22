@@ -53,6 +53,8 @@ var requestsByMethod = map[string]any{
 	"/wallet.v1.AutomaticService/CancelCharge":          &walletv1.CancelChargeRequest{AccountId: "acc-1"},
 	"/wallet.v1.AutomaticService/AcceptRecurrenceOffer": &walletv1.AcceptRecurrenceOfferRequest{AccountId: "acc-1"},
 	"/wallet.v1.ContestService/ListContests":            &walletv1.ListContestsRequest{AccountId: "acc-1"},
+	"/wallet.v1.AccountService/GetLimits":               &walletv1.GetLimitsRequest{AccountId: "acc-1"},
+	"/wallet.v1.AccountService/SetLimits":               &walletv1.SetLimitsRequest{AccountId: "acc-1"},
 	"/wallet.v1.KeyService/RegisterKey":                 &walletv1.RegisterKeyRequest{AccountId: "acc-1"},
 	"/wallet.v1.KeyService/ListKeys":                    &walletv1.ListKeysRequest{AccountId: "acc-1"},
 	"/wallet.v1.KeyService/RemoveKey":                   &walletv1.RemoveKeyRequest{AccountId: "acc-1"},

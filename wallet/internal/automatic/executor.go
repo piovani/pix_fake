@@ -68,7 +68,7 @@ func (s *Service) Execute(ctx context.Context, run schedule.Run) (string, error)
 			return "", err
 		}
 	}
-	p, err := s.payments.Pay(ctx, payment.PayInput{ResolutionID: res.ID, AmountCents: in.AmountCents, Message: in.Message})
+	p, err := s.payments.Pay(ctx, payment.PayInput{ResolutionID: res.ID, AmountCents: in.AmountCents, Message: in.Message, Unattended: true})
 	if err != nil {
 		return "", s.failure(ctx, in, run, err)
 	}
@@ -97,6 +97,8 @@ func (s *Service) failure(ctx context.Context, in Instruction, run schedule.Run,
 			return schedule.RetryLater(s.retryEvery, ReasonInsufficientFunds)
 		}
 		return s.fail(ctx, in, ReasonInsufficientFunds)
+	case errors.Is(err, ledger.ErrLimitExceeded):
+		return s.fail(ctx, in, schedule.ReasonLimitExceeded)
 	case errors.Is(err, ledger.ErrAccountNotActive), errors.Is(err, ledger.ErrAccountNotFound):
 		return s.fail(ctx, in, ReasonAccountNotActive)
 	case errors.Is(err, payment.ErrInvalid), errors.Is(err, payment.ErrResolutionConflict):

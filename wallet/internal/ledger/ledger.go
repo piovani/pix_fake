@@ -97,6 +97,8 @@ const (
 type Ledger struct {
 	pool    *pgxpool.Pool
 	holders Holders
+	policy  *LimitPolicy
+	now     func() time.Time
 }
 
 // New is a ledger that reads the holder of the accounts it returns from holders, and opens the holder of the accounts it makes.
@@ -276,7 +278,7 @@ func (l *Ledger) Credit(ctx context.Context, accountID string, cents int64, refe
 }
 
 // Idempotent by reference: the same reference, account and amount returns the existing reservation.
-func (l *Ledger) Reserve(ctx context.Context, accountID string, cents int64, reference string) (Reservation, error) {
+func (l *Ledger) Reserve(ctx context.Context, accountID string, cents int64, reference string, spend ...Spend) (Reservation, error) {
 	if cents <= 0 {
 		return Reservation{}, ErrInvalidAmount
 	}
@@ -317,6 +319,11 @@ func (l *Ledger) Reserve(ctx context.Context, accountID string, cents int64, ref
 		if tag.RowsAffected() == 0 {
 			return notSpendable(ctx, tx, accountID) // rolls back the reservation row too
 		}
+		for _, sp := range spend {
+			if err := l.spend(ctx, tx, accountID, cents, reference, sp); err != nil {
+				return err
+			}
+		}
 		return addEntry(ctx, tx, accountID, kindReserve, cents, reference)
 	})
 	if err != nil {
@@ -326,7 +333,7 @@ func (l *Ledger) Reserve(ctx context.Context, accountID string, cents int64, ref
 }
 
 // Idempotent by reference.
-func (l *Ledger) Transfer(ctx context.Context, fromAccountID, toAccountID string, cents int64, reference string) error {
+func (l *Ledger) Transfer(ctx context.Context, fromAccountID, toAccountID string, cents int64, reference string, spend ...Spend) error {
 	if cents <= 0 {
 		return ErrInvalidAmount
 	}
@@ -354,6 +361,12 @@ func (l *Ledger) Transfer(ctx context.Context, fromAccountID, toAccountID string
 				return ErrReferenceConflict
 			}
 			return nil
+		}
+
+		for _, sp := range spend {
+			if err := l.spend(ctx, tx, from, cents, reference, sp); err != nil {
+				return err
+			}
 		}
 
 		// the condition is what stops two transfers spending the same money
@@ -571,6 +584,9 @@ func closeIn(ctx context.Context, tx pgx.Tx, reservationID string, to Reservatio
 
 	back := int64(0)
 	if to == Released {
+		if _, err := tx.Exec(ctx, `DELETE FROM limit_usage WHERE reference = $1`, reference); err != nil {
+			return err
+		}
 		back = cents
 	}
 	if _, err := tx.Exec(ctx, `

@@ -31,6 +31,8 @@ var methodActions = map[string]customer.Action{
 	"/wallet.v1.AutomaticService/CancelCharge":          customer.Manage,
 	"/wallet.v1.AutomaticService/AcceptRecurrenceOffer": customer.Manage,
 	"/wallet.v1.ContestService/ListContests":            customer.Read,
+	"/wallet.v1.AccountService/GetLimits":               customer.Read,
+	"/wallet.v1.AccountService/SetLimits":               customer.Manage,
 	"/wallet.v1.KeyService/RegisterKey":                 customer.Manage,
 	"/wallet.v1.KeyService/ListKeys":                    customer.Read,
 	"/wallet.v1.KeyService/RemoveKey":                   customer.Manage,

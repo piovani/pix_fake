@@ -55,7 +55,7 @@ turns it off.
 
 | Service | Calls |
 |---------|-------|
-| `AccountService` | `GetBalance`, `GetStatement` |
+| `AccountService` | `GetBalance`, `GetStatement`, `GetLimits`, `SetLimits` |
 | `KeyService` | `RegisterKey`, `ListKeys`, `RemoveKey`, `ClaimKey`, `ListClaims`, `ConfirmClaim`, `CancelClaim`, `CompleteClaim` |
 | `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
@@ -104,6 +104,12 @@ by another person) and `CompleteClaim` registers it once the other side let it g
 keys, the worker tells the DICT it was received and the customer answers with `ConfirmClaim` or `CancelClaim` (the DICT
 does not let the holder cancel an ownership claim). After the resolution deadline the worker does the donor's default: it
 confirms an ownership claim and cancels a portability. `ListClaims` reads the claims from the DICT.
+
+## Payer limits
+
+What an account sends is limited per transaction, per day and, to natural persons, at night; returns and refunds are
+not. `SetLimits` (or `cmd/accounts send-limit <id> DAILY=<cents>`) lowers at once and raises after
+`WALLET_LIMIT_INCREASE_DELAY`. Over a limit is `FAILED_PRECONDITION`. Rules and defaults: [docs/limits.md](docs/limits.md).
 
 ## API Pix
 

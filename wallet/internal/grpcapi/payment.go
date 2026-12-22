@@ -162,6 +162,8 @@ func paymentError(op string, err error) error {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, ledger.ErrInsufficientFunds):
 		return status.Error(codes.FailedPrecondition, "insufficient funds")
+	case errors.Is(err, ledger.ErrLimitExceeded):
+		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, ledger.ErrAccountNotActive):
 		return status.Error(codes.FailedPrecondition, "account blocked or closed")
 	case errors.Is(err, pix.ErrRateLimited):

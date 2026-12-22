@@ -73,7 +73,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	accounts := customer.Ledger(pool)
+	accounts := customer.Ledger(pool).WithLimits(cfg.Limits)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)
 	spi := pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...)
 	keyStore := pixkey.NewPostgres(pool)
@@ -165,6 +165,7 @@ func main() {
 				sweep(ctx, "med-contests", fraud.SyncContests)
 				sweep(ctx, "med-events", fraud.SyncEvents)
 				sweep(ctx, "claims", keys.SweepClaims)
+				sweep(ctx, "limits", accounts.ApplyLimits)
 			}
 		}
 	}()
