@@ -3,30 +3,53 @@ package channel
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"math/big"
+	"time"
 
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/xmldsig"
 )
 
-// VerifyMessage checks that the SPI signed doc with a certificate of the Bacen's published list, read again when it
-// is older than the refresh interval. A list that cannot be read is pix.ErrUnavailable, not a refusal.
+// minRefresh is how soon the list may be read again because of an unknown signer.
+const minRefresh = 5 * time.Second
+
+// VerifyMessage checks that the SPI signed doc with a certificate of the Bacen's published list. A refused message is
+// dropped, so an unknown signer is one only against a list just read; otherwise the answer is pix.ErrUnavailable and
+// the message is delivered again.
 func (b *Bacen) VerifyMessage(ctx context.Context, doc []byte) error {
-	b.mu.Lock()
-	// an empty list is never cached: the certificate may not have been published yet
-	stale := len(b.signing) == 0 || b.now().Sub(b.fetched) >= b.every
-	b.mu.Unlock()
+	certs, fetched := b.signers()
+	read := false
 	var fetchErr error
-	if stale {
+	if len(certs) == 0 || b.now().Sub(fetched) >= b.every {
 		fetchErr = b.Refresh(ctx)
+		read = fetchErr == nil
+		certs, fetched = b.signers()
 	}
+	if len(certs) == 0 {
+		return fmt.Errorf("%w: no certificate of the Bacen to check against: %w", pix.ErrUnavailable, errors.Join(fetchErr, b.LastError()))
+	}
+	err := b.verify(doc, certs)
+	if !errors.Is(err, xmldsig.ErrSigner) || read {
+		return err
+	}
+	if fetchErr == nil && b.now().Sub(fetched) >= min(minRefresh, b.every) {
+		if fetchErr = b.Refresh(ctx); fetchErr == nil {
+			certs, _ = b.signers()
+			return b.verify(doc, certs)
+		}
+	}
+	return fmt.Errorf("%w: signer not in the list read before: %w", pix.ErrUnavailable, err)
+}
+
+func (b *Bacen) signers() ([]*x509.Certificate, time.Time) {
 	b.mu.Lock()
-	certs := b.signing
-	b.mu.Unlock()
-	if len(certs) == 0 && fetchErr != nil {
-		return fmt.Errorf("%w: the Bacen's certificates: %w", pix.ErrUnavailable, fetchErr)
-	}
+	defer b.mu.Unlock()
+	return b.signing, b.fetched
+}
+
+func (b *Bacen) verify(doc []byte, certs []*x509.Certificate) error {
 	_, err := xmldsig.Verify(doc, xmldsig.SPI, func(issuer string, serial *big.Int) (*x509.Certificate, bool) {
 		now := b.now()
 		for _, c := range certs {
