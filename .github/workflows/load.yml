@@ -1,0 +1,51 @@
+# Run by hand or weekly, never on pull requests: latency on a shared runner is too noisy to block a merge. The baseline
+# is measured on the same runner, from base_ref's wallet, with the scripts of the commit under test.
+name: load
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: commit or branch to compare against
+        default: main
+      tolerance:
+        description: how far above the baseline a p95 may be, in percent
+        default: "50"
+  schedule:
+    - cron: "0 10 * * 6"
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27"
+
+jobs:
+  load:
+    name: load against a baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache-dependency-path: "**/go.sum"
+      - uses: grafana/setup-k6-action@v1
+      - run: PKI_MODE=off make up
+      - name: baseline
+        env:
+          BASE_REF: ${{ inputs.base_ref || 'main' }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "origin/$BASE_REF" 2>/dev/null ||
+            git worktree add --detach "$RUNNER_TEMP/base" "$BASE_REF"
+          WALLET_SRC="$RUNNER_TEMP/base/wallet" LOAD_OUT="$RUNNER_TEMP/baseline" ./load/run.sh
+      - run: LOAD_OUT="$RUNNER_TEMP/current" ./load/run.sh
+      - run: LOAD_TOLERANCE="$TOLERANCE" ./load/compare.sh "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/current"
+        env:
+          TOLERANCE: ${{ inputs.tolerance || '50' }}
+      - if: failure()
+        run: tail -n 50 "$RUNNER_TEMP"/current/*.log; docker compose logs --tail=50 dict spi
