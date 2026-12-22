@@ -20,7 +20,7 @@ flowchart LR
     P14 --> P15["15. Production<br/>Later"]
     P15 --> P16["16. Open Finance / Internacional<br/>Later"]
     P3 --> P17["17. Notification mock<br/>Later"]
-    P4 --> P18["18. Payer limits<br/>Planned"]
+    P4 --> P18["18. Payer limits<br/>Done"]
     P4 --> P19["19. Idempotency and resilience<br/>Planned"]
     P4 --> P20["20. Statement, receipts, export<br/>Planned"]
     P20 --> P21["21. Contacts<br/>Planned"]
@@ -58,7 +58,7 @@ flowchart LR
 | 15 | Production readiness and platform | Later |
 | 16 | Open Finance (PISP) and Pix Internacional | Later |
 | 17 | Notification mock: the service the wallet notifies its users through | Later |
-| 18 | Payer-side limits: night, per transaction, daily | Planned |
+| 18 | Payer-side limits: night, per transaction, daily | Done |
 | 19 | Idempotency of every state-changing call and chaos tests | Planned |
 | 20 | Statement filters, receipts and export | Planned |
 | 21 | Contacts (saved keys) | Planned |
