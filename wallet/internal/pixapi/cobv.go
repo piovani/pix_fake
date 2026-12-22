@@ -196,7 +196,6 @@ func (s *Server) cobvView(r *http.Request, c cob.Charge) (cobvView, error) {
 	v.TxID, v.Revisao, v.Status, v.Devedor = c.TxID, c.Revision, c.Status, c.Debtor
 	if c.Location.ID != 0 {
 		l := s.locView(c.Location)
-		l.TxID = ""
 		v.Loc, v.Location = &l, l.Location
 	}
 	rec, err := s.charges.Receiver(r.Context(), c)

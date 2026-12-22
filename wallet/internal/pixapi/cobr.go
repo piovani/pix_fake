@@ -75,6 +75,7 @@ type cobrView struct {
 	Devedor             *devedorRec `json:"devedor,omitempty"`
 	Recebedor           struct {
 		CNPJ      string `json:"cnpj"`
+		Nome      string `json:"nome"`
 		Agencia   string `json:"agencia,omitempty"`
 		Conta     string `json:"conta"`
 		TipoConta string `json:"tipoConta"`
@@ -99,6 +100,7 @@ func cobrViewOf(c automatic.RecurringCharge) cobrView {
 	}
 	v.Recebedor.CNPJ, v.Recebedor.Agencia, v.Recebedor.Conta = c.Receiver.TaxID, c.Receiver.Branch, c.Receiver.Account
 	v.Recebedor.TipoConta = tiposConta[string(c.Receiver.AccountType)]
+	v.Recebedor.Nome = c.Receiver.Name
 	for _, a := range c.Attempts {
 		t := tentativa{DataLiquidacao: a.Date, Tipo: a.Kind, EndToEndID: a.EndToEndID, Status: a.Status, Atualizacao: history(a.History)}
 		if a.Reason != "" {

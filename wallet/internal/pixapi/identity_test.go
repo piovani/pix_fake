@@ -48,7 +48,7 @@ func newMTLSFixtureWith(t *testing.T, issuer *oauth.Issuer) *mtlsFixture {
 	if issuer != nil {
 		srvAPI.WithOAuth(issuer)
 	}
-	f.h = srvAPI.Handler()
+	f.h = checked(srvAPI.Handler())
 	srv := httptest.NewUnstartedServer(f.h)
 	srv.TLS = v.TLSConfig()
 	srv.StartTLS()

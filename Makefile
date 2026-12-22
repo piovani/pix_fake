@@ -10,7 +10,10 @@ SPI_ADMIN_URL  ?= http://localhost:9081
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
-.PHONY: fuzz scenario pki pki-wallet pki-clean sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
+.PHONY: fuzz scenario examples pki pki-wallet pki-clean sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
+
+examples: ## run docs/examples against PKI_MODE=off make up (stop make sim first)
+	./docs/examples/run.sh
 
 scenario: ## run a scenario on the running make sim: make scenario NAME=night-limit (without NAME, lists them)
 	@if [ -z "$(NAME)" ]; then curl -fsS localhost:8090/api/scenarios; else curl -fsS -X POST localhost:8090/api/scenarios/$(NAME); fi; echo

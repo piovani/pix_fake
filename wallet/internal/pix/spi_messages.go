@@ -38,7 +38,7 @@ const (
 
 type Party struct {
 	ISPB        string
-	Name        string // used for the payer only
+	Name        string // of the payer, or of the receiver of a recurring charge
 	TaxID       string // CPF or CNPJ
 	Branch      string
 	Account     string

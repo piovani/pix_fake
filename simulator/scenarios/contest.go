@@ -121,8 +121,12 @@ func contestFundsRecovery(r *run) error {
 		return err
 	}
 
-	refund, err := r.refundOn(e2e)
-	if err != nil {
+	// of a funds recovery, the refunds can be asked just after the contest says so
+	var refund string
+	if err := r.until("the refund being asked", func() (ok bool, err error) {
+		refund, err = r.refundOn(e2e)
+		return err == nil, err
+	}); err != nil {
 		return err
 	}
 	var ret struct {

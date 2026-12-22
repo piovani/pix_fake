@@ -87,7 +87,7 @@ func dialWallet(t *testing.T, who string) *grpc.ClientConn {
 // rawHTTPClient is the HTTP client of who for the API Pix with no token ("" presents no certificate).
 func rawHTTPClient(t *testing.T, who string) *http.Client {
 	t.Helper()
-	c := &http.Client{Transport: &http.Transport{TLSClientConfig: clientTLS(t, who)}}
+	c := &http.Client{Transport: contractTransport{&http.Transport{TLSClientConfig: clientTLS(t, who)}}}
 	t.Cleanup(c.CloseIdleConnections)
 	return c
 }

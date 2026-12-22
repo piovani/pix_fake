@@ -182,3 +182,20 @@ jobs:
         run: docker compose logs --tail=200
       - if: always()
         run: make down
+
+  examples:
+    name: client examples
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache-dependency-path: "**/go.sum"
+      - run: PKI_MODE=off make up
+      - run: make examples
+      - if: failure()
+        run: docker compose logs --tail=100 dict spi

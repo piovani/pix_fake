@@ -504,20 +504,20 @@ Tests wait for real time or inject a clock in unit tests only, and no mock can b
   with clock moves where the wait was for time to pass. Done when: no `time.Sleep` for business time is left in
   `wallet/e2e`.
 
-## Phase 26: API Pix conformance and client kit (planned)
+## Phase 26: API Pix conformance and client kit (done)
 
 The official OpenAPI of the API Pix (`wallet/docs/api-pix/openapi-2.10.0.yaml`) is only mentioned in docs; no test checks
 the wallet against it. After phase 10, so webhooks and devolutions are in the check too.
 
-- [ ] **26.1 Contract test.** Every response of the wallet's `/api/v2` routes, in the existing tests, is validated
+- [x] **26.1 Contract test.** Every response of the wallet's `/api/v2` routes, in the existing tests, is validated
   against the schema of that operation (an OpenAPI validator library already in `go.mod` of some module, or the one the
   project picks, with the reason in the PR). Done when: the test fails on a renamed field or a wrong type, and a list
   of the operations not yet covered is printed.
-- [ ] **26.2 Fix the gaps.** Each difference the test finds becomes a fix or an entry in "Left out on purpose" with the
+- [x] **26.2 Fix the gaps.** Each difference the test finds becomes a fix or an entry in "Left out on purpose" with the
   reason. Done when: the uncovered list is empty or explained.
-- [ ] **26.3 Version register.** The API Pix version moves into `docs/specs.md` (phase 23.3), and a re-check names the
+- [x] **26.3 Version register.** The API Pix version moves into `docs/specs.md` (phase 23.3), and a re-check names the
   OpenAPI file to compare. Done when: the file has the row.
-- [ ] **26.4 Client kit.** A Postman collection of the wallet's API Pix and gRPC examples (a `docs/examples/` folder
+- [x] **26.4 Client kit.** A Postman collection of the wallet's API Pix and gRPC examples (a `docs/examples/` folder
   with `curl` and `grpcurl` for each flow of the integration guide), kept running by a CI job that runs them against
   `make up`. Done when: the job is green and a broken example fails it.
 
@@ -817,3 +817,6 @@ as any participant does, to send its certificates and to read the Bacen's.
 | Online certificate revocation checks (CRL, OCSP) | The Pix does not do them either (Vol. II 5.6); revocation comes from the registry |
 | Receipts as PDF | The structured receipt (phase 20) is what a front end needs; a PDF is presentation |
 | Indirect participants | Only direct participants exist |
+| API Pix `lotecobv` (batches of due-date charges) | Charges are made one at a time; nothing in the wallet needs batches |
+| API Pix `webhookrec` and `webhookcobr` | Pix Automático changes are read by polling the API |
+| API Pix `PATCH /solicrec` and `POST /cobr/{txid}/retentativa` | The wallet cancels on the payer's side over gRPC and schedules the retries itself |

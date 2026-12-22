@@ -69,6 +69,11 @@ func TestPixAPIDevolutionsAndWebhook(t *testing.T) {
 		t.Fatalf("PUT webhook: %d", st)
 	}
 	t.Cleanup(func() { e.pixAPIDo(t, http.MethodDelete, hook, seed.AnaID, "", nil) })
+	for _, path := range []string{hook, "/api/v2/webhook"} {
+		if st := e.pixAPIDo(t, http.MethodGet, path, seed.AnaID, "", nil); st != http.StatusOK {
+			t.Fatalf("GET %s: %d", path, st)
+		}
+	}
 
 	txID := uniqueTxID("webhook")
 	e.createCob(t, seed.AnaID, txID, anaEmail, "4.00", "webhook")
@@ -115,6 +120,14 @@ func TestPixAPIRecurrenceOfferedByQRCode(t *testing.T) {
 	if st := e.pixAPIDo(t, http.MethodPost, "/api/v2/locrec", seed.PadariaID, "", &loc); st != http.StatusCreated {
 		t.Fatalf("POST locrec: %d", st)
 	}
+	one := fmt.Sprintf("/api/v2/locrec/%d", loc.ID)
+	window := fmt.Sprintf("?inicio=%s&fim=%s", time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
+		time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	for _, path := range []string{one, "/api/v2/locrec" + window} {
+		if st := e.pixAPIDo(t, http.MethodGet, path, seed.PadariaID, "", nil); st != http.StatusOK {
+			t.Fatalf("GET %s: %d", path, st)
+		}
+	}
 	first := time.Now().AddDate(0, 0, 3).Format(time.DateOnly)
 	body := fmt.Sprintf(`{"vinculo":{"contrato":"%s","devedor":{"cpf":"52998224725","nome":"Ana Souza"}},
 		"calendario":{"dataInicial":%q,"periodicidade":"MENSAL"},"valor":{"valorRec":"9.90"},
@@ -145,6 +158,9 @@ func TestPixAPIRecurrenceOfferedByQRCode(t *testing.T) {
 	}
 	if now.Status != "APROVADA" || now.Ativacao.TipoJornada != "JORNADA_2" {
 		t.Fatalf("recurrence: %+v", now)
+	}
+	if st := e.pixAPIDo(t, http.MethodDelete, one+"/idRec", seed.PadariaID, "", nil); st != http.StatusOK {
+		t.Fatalf("DELETE %s/idRec: %d", one, st)
 	}
 }
 
