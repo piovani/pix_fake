@@ -46,6 +46,9 @@ The model is not trusted: names and messages in statements are written by other 
 - The person confirms through the client (MCP elicitation), which the model cannot answer. A client that cannot ask
   pays nothing. **A client that accepts every question by itself removes this protection.**
 - Caps per payment and per run, on top of the wallet's own limits and risk rules.
+- Only warnings the person saw are acknowledged: when the wallet asks for confirmation for another reason (the amount,
+  for one), the person is asked again with it.
+- A payment that got no answer keeps its `payment_ref` and stays counted: paying it again repeats the same payment.
 
 ## Example session
 
