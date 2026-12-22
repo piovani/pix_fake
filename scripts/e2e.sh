@@ -91,7 +91,8 @@ if [ "$PKI_MODE" = "on" ]; then
   (cd "$ROOT/mock/sta" && docker compose up -d --wait postgres && go build -o "$WORK/sta" ./cmd/sta)
   (cd "$ROOT" && make -s pki >/dev/null)
   PKI_ROOT="$PKI/root.pem" PKI_INTERMEDIATE="$PKI/intermediate.pem" STA_ADDR=":$STA_PORT" \
-    STA_OPERATORS='[{"name":"proponente","role":"proponent","token":"dev-proponent"}]' "$WORK/sta" >"$WORK/sta.log" 2>&1 &
+    STA_OPERATORS='[{"name":"proponente","role":"proponent","token":"dev-proponent"},{"name":"confirmador","role":"confirmacao","token":"dev-confirmacao"}]' \
+    STA_SWEEP_EVERY=1s STA_NOTICE_LEAD=1s "$WORK/sta" >"$WORK/sta.log" 2>&1 &
   pids+=("$!")
   wait_healthy "http://localhost:$STA_PORT" sta
   participants="99000001:wallet:Wallet 99000002:alfa:Banco_Alfa 99000003:beta:Banco_Beta"
@@ -107,6 +108,12 @@ if [ "$PKI_MODE" = "on" ]; then
   export PKI_MODE PKI_ROOT="$PKI/root.pem" PKI_INTERMEDIATE="$PKI/intermediate.pem" PKI_SIM_DIR="$PKI" \
     PKI_SERVER_CERT="$PKI/e2e-server-chain.pem" PKI_SERVER_KEY="$PKI/keys/e2e-server.key" \
     PKI_SIGN_CERT="$PKI/certs/bc-sign.pem" PKI_SIGN_KEY="$PKI/keys/bc-sign.key" STA_URL="http://localhost:$STA_PORT"
+  # the certificate scenarios cannot wait a minute for a list to be read again
+  export PKI_REFRESH=2s PKI_MIN_REFRESH=1s
+  (cd "$ROOT/pki" && go build -o "$WORK/pki-tool" .)
+  # the wallet signs with a copy, which the scenarios replace
+  mkdir -p "$WORK/certs" && cp "$PKI/certs/wallet-pia.pem" "$PKI/keys/wallet-pia.key" "$WORK/certs/"
+  export WALLET_E2E_PKI_TOOL="$WORK/pki-tool" WALLET_E2E_CERTS="$WORK/certs" WALLET_E2E_STA_URL="http://localhost:$STA_PORT"
   export DICT_ADMIN_ADDR=":$DICT_ADMIN_PORT" SPI_ADMIN_ADDR=":$SPI_ADMIN_PORT"
   export E2E_PKI_DIR="$PKI"
   # the QR code sites have homologation host names, mapped to this machine
@@ -152,7 +159,7 @@ if [ "$rc" -eq 0 ]; then
     export WALLET_PKI_MODE=on WALLET_TLS_CERT="$PKI/certs/wallet-pic.pem" WALLET_TLS_KEY="$PKI/keys/wallet-pic.key" \
       WALLET_QR_CERT="$PKI/wallet-qr-chain.pem" WALLET_QR_KEY="$PKI/keys/wallet-qr.key" \
       WALLET_QR_SIGN_CERT="$PKI/wallet-jws-chain.pem" WALLET_QR_SIGN_KEY="$PKI/keys/wallet-jws.key" \
-      WALLET_QR_HOSTS="spi-h=127.0.0.1,wallet-h=127.0.0.1" WALLET_PIA_CERT="$PKI/certs/wallet-pia.pem" WALLET_PIA_KEY="$PKI/keys/wallet-pia.key" WALLET_STA_URL="http://localhost:$STA_PORT" WALLET_TLS_SERVER_NAME=e2e-h
+      WALLET_QR_HOSTS="spi-h=127.0.0.1,wallet-h=127.0.0.1" WALLET_PIA_CERT="$WORK/certs/wallet-pia.pem" WALLET_PIA_KEY="$WORK/certs/wallet-pia.key" WALLET_STA_URL="http://localhost:$STA_PORT" WALLET_TLS_SERVER_NAME=e2e-h
   fi
   export WALLET_SERVER_MTLS=on WALLET_SERVER_CERT="$PKI/wallet-api-server-chain.pem" WALLET_SERVER_KEY="$PKI/keys/wallet-api-server.key" \
     WALLET_TLS_ROOTS="$PKI/root.pem" WALLET_QR_ADDR=":$WALLET_QR_PORT"
