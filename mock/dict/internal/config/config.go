@@ -18,6 +18,8 @@ type Config struct {
 	PKIInter      string
 	PKIServerCert string
 	PKIServerKey  string
+	PKISignCert   string
+	PKISignKey    string
 	STAURL        string
 	STAToken      string
 	STAEnv        string
@@ -37,6 +39,8 @@ func Load() Config {
 		PKIInter:      getenv("PKI_INTERMEDIATE", ".pki/intermediate.pem"),
 		PKIServerCert: getenv("PKI_SERVER_CERT", ".pki/dict-server-chain.pem"),
 		PKIServerKey:  getenv("PKI_SERVER_KEY", ".pki/keys/dict-server.key"),
+		PKISignCert:   getenv("PKI_SIGN_CERT", ".pki/certs/bc-sign.pem"),
+		PKISignKey:    getenv("PKI_SIGN_KEY", ".pki/keys/bc-sign.key"),
 		STAURL:        getenv("STA_URL", "http://localhost:8082"),
 		STAToken:      getenv("STA_TOKEN", "dev-proponent"),
 		STAEnv:        getenv("STA_ENV", "t"),

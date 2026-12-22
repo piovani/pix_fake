@@ -14,6 +14,7 @@ const (
 	KindAccountTypeInvalid   Kind = "AccountTypeInvalid"
 	KindRequestIDAlreadyUsed Kind = "RequestIdAlreadyUsed"
 	KindForbidden            Kind = "Forbidden"
+	KindSignatureInvalid     Kind = "RequestSignatureInvalid"
 	KindNotFound             Kind = "NotFound"
 	KindConflict             Kind = "ResourceConflict"
 	KindReportInvalid        Kind = "InfractionReportInvalid"

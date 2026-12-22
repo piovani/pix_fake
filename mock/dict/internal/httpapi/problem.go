@@ -24,6 +24,7 @@ var problems = map[dict.Kind]struct {
 	dict.KindBookTransfer:         {http.StatusBadRequest, "Entry cannot be queried for a book transfer"},
 	dict.KindAccountTypeInvalid:   {http.StatusBadRequest, "Account type is invalid"},
 	dict.KindRequestIDAlreadyUsed: {http.StatusBadRequest, "RequestId already used"},
+	dict.KindSignatureInvalid:     {http.StatusBadRequest, "Request signature is invalid"},
 	dict.KindForbidden:            {http.StatusForbidden, "Forbidden"},
 	dict.KindNotFound:             {http.StatusNotFound, "Not found"},
 	dict.KindConflict:             {http.StatusConflict, "Conflict"},

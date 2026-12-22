@@ -223,6 +223,15 @@ func newFakeSTA(t *testing.T) *fakeSTA {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"ispb": r.PathValue("ispb"), "ips": f.ips[r.PathValue("ispb")]})
 	})
+	mux.HandleFunc("GET /api/v1/download/pub/cert/participants/{ispb}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, c := range f.active {
+			if owner, err := ISPB(c.cert); err == nil && owner == r.PathValue("ispb") {
+				_, _ = w.Write(c.pem())
+			}
+		}
+	})
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
 	return f
@@ -265,6 +274,7 @@ type fixture struct {
 	clock       *testClock
 	dir         string
 	serverCert  issued
+	bacen       issued
 }
 
 type testClock struct {
@@ -296,7 +306,13 @@ func newFixture(t *testing.T, env string) *fixture {
 	certPath, keyPath := filepath.Join(f.dir, "server.pem"), filepath.Join(f.dir, "server.key")
 	writePEM(t, certPath, f.serverCert.pem(), pemOf(inter.cert))
 	writePEM(t, keyPath, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(f.serverCert.key)}))
+	bacen := inter.signer(t, "00038166")
+	signCert, signKey := filepath.Join(f.dir, "bc-sign.pem"), filepath.Join(f.dir, "bc-sign.key")
+	writePEM(t, signCert, bacen.pem())
+	writePEM(t, signKey, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(bacen.key)}))
+	f.bacen = bacen
 	g, err := New(Config{Root: rootPath, Intermediate: interPath, ServerCert: certPath, ServerKey: keyPath,
+		SignCert: signCert, SignKey: signKey,
 		STAURL: f.sta.URL, STAToken: "tok", Env: env, Refresh: time.Minute, MinRefresh: 5 * time.Second, Now: f.clock.now})
 	if err != nil {
 		t.Fatal(err)

@@ -79,7 +79,7 @@ Interfaces 1.1). The caller's ISPB is read from the certificate's `OU=ISPB-...`.
 | | SPI | DICT |
 |---|---|---|
 | References | three: `KeyInfo` (by `Id`), the BAH `AppHdr` (enveloped-signature transform) and the `Document` (empty `URI`) | two: `KeyInfo` and the XML root (empty `URI`, enveloped-signature) |
-| What is signed | what a participant sends; the SPI signs what it delivers | everything a participant sends **except key lookups**; **every response is signed** |
+| What is signed | what a participant sends; the SPI signs what it delivers | requests that include or alter data, **not queries** (DICT OpenAPI, "Assinatura digital"); **every response is signed** |
 | Canonicalization | Exclusive XML Canonicalization, without comments | same |
 | Digest, signature | SHA-256, RSA-SHA256 (PKCS#1 v1.5) | same |
 | `KeyInfo` | names the signer by `X509IssuerName` and `X509SerialNumber` | same |

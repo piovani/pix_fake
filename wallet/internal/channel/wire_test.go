@@ -99,7 +99,8 @@ func TestAClientBuiltFromSetupDoesTheHandshakeWithTheNamedHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := pix.NewDictClient("https://"+u.Host+"/api/v2", "99000001", clients.Dict...)
+	// the fake server signs nothing; only the handshake is under test
+	client := pix.NewDictClient("https://"+u.Host+"/api/v2", "99000001", append(clients.Dict, pix.WithDictVerifier(nil))...)
 
 	_, err = client.GetEntry(context.Background(), pix.GetEntryParams{Key: "x", PayerID: "1", EndToEndID: "E1"})
 

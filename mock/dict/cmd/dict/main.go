@@ -78,11 +78,12 @@ func run(cfg config.Config, log *slog.Logger) error {
 	if cfg.PKIMode {
 		guard, err := pki.New(pki.Config{Root: cfg.PKIRoot, Intermediate: cfg.PKIInter, ServerCert: cfg.PKIServerCert,
 			ServerKey: cfg.PKIServerKey, STAURL: cfg.STAURL, STAToken: cfg.STAToken, Env: cfg.STAEnv,
+			SignCert: cfg.PKISignCert, SignKey: cfg.PKISignKey,
 			Refresh: cfg.PKIRefresh, MinRefresh: cfg.PKIMinRefresh})
 		if err != nil {
 			return err
 		}
-		api.WithAuth(guard)
+		api.WithAuth(guard).WithSignatures(guard)
 		srv.Handler = telemetry.Handler(api.APIHandler(), "dict-mock")
 		srv.TLSConfig = guard.TLSConfig()
 		go func() {

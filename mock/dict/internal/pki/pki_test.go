@@ -411,7 +411,8 @@ func TestNewAcceptsABundleAndDefaultsTheClockAndClient(t *testing.T) {
 	bundle := filepath.Join(f.dir, "bundle.pem")
 	writePEM(t, bundle, pemOf(f.root.cert), pemOf(f.inter.cert))
 	g, err := New(Config{Root: bundle, ServerCert: filepath.Join(f.dir, "server.pem"), ServerKey: filepath.Join(f.dir, "server.key"),
-		STAURL: f.sta.URL, STAToken: "tok", Env: "t", Refresh: time.Minute})
+		STAURL: f.sta.URL, STAToken: "tok", Env: "t", Refresh: time.Minute,
+		SignCert: filepath.Join(f.dir, "bc-sign.pem"), SignKey: filepath.Join(f.dir, "bc-sign.key")})
 	if err != nil {
 		t.Fatal(err)
 	}

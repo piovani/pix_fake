@@ -24,6 +24,8 @@ type DictClient struct {
 	baseURL string
 	ispb    string
 	http    *http.Client
+	sign    func([]byte) ([]byte, error)
+	verify  func(context.Context, []byte) error
 }
 
 // baseURL includes /api/v2.
@@ -41,6 +43,16 @@ func WithHTTPClient(h *http.Client) DictOption { return func(c *DictClient) { c.
 
 func WithTLSConfig(cfg *tls.Config) DictOption {
 	return func(c *DictClient) { c.http.Transport = tlsTransport(cfg) }
+}
+
+// WithDictSigner signs every request that includes or alters data; queries go unsigned.
+func WithDictSigner(sign func([]byte) ([]byte, error)) DictOption {
+	return func(c *DictClient) { c.sign = sign }
+}
+
+// WithDictVerifier refuses any answer that is not signed by the Bacen.
+func WithDictVerifier(verify func(context.Context, []byte) error) DictOption {
+	return func(c *DictClient) { c.verify = verify }
 }
 
 type GetEntryParams struct {
@@ -156,6 +168,11 @@ func (c *DictClient) do(ctx context.Context, method, path string, extra http.Hea
 		if err != nil {
 			return fmt.Errorf("dict: encode request: %w", err)
 		}
+		if c.sign != nil && method != http.MethodGet && path != "/keys/check" {
+			if raw, err = c.sign(raw); err != nil {
+				return fmt.Errorf("dict: sign request: %w", err)
+			}
+		}
 		reader = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
@@ -180,6 +197,13 @@ func (c *DictClient) do(ctx context.Context, method, path string, extra http.Hea
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
 	if err != nil {
 		return fmt.Errorf("%w: reading answer: %w", ErrUnavailable, err)
+	}
+
+	// An answer that cannot be trusted says nothing about what the DICT did.
+	if c.verify != nil {
+		if err := c.verify(ctx, raw); err != nil {
+			return fmt.Errorf("%w: answer %d not signed by the Bacen: %w", ErrUnavailable, resp.StatusCode, err)
+		}
 	}
 
 	if resp.StatusCode != wantStatus {

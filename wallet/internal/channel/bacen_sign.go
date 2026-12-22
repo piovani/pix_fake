@@ -19,6 +19,15 @@ const minRefresh = 5 * time.Second
 // dropped, so an unknown signer is one only against a list just read; otherwise the answer is pix.ErrUnavailable and
 // the message is delivered again.
 func (b *Bacen) VerifyMessage(ctx context.Context, doc []byte) error {
+	return b.verifyLayout(ctx, doc, xmldsig.SPI)
+}
+
+// VerifyDictMessage is VerifyMessage for an answer of the DICT.
+func (b *Bacen) VerifyDictMessage(ctx context.Context, doc []byte) error {
+	return b.verifyLayout(ctx, doc, xmldsig.DICT)
+}
+
+func (b *Bacen) verifyLayout(ctx context.Context, doc []byte, layout xmldsig.Layout) error {
 	certs, fetched := b.signers()
 	read := false
 	var fetchErr error
@@ -30,14 +39,14 @@ func (b *Bacen) VerifyMessage(ctx context.Context, doc []byte) error {
 	if len(certs) == 0 {
 		return fmt.Errorf("%w: no certificate of the Bacen to check against: %w", pix.ErrUnavailable, errors.Join(fetchErr, b.LastError()))
 	}
-	err := b.verify(doc, certs)
+	err := b.verify(doc, layout, certs)
 	if !errors.Is(err, xmldsig.ErrSigner) || read {
 		return err
 	}
 	if fetchErr == nil && b.now().Sub(fetched) >= min(minRefresh, b.every) {
 		if fetchErr = b.Refresh(ctx); fetchErr == nil {
 			certs, _ = b.signers()
-			return b.verify(doc, certs)
+			return b.verify(doc, layout, certs)
 		}
 	}
 	return fmt.Errorf("%w: signer not in the list read before: %w", pix.ErrUnavailable, err)
@@ -49,8 +58,8 @@ func (b *Bacen) signers() ([]*x509.Certificate, time.Time) {
 	return b.signing, b.fetched
 }
 
-func (b *Bacen) verify(doc []byte, certs []*x509.Certificate) error {
-	_, err := xmldsig.Verify(doc, xmldsig.SPI, func(issuer string, serial *big.Int) (*x509.Certificate, bool) {
+func (b *Bacen) verify(doc []byte, layout xmldsig.Layout, certs []*x509.Certificate) error {
+	_, err := xmldsig.Verify(doc, layout, func(issuer string, serial *big.Int) (*x509.Certificate, bool) {
 		now := b.now()
 		for _, c := range certs {
 			if xmldsig.IssuerName(c) == issuer && c.SerialNumber.Cmp(serial) == 0 && !now.Before(c.NotBefore) && !now.After(c.NotAfter) {
