@@ -203,3 +203,20 @@ func TestClosingDatesTheAccount(t *testing.T) {
 		}
 	}
 }
+
+func TestSweepKeepsNotificationsNotYetSent(t *testing.T) {
+	pool := seed(t)
+	old := now.AddDate(-1, 0, 0)
+	for ref, column := range map[string]string{"waiting": "next_at", "sent": "sent_at", "failed": "failed_at"} {
+		if _, err := pool.Exec(context.Background(), `INSERT INTO notification_outbox (account_id, event, ref_id, status, data, created_at, `+column+`)
+			VALUES (gen_random_uuid(), 'pix.sent', $1, '', '{}', $2, $2)`, ref, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := lifecycle.Sweep(context.Background(), pool, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, pool, `SELECT string_agg(ref_id, ',') FROM notification_outbox WHERE created_at = $1`, old); got != "waiting" {
+		t.Errorf("left %q", got)
+	}
+}

@@ -2,13 +2,19 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -18,6 +24,8 @@ import (
 // The rules that protect the money do not rest on what the model decides: the account is fixed by configuration, paying
 // is off unless turned on, the amount is capped, and a payment leaves only after the person, asked by the client
 // itself (elicitation), accepts exactly what was previewed.
+
+const maxMessage = 140
 
 type settings struct {
 	Account      string
@@ -37,7 +45,9 @@ type preview struct {
 	cents   int64
 	message string
 	payee   *walletv1.Payee
-	risk    *walletv1.Risk
+	reasons []string // warnings of the wallet the question shows
+	// no answer came to an attempt: it may have been sent, and its amount is already counted
+	uncertain bool
 }
 
 type server struct {
@@ -151,6 +161,10 @@ func (s *server) preview(ctx context.Context, _ *mcp.CallToolRequest, in preview
 	if in.AmountCents <= 0 || in.AmountCents > s.cfg.MaxCents {
 		return nil, nil, fmt.Errorf("the amount must be between 1 and %d cents", s.cfg.MaxCents)
 	}
+	// the wallet's own limit, refused here so that the person is not asked about a payment it will not take
+	if utf8.RuneCountInString(in.Message) > maxMessage {
+		return nil, nil, fmt.Errorf("the message has at most %d characters", maxMessage)
+	}
 	res, err := s.wallet.payments.ResolveKey(ctx, &walletv1.ResolveKeyRequest{AccountId: s.cfg.Account, Key: in.Key})
 	if err != nil {
 		return nil, nil, err
@@ -159,7 +173,7 @@ func (s *server) preview(ctx context.Context, _ *mcp.CallToolRequest, in preview
 		return nil, nil, fmt.Errorf("the wallet refuses this payment: %s", strings.Join(res.GetRisk().GetReasons(), "; "))
 	}
 	s.mu.Lock()
-	s.pending[res.GetResolutionId()] = preview{cents: in.AmountCents, message: in.Message, payee: res.GetPayee(), risk: res.GetRisk()}
+	s.pending[res.GetResolutionId()] = preview{cents: in.AmountCents, message: in.Message, payee: res.GetPayee(), reasons: res.GetRisk().GetReasons()}
 	s.mu.Unlock()
 	out, _ := json.Marshal(map[string]any{"payment_ref": res.GetResolutionId(), "payee_name": res.GetPayee().GetName(),
 		"payee_tax_id": res.GetPayee().GetTaxId(), "payee_participant": res.GetPayee().GetParticipant(),
@@ -173,25 +187,16 @@ func reais(cents int64) string { return fmt.Sprintf("R$ %d,%02d", cents/100, cen
 func question(p preview) string {
 	q := fmt.Sprintf("Pay %s to %q (%s, participant %s), key %q?", reais(p.cents), p.payee.GetName(), p.payee.GetTaxId(),
 		p.payee.GetParticipant(), p.payee.GetKey())
+	if len(p.reasons) > 0 {
+		q += "\nWarnings of the wallet: " + strings.Join(p.reasons, "; ")
+	}
+	if p.uncertain {
+		q += "\nAn earlier attempt got no answer and may have been sent: confirming repeats that same payment, not a second one."
+	}
 	if p.message != "" {
 		q += fmt.Sprintf("\nMessage: %q", p.message)
 	}
-	if reasons := p.risk.GetReasons(); len(reasons) > 0 {
-		q += "\nWarnings of the wallet: " + strings.Join(reasons, "; ")
-	}
 	return q
-}
-
-// take removes a preview and reserves its amount of the session, so that one preview pays at most once.
-func (s *server) take(ref string) (preview, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, err := s.check(ref)
-	if err == nil {
-		delete(s.pending, ref)
-		s.spent += p.cents
-	}
-	return p, err
 }
 
 // check is called with the lock held.
@@ -200,13 +205,50 @@ func (s *server) check(ref string) (preview, error) {
 	if !ok {
 		return p, errors.New("no previewed payment with this payment_ref: call preview_payment")
 	}
-	if s.spent+p.cents > s.cfg.SessionCents {
+	if !p.uncertain && s.spent+p.cents > s.cfg.SessionCents {
 		return p, fmt.Errorf("this session may pay %s more; restart the server to pay more", reais(s.cfg.SessionCents-s.spent))
 	}
 	return p, nil
 }
 
 const confirmation = "confirm"
+
+// state ties an answer to the text it answered: the same payment may be asked about again, with more warnings.
+func state(ref string, p preview) string {
+	sum := sha256.Sum256([]byte(question(p)))
+	return fmt.Sprintf("%s:%x", ref, sum[:8])
+}
+
+func ask(ref string, p preview) *mcp.CallToolResult {
+	return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{confirmation: &mcp.ElicitParams{Message: question(p),
+		RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}}}},
+		RequestState: state(ref, p)}
+}
+
+// answered applies the person's answer. An accepted preview is taken out and its amount reserved of the session, so that
+// one preview pays at most once.
+func (s *server) answered(ref, answeredState string, accepted bool) (preview, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.pending[ref]
+	if !ok || accepted {
+		if _, err := s.check(ref); err != nil {
+			return p, err
+		}
+	}
+	switch {
+	case answeredState != state(ref, p):
+		return p, errors.New("not paid: the confirmation is of another question")
+	case accepted:
+		delete(s.pending, ref)
+		if !p.uncertain {
+			s.spent += p.cents
+		}
+	case !p.uncertain:
+		delete(s.pending, ref)
+	}
+	return p, nil
+}
 
 // pay answers the first call with the question for the person, and pays when the client calls again with their answer.
 // The answer is a field of the protocol that the client fills in, not an argument the model writes. A client of an older
@@ -220,29 +262,77 @@ func (s *server) pay(ctx context.Context, req *mcp.CallToolRequest, in payInput)
 		if err != nil {
 			return nil, nil, err
 		}
-		return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{confirmation: &mcp.ElicitParams{Message: question(p),
-			RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}}}},
-			// the question is about this preview: an answer brought to another is not one
-			RequestState: in.PaymentRef}, nil, nil
+		return ask(in.PaymentRef, p), nil, nil
 	}
-	if req.Params.RequestState != "" && req.Params.RequestState != in.PaymentRef {
-		return nil, nil, errors.New("not paid: the confirmation is of another payment")
+	accepted := reply.Action == "accept"
+	p, err := s.answered(in.PaymentRef, req.Params.RequestState, accepted)
+	if err != nil {
+		return nil, nil, err
 	}
-	if reply.Action != "accept" {
-		s.mu.Lock()
-		delete(s.pending, in.PaymentRef)
-		s.mu.Unlock()
+	if !accepted {
+		if p.uncertain {
+			return text("Not repeated: the person did not confirm. The earlier attempt may have been sent: check get_statement."), nil, nil
+		}
 		return text("Not paid: the person did not confirm."), nil, nil
 	}
-	p, err := s.take(in.PaymentRef)
-	if err != nil {
-		return nil, nil, err
+
+	order := &walletv1.CreatePaymentRequest{ResolutionId: in.PaymentRef, AmountCents: p.cents, Message: p.message}
+	paid, err := s.wallet.payments.CreatePayment(ctx, order)
+	// the wallet asks before it moves anything, so asking the person again and repeating the call is safe
+	if reasons := askedToConfirm(err); reasons != nil {
+		unseen := slices.DeleteFunc(reasons, func(r string) bool { return slices.Contains(p.reasons, r) })
+		if len(unseen) > 0 {
+			p.reasons = slices.Concat(p.reasons, unseen)
+			s.restore(in.PaymentRef, p, !p.uncertain)
+			return ask(in.PaymentRef, p), nil, nil
+		}
+		order.AcknowledgeRisk = true
+		paid, err = s.wallet.payments.CreatePayment(ctx, order)
 	}
-	paid, err := s.wallet.payments.CreatePayment(ctx, &walletv1.CreatePaymentRequest{ResolutionId: in.PaymentRef,
-		AmountCents: p.cents, Message: p.message, AcknowledgeRisk: true})
 	if err != nil {
-		// the wallet may have taken it: the amount stays counted against the session
-		return nil, nil, err
+		if !p.uncertain && refused(err) {
+			// the amount stays counted against the session all the same
+			return nil, nil, err
+		}
+		p.uncertain = true
+		s.restore(in.PaymentRef, p, false)
+		return nil, nil, fmt.Errorf("the payment may have been sent (%w). Do not preview or pay it again as a new payment: "+
+			"check get_statement. Only pay with this same payment_ref %q repeats it without paying twice", err, in.PaymentRef)
 	}
 	return asJSON(paid)
+}
+
+// restore puts a taken preview back, giving its amount back to the session when nothing can have been sent.
+func (s *server) restore(ref string, p preview, refund bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending[ref] = p
+	if refund {
+		s.spent -= p.cents
+	}
+}
+
+// askedToConfirm returns the reasons the wallet wants the payer to confirm, or nil for any other answer.
+func askedToConfirm(err error) []string {
+	st, _ := status.FromError(err)
+	for _, d := range st.Details() {
+		if info, ok := d.(*errdetails.ErrorInfo); ok && info.GetReason() == "RISK_CONFIRMATION_REQUIRED" {
+			// the reasons are only in the message; one that cannot be read is shown to the person as it came
+			if _, list, found := strings.Cut(st.Message(), "confirm the risk: "); found {
+				return strings.Split(list, ", ")
+			}
+			return []string{st.Message()}
+		}
+	}
+	return nil
+}
+
+// refused tells whether the wallet's answer says it did not take the payment. Anything else leaves that unknown.
+func refused(err error) bool {
+	switch status.Code(err) {
+	case codes.InvalidArgument, codes.NotFound, codes.FailedPrecondition, codes.AlreadyExists, codes.ResourceExhausted,
+		codes.Unauthenticated, codes.PermissionDenied, codes.Unimplemented:
+		return true
+	}
+	return false
 }
