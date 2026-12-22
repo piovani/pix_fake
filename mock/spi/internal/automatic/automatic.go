@@ -189,7 +189,7 @@ func (s *Service) Handle(ctx context.Context, sender string, m spi.Message) {
 		s.receive(ctx, to, hdr.MsgDefIdr, body)
 		return
 	}
-	if _, err := s.svc.Deliver(ctx, to, body); err != nil {
+	if _, err := s.svc.Deliver(ctx, s.participants.Direct(to), body); err != nil {
 		s.log.ErrorContext(ctx, "deliver pain message", "to", to, "type", hdr.MsgDefIdr, "error", err)
 	}
 }
@@ -288,7 +288,7 @@ func (s *Service) sendError(ctx context.Context, to string, m spi.Message, reaso
 	if s.participants.Simulated(to) {
 		return
 	}
-	if _, err := s.svc.Deliver(ctx, to, body); err != nil {
+	if _, err := s.svc.Deliver(ctx, s.participants.Direct(to), body); err != nil {
 		s.log.ErrorContext(ctx, "deliver admi.002", "error", err)
 	}
 }

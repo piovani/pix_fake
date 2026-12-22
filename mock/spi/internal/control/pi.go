@@ -16,7 +16,7 @@ type piAccount struct {
 }
 
 func (c *Control) piAccount(r *http.Request, ispb string) (piAccount, error) {
-	pos, err := c.Store.PIPosition(r.Context(), ispb, time.Time{})
+	pos, err := c.Store.PIPosition(r.Context(), ispb, c.Participants.Members(ispb), time.Time{})
 	return piAccount{ISPB: ispb, Name: c.Participants[ispb].Name, Limited: pos.Set, BalanceCents: pos.Total(),
 		AvailableCents: pos.Available(), BlockedCents: pos.BlockedCents}, err
 }
@@ -24,7 +24,9 @@ func (c *Control) piAccount(r *http.Request, ispb string) (piAccount, error) {
 func (c *Control) piAccounts(w http.ResponseWriter, r *http.Request) {
 	ispbs := make([]string, 0, len(c.Participants))
 	for ispb := range c.Participants {
-		ispbs = append(ispbs, ispb)
+		if c.Participants.Connected(ispb) {
+			ispbs = append(ispbs, ispb)
+		}
 	}
 	slices.Sort(ispbs)
 	out := []piAccount{}
@@ -48,11 +50,11 @@ func (c *Control) setPIAccount(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if !c.Participants.Known(ispb) || in.BalanceCents == nil || *in.BalanceCents < 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a known participant and a balance_cents of zero or more"})
+	if !c.Participants.Connected(ispb) || in.BalanceCents == nil || *in.BalanceCents < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a direct participant and a balance_cents of zero or more"})
 		return
 	}
-	if err := c.Store.SetPIBalance(r.Context(), ispb, *in.BalanceCents); err != nil {
+	if err := c.Store.SetPIBalance(r.Context(), ispb, c.Participants.Members(ispb), *in.BalanceCents); err != nil {
 		internal(w, err)
 		return
 	}

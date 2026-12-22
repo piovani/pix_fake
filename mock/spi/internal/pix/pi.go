@@ -36,9 +36,10 @@ func (p PIPosition) Available() int64 { return p.Total() - p.BlockedCents }
 // PIStore reads and sets the PI accounts.
 type PIStore interface {
 	// SetPIBalance makes cents the participant's balance now.
-	SetPIBalance(ctx context.Context, ispb string, cents int64) error
+	SetPIBalance(ctx context.Context, ispb string, members []string, cents int64) error
+	// members are the ISPBs that settle in the account of ispb; what goes between two of them moves nothing.
 	// PIPosition sums the settlements up to until (zero: all of them). Without a balance set, its base is DefaultPICents.
-	PIPosition(ctx context.Context, ispb string, until time.Time) (PIPosition, error)
+	PIPosition(ctx context.Context, ispb string, members []string, until time.Time) (PIPosition, error)
 }
 
 // createPayment stores an accepted order or return, blocking its amount in the payer's PI account. The lock makes the
@@ -46,11 +47,12 @@ type PIStore interface {
 func (p *Processor) createPayment(ctx context.Context, pay Payment) (existing Payment, created bool, refused *rejection, err error) {
 	p.piMu.Lock()
 	defer p.piMu.Unlock()
-	pos, err := p.payments.PIPosition(ctx, pay.PayerISPB, time.Time{})
+	account := p.participants.Direct(pay.PayerISPB)
+	pos, err := p.payments.PIPosition(ctx, account, p.participants.Members(account), time.Time{})
 	if err != nil {
 		return Payment{}, false, nil, err
 	}
-	if pos.Set && pos.Available() < pay.AmountCents {
+	if pos.Set && pos.Available() < pay.AmountCents && p.participants.Direct(pay.PayeeISPB) != account {
 		// a repeated order was already answered by its first copy, so this one is new
 		return Payment{}, false, reject("AM04", "insufficient funds in the payer participant's PI account"), nil
 	}
@@ -90,7 +92,7 @@ func (p *Processor) handleCamt060(ctx context.Context, sender string, m spi.Mess
 		}
 	}
 
-	pos, err := p.payments.PIPosition(ctx, sender, until)
+	pos, err := p.payments.PIPosition(ctx, sender, p.participants.Members(sender), until)
 	if err != nil {
 		p.log.ErrorContext(ctx, "pi position", "participant", sender, "error", err)
 		return

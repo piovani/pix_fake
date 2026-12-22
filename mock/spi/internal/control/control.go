@@ -426,19 +426,21 @@ func (c *Control) inboundPayment(w http.ResponseWriter, r *http.Request) {
 		}
 		tx.SetWithdrawal(purpose, orDefault(wd.AgentMode, "AGTEC"), orDefault(wd.Facilitator, req.To), money(total-purchase), bought)
 	}
-	msgID := "M" + req.From + randomText(23)
-	body, err := iso.NewPacs008(req.From, pix.SPIISPB, msgID, iso.FormatTime(now), "HIGH", "PAGPRI", tx).Marshal()
+	// an indirect bank sends through its direct participant
+	sender := c.Participants.Direct(req.From)
+	msgID := "M" + sender + randomText(23)
+	body, err := iso.NewPacs008(sender, pix.SPIISPB, msgID, iso.FormatTime(now), "HIGH", "PAGPRI", tx).Marshal()
 	if err != nil {
 		internal(w, err)
 		return
 	}
 
 	// The order goes through the same path as one sent by a real participant: validation, forwarding, settlement.
-	if _, err := c.Svc.Originate(ctx, req.From, body); err != nil {
+	if _, err := c.Svc.Originate(ctx, sender, body); err != nil {
 		internal(w, err)
 		return
 	}
-	c.answer(w, r, e2e, req.From)
+	c.answer(w, r, e2e, sender)
 }
 
 func (c *Control) payerAccount(r *http.Request, ispb, number string) (pix.Account, error) {
@@ -505,10 +507,10 @@ func (c *Control) inboundReturn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sender := orig.PayeeISPB
-	rtr := orDefault(req.ReturnID, c.newID("D", sender))
+	sender := c.Participants.Direct(orig.PayeeISPB)
+	rtr := orDefault(req.ReturnID, c.newID("D", orig.PayeeISPB))
 	now := iso.FormatTime(c.Now())
-	ret := iso.NewReturn(rtr, orig.EndToEndID, amount, reason, sender, orig.PayerISPB)
+	ret := iso.NewReturn(rtr, orig.EndToEndID, amount, reason, orig.PayeeISPB, orig.PayerISPB)
 	body, err := iso.NewPacs004(sender, pix.SPIISPB, "M"+sender+randomText(23), now, ret).Marshal()
 	if err != nil {
 		internal(w, err)

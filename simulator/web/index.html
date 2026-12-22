@@ -163,7 +163,7 @@
     <p class="hint">Through the SPI mock's control API: Banco Alfa or Beta sends a pacs.008, the SPI forwards it to the wallet's stream, the worker answers and is credited on ACCC.</p>
     <div class="presets" id="recv-presets"></div>
     <div class="grid">
-      <label>From<select id="recv-from"><option value="99000002">Banco Alfa (99000002)</option><option value="99000003">Banco Beta (99000003)</option></select></label>
+      <label>From<select id="recv-from"><option value="99000002">Banco Alfa (99000002)</option><option value="99000003">Banco Beta (99000003)</option><option value="99000004">Banco Gama (99000004, indirect)</option></select></label>
       <label>To account<select id="recv-account"></select></label>
       <label>Amount (R$)<input id="recv-amount" value="25.00"></label>
       <label>Key used (optional)<input id="recv-key" placeholder="ana.souza@example.com"></label>
@@ -483,7 +483,7 @@ let SPI_ACCOUNTS = [];
 async function loadSpiAccounts() {
   const { data } = await api("GET", "/api/spi/accounts");
   SPI_ACCOUNTS = data.accounts || [];
-  const bank = { "99000001": "Wallet", "99000002": "Banco Alfa", "99000003": "Banco Beta" };
+  const bank = { "99000001": "Wallet", "99000002": "Banco Alfa", "99000003": "Banco Beta", "99000004": "Banco Gama" };
   $("spi-accounts").innerHTML = SPI_ACCOUNTS.map((a) => `<tr><td>${bank[a.participant] || a.participant}</td><td>${a.branch}/${a.number} ${a.type}</td>
     <td>${esc(a.holder_name)}</td><td>${a.status}</td><td>${esc(a.scenario)}</td></tr>`).join("");
   $("dk-account").innerHTML = SPI_ACCOUNTS.filter((a) => a.participant !== "99000001")

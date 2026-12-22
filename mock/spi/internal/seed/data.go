@@ -12,6 +12,7 @@ const (
 	WalletISPB = "99000001" // the project's wallet
 	AlfaISPB   = "99000002" // Banco Alfa (simulated by the mock)
 	BetaISPB   = "99000003" // Banco Beta (simulated by the mock)
+	GamaISPB   = "99000004" // Banco Gama (indirect, settles through Banco Alfa)
 )
 
 // Test accounts of the payment scenarios.
@@ -63,6 +64,8 @@ func Accounts() []pix.Account {
 		account(BetaISPB, "00567890", "TRAN", "16899535009", "Daniela Rocha"),
 		account(BetaISPB, "00678901", "CACC", "45678912000155", "Mercadinho do Zé ME"),
 		silent,
+		// Banco Gama
+		account(GamaISPB, "00789012", "CACC", "71428793860", "Paula Gomes"),
 	}
 	for _, f := range ForcedRejections {
 		a := account(f.ISPB, f.Number, f.Type, f.TaxID, f.Name)

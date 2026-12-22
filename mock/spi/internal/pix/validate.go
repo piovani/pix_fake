@@ -209,7 +209,7 @@ func (p *Processor) checkParticipants(tx iso.CreditTransfer, sender string) *rej
 	switch {
 	case !ispbPattern.MatchString(payer) || !ispbPattern.MatchString(receiver):
 		return reject(reasonInvalidContent, "invalid participant ISPB")
-	case payer != sender:
+	case p.participants.Direct(payer) != sender:
 		return reject(reasonWrongAgent, "the payer's participant is not the sender")
 	case !p.participants.Known(payer):
 		return reject(reasonUnknownPayer, "payer participant is not registered")

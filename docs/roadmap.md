@@ -259,14 +259,17 @@ Model the settlement the mock skipped.
 The plan had deferred net settlement (LDL), settlement windows and a queue. The SPI has none of them (Resolução BCB 195,
 arts. 1 and 36: real-time gross settlement, always open, immediate and definitive refusal), so they were not built.
 
-## Phase 14: Multiple and indirect participants (later)
+## Phase 14: Multiple and indirect participants (done)
 
 Today there is a single fictional ISPB. Bring back the indirect participants left out on purpose and a real
 directory of institutions.
 
-- [ ] A directory of several direct participants
-- [ ] Indirect participants settling through a direct one
-- [ ] Flows that cross real institution boundaries, not one ISPB
+- [x] A directory of several direct participants
+- [x] Indirect participants settling through a direct one
+- [x] Flows that cross real institution boundaries, not one ISPB
+
+Banco Gama (`99000004`) settles through Banco Alfa (see the [SPI mock](../mock/spi/README.md)). The wallet stays a direct
+participant: making it indirect would need a second institution to relay its messages, outside the SPI.
 
 ## Phase 15: Production readiness and platform (later)
 
@@ -832,7 +835,7 @@ as any participant does, to send its certificates and to read the Bacen's.
 | Real ICP-Brasil certificates, Bacen homologation, RSFN | Paid, regulated or closed; phase 32 simulates the chain and the services around it |
 | Online certificate revocation checks (CRL, OCSP) | The Pix does not do them either (Vol. II 5.6); revocation comes from the registry |
 | Receipts as PDF | The structured receipt (phase 20) is what a front end needs; a PDF is presentation |
-| Indirect participants | Only direct participants exist |
+| Indirect participants | The wallet is direct; one simulated bank is indirect (phase 14) |
 | API Pix `lotecobv` (batches of due-date charges) | Charges are made one at a time; nothing in the wallet needs batches |
 | API Pix `webhookrec` and `webhookcobr` | Pix Automático changes are read by polling the API |
 | API Pix `PATCH /solicrec` and `POST /cobr/{txid}/retentativa` | The wallet cancels on the payer's side over gRPC and schedules the retries itself |
