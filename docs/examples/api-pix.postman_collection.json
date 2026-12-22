@@ -1,0 +1,270 @@
+{
+  "info": {
+    "name": "Wallet API Pix",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "api",
+      "value": "http://localhost:9091"
+    },
+    {
+      "key": "account",
+      "value": "0a1b2c3d-0001-4000-8000-000000000001"
+    },
+    {
+      "key": "key",
+      "value": "ana.souza@example.com"
+    },
+    {
+      "key": "txid",
+      "value": ""
+    },
+    {
+      "key": "loc",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "create a charge",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "X-Account-Id",
+            "value": "{{account}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api}}/api/v2/cob/{{txid}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"calendario\":{\"expiracao\":3600},\"valor\":{\"original\":\"7.00\"},\"chave\":\"{{key}}\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('create a charge', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('loc', pm.response.json().loc.id);"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.collectionVariables.set('txid', 'postman' + Date.now() + 'abcdefghijklmnopqrstuvwx'.slice(0, 12));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "read the charge",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Account-Id",
+            "value": "{{account}}"
+          }
+        ],
+        "url": "{{api}}/api/v2/cob/{{txid}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('read the charge', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "revise the charge",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "X-Account-Id",
+            "value": "{{account}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api}}/api/v2/cob/{{txid}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"valor\":{\"original\":\"8.00\"}}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('revise the charge', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "list charges",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Account-Id",
+            "value": "{{account}}"
+          }
+        ],
+        "url": "{{api}}/api/v2/cob?inicio=2020-01-01T00:00:00Z&fim=2035-01-01T00:00:00Z"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('list charges', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "read its location",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Account-Id",
+            "value": "{{account}}"
+          }
+        ],
+        "url": "{{api}}/api/v2/loc/{{loc}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('read its location', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "list the Pix received",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Account-Id",
+            "value": "{{account}}"
+          }
+        ],
+        "url": "{{api}}/api/v2/pix?inicio=2020-01-01T00:00:00Z&fim=2035-01-01T00:00:00Z"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('list the Pix received', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "register a webhook",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "X-Account-Id",
+            "value": "{{account}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api}}/api/v2/webhook/{{key}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"webhookUrl\":\"https://example.com/pix\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('register a webhook', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "read the webhook",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Account-Id",
+            "value": "{{account}}"
+          }
+        ],
+        "url": "{{api}}/api/v2/webhook/{{key}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('read the webhook', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "remove the webhook",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "X-Account-Id",
+            "value": "{{account}}"
+          }
+        ],
+        "url": "{{api}}/api/v2/webhook/{{key}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('remove the webhook', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

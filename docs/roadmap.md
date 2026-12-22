@@ -504,7 +504,7 @@ Tests wait for real time or inject a clock in unit tests only, and no mock can b
   with clock moves where the wait was for time to pass. Done when: no `time.Sleep` for business time is left in
   `wallet/e2e`.
 
-## Phase 26: API Pix conformance and client kit (planned)
+## Phase 26: API Pix conformance and client kit (done)
 
 The official OpenAPI of the API Pix (`wallet/docs/api-pix/openapi-2.10.0.yaml`) is only mentioned in docs; no test checks
 the wallet against it. After phase 10, so webhooks and devolutions are in the check too.
@@ -517,7 +517,7 @@ the wallet against it. After phase 10, so webhooks and devolutions are in the ch
   reason. Done when: the uncovered list is empty or explained.
 - [x] **26.3 Version register.** The API Pix version moves into `docs/specs.md` (phase 23.3), and a re-check names the
   OpenAPI file to compare. Done when: the file has the row.
-- [ ] **26.4 Client kit.** A Postman collection of the wallet's API Pix and gRPC examples (a `docs/examples/` folder
+- [x] **26.4 Client kit.** A Postman collection of the wallet's API Pix and gRPC examples (a `docs/examples/` folder
   with `curl` and `grpcurl` for each flow of the integration guide), kept running by a CI job that runs them against
   `make up`. Done when: the job is green and a broken example fails it.
 

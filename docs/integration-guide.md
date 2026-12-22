@@ -8,6 +8,8 @@ Contents: [environment](#the-environment) · [identifiers](#identifiers) · [pay
 [keys](#5-register-and-remove-a-key) · [MED](#6-med-fraud-reports-and-refunds) · [reading the SPI](#reading-what-the-spi-sends) ·
 [errors](#errors) · [test data](#test-data) · [control API](#the-control-api) · [differences](#differences-from-the-real-thing)
 
+The same flows as scripts that run, with the wallet in the middle: [examples](examples/README.md).
+
 ## The environment
 
 ```sh
