@@ -200,6 +200,7 @@ Simplifications against the real API:
 | `WALLET_SERVER_MTLS` | `off` | `on` makes the gRPC API and the API Pix require a client certificate (purpose `cli`) of the simulated PKI and take the actor from it; needs the four settings below |
 | `WALLET_SERVER_CERT`, `WALLET_SERVER_KEY` | empty | the server certificate chain (a `qrc` certificate for the host the clients name, such as `wallet-h`) and its key; `make pki-wallet` issues them |
 | `WALLET_TLS_ROOTS` | empty | the root that signs the client certificates (and, for the DICT and SPI, their server certificates) |
+| `WALLET_PIA_CERT`, `WALLET_PIA_KEY` | empty | the wallet's `CERTPIA`: with `WALLET_PKI_MODE=on` every SPI message it sends is signed with it (required in that mode) |
 | `WALLET_PKI_ENV` | `t` | the environment letter the client certificates must carry (`t` test, `p` production) |
 | `WALLET_QR_ADDR` | empty | with mTLS on, where the public QR locations listen in plain HTTP (payers have no certificate); required then, and `WALLET_PUBLIC_HOST` points at it |
 | `WALLET_PUBLIC_HOST` | `localhost:9091` | the host payers reach the locations at; the BR Codes carry it |

@@ -2,6 +2,7 @@ package spi
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"sync"
 	"time"
@@ -21,6 +22,8 @@ type Service struct {
 	notify   *notifier
 	now      func() time.Time
 	handler  Handler
+	// Sign, when set, signs what the simulated participants originate.
+	Sign func(ispb string, body []byte) ([]byte, error)
 }
 
 // NewService creates the service. pollWait is how long a read waits for a message
@@ -53,6 +56,18 @@ func (s *Service) Receive(ctx context.Context, ispb string, bodies [][]byte) ([]
 		}
 	}
 	return ids, nil
+}
+
+// Originate is how a simulated participant sends: it signs, when Sign is set, and takes the normal path.
+func (s *Service) Originate(ctx context.Context, ispb string, body []byte) ([]string, error) {
+	if s.Sign != nil {
+		signed, err := s.Sign(ispb, body)
+		if err != nil {
+			return nil, fmt.Errorf("sign as %s: %w", ispb, err)
+		}
+		body = signed
+	}
+	return s.Receive(ctx, ispb, [][]byte{body})
 }
 
 // Deliver queues a message for the participant to read from its output stream.

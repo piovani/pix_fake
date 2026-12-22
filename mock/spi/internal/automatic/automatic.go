@@ -273,7 +273,7 @@ func (s *Service) send(ctx context.Context, bank string, body []byte, err error)
 	if err != nil {
 		return err
 	}
-	_, err = s.svc.Receive(ctx, bank, [][]byte{body})
+	_, err = s.svc.Originate(ctx, bank, body)
 	return err
 }
 

@@ -80,6 +80,19 @@ func run(cfg config.Config, log *slog.Logger) error {
 		return errors.Join(charges.OnRejected(ctx, p), auto.OnRejected(ctx, p))
 	}
 	svc.SetHandler(proc)
+	var guard *pki.Guard
+	if cfg.PKIMode {
+		g, err := pki.New(pki.Config{Root: cfg.PKIRoot, Intermediate: cfg.PKIInter, ServerCert: cfg.PKIServerCert,
+			ServerKey: cfg.PKIServerKey, STAURL: cfg.STAURL, STAToken: cfg.STAToken, Env: cfg.STAEnv,
+			Refresh: cfg.PKIRefresh, MinRefresh: cfg.PKIMinRefresh})
+		if err != nil {
+			return err
+		}
+		guard = g
+		proc.Verify = guard.VerifyMessage
+		// the names scripts/pki-seed.sh gives the simulated banks
+		svc.Sign = pki.Signers(cfg.PKISimDir, map[string]string{"99000002": "alfa", "99000003": "beta"})
+	}
 	go proc.RunExpiry(ctx, min(time.Second, cfg.Timeout/2))
 	go auto.RunPayer(ctx, time.Second)
 	if cfg.DICTURL != "" {
@@ -114,12 +127,6 @@ func run(cfg config.Config, log *slog.Logger) error {
 	servers := []*http.Server{srv}
 	errCh := make(chan error, 2)
 	if cfg.PKIMode {
-		guard, err := pki.New(pki.Config{Root: cfg.PKIRoot, Intermediate: cfg.PKIInter, ServerCert: cfg.PKIServerCert,
-			ServerKey: cfg.PKIServerKey, STAURL: cfg.STAURL, STAToken: cfg.STAToken, Env: cfg.STAEnv,
-			Refresh: cfg.PKIRefresh, MinRefresh: cfg.PKIMinRefresh})
-		if err != nil {
-			return err
-		}
 		api.WithAuth(guard)
 		srv.Handler = telemetry.Handler(api.APIHandler(), "spi-mock")
 		srv.TLSConfig = guard.TLSConfig()

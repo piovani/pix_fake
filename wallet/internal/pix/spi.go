@@ -32,6 +32,7 @@ type SPIClient struct {
 	origin  string
 	ispb    string
 	http    *http.Client
+	sign    func([]byte) ([]byte, error)
 }
 
 func NewSPIClient(baseURL, ispb string, opts ...SPIOption) *SPIClient {
@@ -53,6 +54,11 @@ func WithSPITLSConfig(cfg *tls.Config) SPIOption {
 	return func(c *SPIClient) { c.http.Transport = tlsTransport(cfg) }
 }
 
+// WithSPISigner signs every message before it is sent.
+func WithSPISigner(sign func([]byte) ([]byte, error)) SPIOption {
+	return func(c *SPIClient) { c.sign = sign }
+}
+
 // Message is one message of the stream. A message not acknowledged is delivered again with the same ResourceID.
 type Message struct {
 	ResourceID string
@@ -63,6 +69,17 @@ type Message struct {
 func (c *SPIClient) Send(ctx context.Context, bodies ...[]byte) ([]string, error) {
 	if len(bodies) < 1 || len(bodies) > maxMessages {
 		return nil, fmt.Errorf("%w: send takes 1..%d messages, got %d", ErrBadRequest, maxMessages, len(bodies))
+	}
+	if c.sign != nil {
+		signed := make([][]byte, len(bodies))
+		for i, b := range bodies {
+			out, err := c.sign(b)
+			if err != nil {
+				return nil, fmt.Errorf("%w: sign message: %w", ErrUnavailable, err)
+			}
+			signed[i] = out
+		}
+		bodies = signed
 	}
 	body, contentType := bodies[0], xmlType
 	if len(bodies) > 1 {

@@ -52,6 +52,8 @@ for entry in $PARTICIPANTS; do
     fi
     upload "$code" "$PKI_DIR/certs/$name-$type.pem"
   done
+  # mock/spi signs for the simulated banks, from inside its container
+  if [ "$name" != "wallet" ]; then chmod 644 "$PKI_DIR/keys/$name-pia.key"; fi
   for range in $ALLOWED_RANGES; do
     curl -s -o /dev/null -X POST -H "Authorization: Bearer $STA_TOKEN" -H 'Content-Type: application/json' \
       -d "{\"ip\":\"$range\"}" "$STA_URL/spbweb/api/v1/participants/$ispb/ips"

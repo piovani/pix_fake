@@ -32,6 +32,8 @@ type Processor struct {
 	// Automatic, when set, routes the messages of the Pix Automático (pain.009, pain.011 to pain.014, and the camt.055
 	// and camt.029 that cancel a charge).
 	Automatic spi.Handler
+	// Verify, when set, checks the sender's signature before anything else is read.
+	Verify func(sender string, body []byte) error
 
 	svc          *spi.Service
 	payments     PaymentStore
@@ -67,6 +69,12 @@ func NewProcessor(svc *spi.Service, store Storage, participants Participants, re
 func (p *Processor) SetClock(now func() time.Time) { p.now = now }
 
 func (p *Processor) Handle(ctx context.Context, sender string, m spi.Message) {
+	if p.Verify != nil {
+		if err := p.Verify(sender, m.Body); err != nil {
+			p.sendError(ctx, sender, m, "Assinatura inválida", "AppHdr/Sgntr", err.Error())
+			return
+		}
+	}
 	hdr, err := iso.Header(m.Body)
 	if err != nil {
 		p.sendError(ctx, sender, m, "XML inválido", "AppHdr", err.Error())

@@ -61,6 +61,7 @@ type Guard struct {
 	active  snapshot[map[string]bool]
 	mu      sync.Mutex
 	ips     map[string]*snapshot[[]netip.Prefix]
+	certs   map[string]*snapshot[[]*x509.Certificate]
 }
 
 func New(cfg Config) (*Guard, error) {
@@ -71,7 +72,8 @@ func New(cfg Config) (*Guard, error) {
 		return nil, errors.New("pki: the STA URL is required")
 	}
 	g := &Guard{cfg: cfg, roots: x509.NewCertPool(), inters: x509.NewCertPool(), now: cfg.Now, client: cfg.Client,
-		ips: map[string]*snapshot[[]netip.Prefix]{}}
+		ips:   map[string]*snapshot[[]netip.Prefix]{},
+		certs: map[string]*snapshot[[]*x509.Certificate]{}}
 	if g.now == nil {
 		g.now = time.Now
 	}

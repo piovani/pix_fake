@@ -14,7 +14,9 @@ import (
 )
 
 func baseConfig(w *world, dictURL, spiURL string) config.Config {
-	return config.Config{PKIMode: "on", DictBaseURL: dictURL, SPIBaseURL: spiURL, ISPB: "99000001",
+	certFile, keyFile := filepath.Join(w.dir, "pia.pem"), filepath.Join(w.dir, "pia.key")
+	writeSigningPair(w.t, certFile, keyFile)
+	return config.Config{PIACertFile: certFile, PIAKeyFile: keyFile, PKIMode: "on", DictBaseURL: dictURL, SPIBaseURL: spiURL, ISPB: "99000001",
 		TLSCertFile: w.certFile, TLSKeyFile: w.keyFile, TLSRootsFile: w.roots, STAURL: "http://127.0.0.1:1", BacenRefresh: time.Hour}
 }
 
@@ -41,6 +43,7 @@ func TestSetupRefusesWhatCannotWork(t *testing.T) {
 		"no certificate path":           func(c *config.Config) { c.TLSCertFile = "" },
 		"no key path":                   func(c *config.Config) { c.TLSKeyFile = "" },
 		"no roots path":                 func(c *config.Config) { c.TLSRootsFile = "" },
+		"no signing certificate":        func(c *config.Config) { c.PIACertFile = "" },
 		"a certificate that is missing": func(c *config.Config) { c.TLSCertFile = filepath.Join(w.dir, "nope.pem") },
 	} {
 		cfg := good
