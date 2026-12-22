@@ -105,7 +105,7 @@ func contestFundsRecovery(r *run) error {
 		}
 	}
 	if report == "" {
-		return fmt.Errorf("Banco Alfa has no report on %s", e2e)
+		return fmt.Errorf("no report on %s at Banco Alfa", e2e)
 	}
 	if err := r.asAlfa(http.MethodPost, "/infraction-reports/"+report+"/acknowledge", `<AcknowledgeInfractionReportRequest><InfractionReportId>`+
 		report+`</InfractionReportId><Participant>`+alfa+`</Participant></AcknowledgeInfractionReportRequest>`, nil); err != nil {
