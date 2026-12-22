@@ -5,6 +5,7 @@ updates:
     directories:
       - /mock/dict
       - /mock/spi
+      - /mock/notification
       - /wallet
       - /mcp
     schedule:

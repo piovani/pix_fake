@@ -282,19 +282,23 @@ On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
 - [ ] Open Finance payment initiation (PISP), the wallet as initiator
 - [ ] Pix Internacional (cross-border), once a spec is published
 
-## Phase 17: Notification mock (later)
+## Phase 17: Notification mock (done)
 
 A microservice the wallet calls to notify its users: a Pix received, sent or returned, a contest that moved on, money
 blocked by the MED. It is a mock too: it stands in for a real provider (push, SMS, e-mail), keeps what it was asked to
 send, and lets the tests and the simulator read it. It depends only on the wallet, so it can come before the phases that
 are still open.
 
-- [ ] Decide its contract (there is no Bacen spec to follow) and the channels it simulates
-- [ ] `mock/notification`, like the other mocks: Go, `net/http`, PostgreSQL, a control API to read what was sent, and
+- [x] Decide its contract (there is no Bacen spec to follow) and the channels it simulates
+- [x] `mock/notification`, like the other mocks: Go, `net/http`, PostgreSQL, a control API to read what was sent, and
   failure simulation
-- [ ] Wallet side: notify on the events above, through an outbox, so a notification survives the service being down and
+- [x] Wallet side: notify on the events above, through an outbox, so a notification survives the service being down and
   is sent once
-- [ ] End-to-end tests and the simulator
+- [x] End-to-end tests and the simulator
+
+Done in [`mock/notification/`](../mock/notification/README.md) and `wallet/internal/notify`: an outbox filled by database
+triggers, sent on the `push` channel. `sms` and `email` are accepted by the mock; the wallet keeps no user preference to
+choose them.
 
 ## How to run phases 18 to 32 (a guide for a smaller model)
 

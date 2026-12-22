@@ -1,0 +1,133 @@
+package notify_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"pixfake/wallet/internal/notify"
+	"pixfake/wallet/internal/platform/clock"
+	"pixfake/wallet/internal/platform/db/dbtest"
+)
+
+const account = "a0000000-0000-4000-8000-000000000001"
+
+func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func events(t *testing.T, pool *pgxpool.Pool) []string {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `SELECT event || ' ' || status FROM notification_outbox ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func seed(t *testing.T) *pgxpool.Pool {
+	pool := dbtest.NewPool(t)
+	exec(t, pool, `INSERT INTO accounts (id, branch, number) VALUES ($1, '0001', '00000001')`, account)
+	return pool
+}
+
+func pay(t *testing.T, pool *pgxpool.Pool, direction, kind, status, e2e string) {
+	exec(t, pool, `INSERT INTO payments (id, account_id, direction, type, status, amount_cents, end_to_end_id, counterparty, created_at)
+		VALUES (gen_random_uuid(), $1, $2, $3, $4, 100, $5, '{}', now())`, account, direction, kind, status, e2e)
+}
+
+func TestEventsReachTheOutboxOnce(t *testing.T) {
+	pool := seed(t)
+	pay(t, pool, "INBOUND", "PIX", "SETTLED", "E1")
+	pay(t, pool, "OUTBOUND", "PIX", "PENDING", "E2")
+	exec(t, pool, `UPDATE payments SET status = 'SETTLED' WHERE end_to_end_id = 'E2'`)
+	exec(t, pool, `UPDATE payments SET status = 'SETTLED' WHERE end_to_end_id = 'E2'`)
+	exec(t, pool, `UPDATE payments SET message = 'x' WHERE end_to_end_id = 'E2'`)
+	pay(t, pool, "OUTBOUND", "PIX", "REJECTED", "E3")
+	pay(t, pool, "INBOUND", "PIX", "REJECTED", "E4")
+	pay(t, pool, "OUTBOUND", "RETURN", "SETTLED", "D1")
+	exec(t, pool, `INSERT INTO med_reports (id, transaction_id, account_id, status, situation, details, amount_cents, blocked_cents, block_status, result, created_at, updated_at)
+		VALUES ('r1', 'E1', $1, 'ACKNOWLEDGED', 'SCAM', '', 100, 100, 'HELD', '', now(), now())`, account)
+	exec(t, pool, `UPDATE med_reports SET details = 'again' WHERE id = 'r1'`)
+
+	exec(t, pool, `DELETE FROM notification_outbox WHERE event = 'money.blocked'`)
+	exec(t, pool, `UPDATE med_reports SET details = 'once more' WHERE id = 'r1'`)
+	if got := events(t, pool); slices.Contains(got, "money.blocked ") {
+		t.Fatalf("a report already held was told again: %q", got)
+	}
+	exec(t, pool, `UPDATE med_reports SET block_status = 'RELEASED' WHERE id = 'r1'`)
+	exec(t, pool, `UPDATE med_reports SET block_status = 'HELD' WHERE id = 'r1'`)
+	// a transfer inside the wallet tells both sides
+	pay(t, pool, "OUTBOUND", "BOOK_TRANSFER", "PENDING", "B1")
+	exec(t, pool, `UPDATE payments SET status = 'SETTLED' WHERE end_to_end_id = 'B1'`)
+	pay(t, pool, "INBOUND", "BOOK_TRANSFER", "SETTLED", "B1")
+
+	want := []string{"money.blocked ", "pix.failed REJECTED", "pix.received SETTLED", "pix.received SETTLED", "pix.returned SETTLED", "pix.sent SETTLED", "pix.sent SETTLED"}
+	if got := events(t, pool); !slices.Equal(got, want) {
+		t.Fatalf("outbox = %q", got)
+	}
+}
+
+// The service being down loses nothing, and what it takes is not sent again.
+func TestSweepSurvivesTheServiceBeingDown(t *testing.T) {
+	ctx := context.Background()
+	pool := seed(t)
+	status, got := http.StatusServiceUnavailable, []string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m struct{ ID, AccountID, Event, Channel string }
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		if status < 300 {
+			got = append(got, m.Event+" "+m.AccountID+" "+m.Channel)
+		}
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	pay(t, pool, "INBOUND", "PIX", "SETTLED", "E1")
+	s := notify.New(pool, srv.URL)
+
+	if n, err := s.Sweep(ctx); n != 0 || err == nil {
+		t.Fatalf("down: %d, %v", n, err)
+	}
+	if n, err := s.Sweep(ctx); n != 0 || err != nil {
+		t.Fatalf("before the delay: %d, %v", n, err)
+	}
+	status = http.StatusCreated
+	t.Cleanup(func() { clock.Set(0) })
+	clock.Set(time.Minute)
+	if n, err := s.Sweep(ctx); n != 1 || err != nil {
+		t.Fatalf("up: %d, %v", n, err)
+	}
+	if n, _ := s.Sweep(ctx); n != 0 || !slices.Equal(got, []string{"pix.received " + account + " push"}) {
+		t.Fatalf("sent %d more, got %q", n, got)
+	}
+
+	// a refusal of the message itself is not tried again
+	status = http.StatusBadRequest
+	pay(t, pool, "INBOUND", "PIX", "SETTLED", "E2")
+	if n, err := s.Sweep(ctx); n != 0 || err != nil {
+		t.Fatalf("refused: %d, %v", n, err)
+	}
+	status = http.StatusCreated
+	clock.Set(24 * time.Hour)
+	if n, _ := s.Sweep(ctx); n != 0 {
+		t.Fatalf("a refused one was sent again")
+	}
+}

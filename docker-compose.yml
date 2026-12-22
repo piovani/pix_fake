@@ -49,6 +49,22 @@ services:
       timeout: 3s
       retries: 15
 
+  postgres-notification:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: notification
+      POSTGRES_PASSWORD: notification
+      POSTGRES_DB: notification
+    ports:
+      - "5436:5432"
+    volumes:
+      - notification-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notification -d notification"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   dict:
     build: ./mock/dict
     environment:
@@ -162,6 +178,23 @@ services:
       timeout: 3s
       retries: 15
 
+  # The notification mock: keeps what the wallet asked to tell its users, and sends nothing.
+  notification:
+    build: ./mock/notification
+    environment:
+      NOTIFICATION_DATABASE_URL: postgres://notification:notification@postgres-notification:5432/notification?sslmode=disable
+    # no authentication: this machine only
+    ports:
+      - "127.0.0.1:8083:8083"
+    depends_on:
+      postgres-notification:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/healthz >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   # Grafana with Prometheus (metrics), Loki (logs) and Tempo (traces) behind an OpenTelemetry collector, in one image
   # meant for development. The wallet, run with go run, sends to localhost:4318.
   lgtm:
@@ -195,6 +228,7 @@ services:
       WALLET_DATABASE_URL: postgres://wallet:wallet@postgres-wallet:5432/wallet?sslmode=disable
       WALLET_QR_ADDR: ":9092"
       WALLET_PUBLIC_HOST: wallet-h:9092
+      WALLET_NOTIFICATION_URL: http://notification:8083
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
     volumes:
       - ./.pki:/pki:ro
@@ -252,3 +286,4 @@ volumes:
   dict-pgdata:
   spi-pgdata:
   sta-pgdata:
+  notification-pgdata:

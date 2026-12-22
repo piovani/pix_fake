@@ -59,6 +59,7 @@ This reading of the rules was not reviewed by a lawyer.
 | `rec_locations` | random token | kept | |
 | `key_claims` | ids only | kept | |
 | `audit_log` | no personal data, by construction (`internal/platform/audit`) | kept | |
+| `notification_outbox` | none: account, amounts and ids | deleted after 90 days | convenience |
 | `clock_offset` | none | kept | |
 | `schema_migrations` | none | kept | |
 

@@ -105,6 +105,8 @@ type Config struct {
 	// The operators' HTTP API, served only with operators: a JSON list of {"name","role","token"}.
 	BackofficeAddr      string
 	BackofficeOperators string
+	// Where the users' notifications are sent; empty sends none (phase 17).
+	NotificationURL string
 }
 
 // Load reads the environment, with the defaults of the local environment started by `make up`.
@@ -114,6 +116,7 @@ func Load() Config {
 		// plain HTTP with bearer tokens: on the loopback unless told otherwise
 		BackofficeAddr:      env("WALLET_BACKOFFICE_ADDR", "127.0.0.1:9093"),
 		BackofficeOperators: os.Getenv("WALLET_BACKOFFICE_OPERATORS"),
+		NotificationURL:     os.Getenv("WALLET_NOTIFICATION_URL"),
 		DatabaseURL:         env("WALLET_DATABASE_URL", "postgres://wallet:wallet@localhost:5434/wallet?sslmode=disable"),
 		DictBaseURL:         env("DICT_BASE_URL", "http://localhost:8080/api/v2"),
 		SPIBaseURL:          env("SPI_BASE_URL", "http://localhost:8081/api/v1"),

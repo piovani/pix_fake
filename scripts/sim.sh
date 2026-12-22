@@ -40,6 +40,9 @@ if [ "$PKI_MODE" = on ]; then
   export SIM_PKI_DIR="$PKI" SIM_DICT_URL="http://localhost:9080" SIM_SPI_URL="http://localhost:9081"
 fi
 
+# the users' notifications, to the mock of make setup
+export WALLET_NOTIFICATION_URL="${WALLET_NOTIFICATION_URL:-http://localhost:8083}"
+
 # webhooks may point at a receiver on this machine
 export WALLET_WEBHOOK_ALLOW_HTTP=true WALLET_WEBHOOK_ALLOW_PRIVATE=true
 # scenarios move the clock to make deadlines come

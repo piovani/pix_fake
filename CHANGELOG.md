@@ -1,7 +1,8 @@
 # Changelog
 
 Each component is versioned on its own, with [semantic versioning](https://semver.org) tags: `dict/vX.Y.Z`,
-`spi/vX.Y.Z`, `sta/vX.Y.Z` and `wallet/vX.Y.Z`. The `v1.*` tags made before this rule cover the whole repository.
+`spi/vX.Y.Z`, `sta/vX.Y.Z`,
+`notification/vX.Y.Z` and `wallet/vX.Y.Z`. The `v1.*` tags made before this rule cover the whole repository.
 
 The release rule: move the component's entries from _Unreleased_ under the new version and date, merge, and tag that
 commit on `main`. The tag builds, scans and publishes the image (`.github/workflows/release.yml`). A change that breaks
@@ -25,8 +26,14 @@ version. Each pull request adds its line here.
 
 - The certificate base of the Bacen: upload, activation and published files.
 
+### notification
+
+- A mock of a push, SMS and e-mail provider: keeps what it is asked to send, with failures on demand.
+
 ### wallet
 
+- Notifications of Pix received, sent, failed and returned, contests and MED blocks, through an outbox
+  (`WALLET_NOTIFICATION_URL`).
 - gRPC API and API Pix: keys, payments, returns, QR codes, charges, Pix Agendado and Pix Automático, MED.
 - Operators' back office, webhooks, limits, risk signals and audit log.
 - Data retention and customer export; load scripts.

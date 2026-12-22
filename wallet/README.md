@@ -597,6 +597,11 @@ make coverage            # repo root: e2e and unit coverage, merged
 
 `WALLET_TEST_DICT_URL` and `WALLET_TEST_SPI_URL` also run the clients against the mocks of `make setup`.
 
+## Notifications (phase 17)
+
+With `WALLET_NOTIFICATION_URL` set, the worker tells the [notification mock](../mock/notification/README.md) of the
+users' Pix, contests and blocked money. Empty sends nothing, and the outbox still fills.
+
 ## Dynamic QR codes with `WALLET_PKI_MODE=on` (phase 32.10)
 
 Locations are read and served over HTTPS only. As a payer, the wallet requires the site's certificate to be of the
