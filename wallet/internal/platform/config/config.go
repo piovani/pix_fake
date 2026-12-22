@@ -7,6 +7,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"pixfake/wallet/internal/ledger"
 )
 
 type Config struct {
@@ -79,6 +81,7 @@ type Config struct {
 	// Pix Agendado: how often the worker looks for due payments, and from what time of day (HH:MM in Brasília) it
 	// executes those of the day. AllowToday lets a payment be scheduled for today, only for tests: with RunAt 00:00
 	// the worker executes it at its next look.
+	Limits             ledger.LimitPolicy // what an account that chose nothing may send
 	ScheduleEvery      time.Duration
 	ScheduleRunAt      string
 	ScheduleAllowToday bool
@@ -147,6 +150,16 @@ func Load() Config {
 		PayerMunicipality: env("WALLET_PAYER_MUNICIPALITY", "3550308"),
 		CobVAllowPastDue:  os.Getenv("WALLET_COBV_ALLOW_PAST_DUE") == "true",
 
+		Limits: ledger.LimitPolicy{
+			Default: ledger.Limits{
+				PerTransaction: int64(count("WALLET_LIMIT_PER_TRANSACTION_CENTS", 10_000_000)),
+				Daily:          int64(count("WALLET_LIMIT_DAILY_CENTS", 10_000_000)),
+				Night:          int64(count("WALLET_LIMIT_NIGHT_CENTS", 100_000)),
+			},
+			NightStart:    count("WALLET_LIMIT_NIGHT_START", 20),
+			NightEnd:      count("WALLET_LIMIT_NIGHT_END", 6),
+			IncreaseDelay: duration("WALLET_LIMIT_INCREASE_DELAY", 24*time.Hour),
+		},
 		WithdrawalDayLimitCents:   int64(count("WALLET_WITHDRAWAL_DAY_LIMIT_CENTS", 50000)),
 		WithdrawalNightLimitCents: int64(count("WALLET_WITHDRAWAL_NIGHT_LIMIT_CENTS", 10000)),
 

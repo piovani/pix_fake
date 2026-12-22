@@ -89,7 +89,7 @@ func main() {
 	if pkiOn {
 		cfg.QRLocationScheme = "https"
 	}
-	accounts := customer.Ledger(pool)
+	accounts := customer.Ledger(pool).WithLimits(cfg.Limits)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)
 	keyStore := pixkey.NewPostgres(pool)
 	keys := pixkey.New(accounts, dict, keyStore, cfg.ISPB).WithClaims(dict, keyStore)

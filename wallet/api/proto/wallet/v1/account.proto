@@ -15,6 +15,12 @@ service AccountService {
 
   // GetStatement lists the movements of an account, newest first.
   rpc GetStatement(GetStatementRequest) returns (GetStatementResponse);
+
+  // GetLimits returns what the account may send and the increases that wait.
+  rpc GetLimits(GetLimitsRequest) returns (GetLimitsResponse);
+
+  // SetLimits changes the limits given: a decrease holds at once, an increase after a delay. 0 sends nothing.
+  rpc SetLimits(SetLimitsRequest) returns (GetLimitsResponse);
 }
 
 message GetBalanceRequest {
@@ -53,4 +59,34 @@ enum EntryType {
   ENTRY_TYPE_UNSPECIFIED = 0;
   ENTRY_TYPE_CREDIT = 1;
   ENTRY_TYPE_DEBIT = 2;
+}
+
+message GetLimitsRequest {
+  string account_id = 1;
+}
+
+message Limits {
+  int64 per_transaction_cents = 1;
+  int64 daily_cents = 2;
+  // Payments to natural persons at night.
+  int64 night_cents = 3;
+}
+
+message PendingLimit {
+  // PER_TRANSACTION, DAILY or NIGHT.
+  string kind = 1;
+  int64 cents = 2;
+  google.protobuf.Timestamp effective_at = 3;
+}
+
+message GetLimitsResponse {
+  Limits limits = 1;
+  repeated PendingLimit pending = 2;
+}
+
+message SetLimitsRequest {
+  string account_id = 1;
+  optional int64 per_transaction_cents = 2;
+  optional int64 daily_cents = 3;
+  optional int64 night_cents = 4;
 }

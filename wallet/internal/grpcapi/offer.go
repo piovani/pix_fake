@@ -46,7 +46,7 @@ func offerError(err error) error {
 	case errors.Is(err, automatic.ErrInvalid), errors.Is(err, payment.ErrInvalid):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, automatic.ErrStatus), errors.Is(err, automatic.ErrExpired),
-		errors.Is(err, ledger.ErrInsufficientFunds), errors.Is(err, ledger.ErrAccountNotActive),
+		errors.Is(err, ledger.ErrInsufficientFunds), errors.Is(err, ledger.ErrAccountNotActive), errors.Is(err, ledger.ErrLimitExceeded),
 		errors.Is(err, payment.ErrResolutionNotFound), errors.Is(err, payment.ErrResolutionConflict),
 		errors.Is(err, payment.ErrChargeUnavailable):
 		return status.Error(codes.FailedPrecondition, err.Error())

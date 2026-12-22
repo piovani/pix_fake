@@ -128,11 +128,11 @@ func (p Payment) Submitted() bool { return !p.SubmittedAt.IsZero() }
 
 type Accounts interface {
 	Account(ctx context.Context, id string) (ledger.Account, error)
-	Reserve(ctx context.Context, accountID string, cents int64, reference string) (ledger.Reservation, error)
+	Reserve(ctx context.Context, accountID string, cents int64, reference string, spend ...ledger.Spend) (ledger.Reservation, error)
 	ReserveFromBlock(ctx context.Context, accountID, blockID string, cents int64, reference string) (ledger.Reservation, error)
 	Settle(ctx context.Context, reservationID string) error
 	Release(ctx context.Context, reservationID string) error
-	Transfer(ctx context.Context, fromAccountID, toAccountID string, cents int64, reference string) error
+	Transfer(ctx context.Context, fromAccountID, toAccountID string, cents int64, reference string, spend ...ledger.Spend) error
 	Credit(ctx context.Context, accountID string, cents int64, reference string) error
 	AccountByNumber(ctx context.Context, branch, number string) (ledger.Account, error)
 	Movements(ctx context.Context, accountID string, beforeID int64, limit int) ([]ledger.Movement, error)
@@ -327,6 +327,11 @@ type PayInput struct {
 	ResolutionID string
 	AmountCents  int64
 	Message      string
+	Unattended   bool // a debit the holder authorised beforehand
+}
+
+func spendOf(res Resolution, unattended bool) ledger.Spend {
+	return ledger.Spend{ToPerson: len(res.Payee.TaxID) != 14, Unattended: unattended} // 14 digits is a CNPJ
 }
 
 // One resolution makes at most one payment; repeating the call finishes it, and another amount or message is a conflict.
@@ -374,7 +379,7 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 		return s.payInside(ctx, res, in)
 	}
 	// The reference is the EndToEndId, so reserving again for the same payment moves nothing.
-	rsv, err := s.accounts.Reserve(ctx, acct.ID, in.AmountCents, res.EndToEndID)
+	rsv, err := s.accounts.Reserve(ctx, acct.ID, in.AmountCents, res.EndToEndID, spendOf(res, in.Unattended))
 	if errors.Is(err, ledger.ErrReferenceConflict) {
 		return Payment{}, ErrResolutionConflict // an earlier attempt reserved another amount and stopped halfway
 	}

@@ -60,6 +60,7 @@ const (
 	ReasonKeyNotFound       = "KEY_NOT_FOUND"
 	ReasonInsufficientFunds = "INSUFFICIENT_FUNDS"
 	ReasonAccountNotActive  = "ACCOUNT_NOT_ACTIVE"
+	ReasonLimitExceeded     = "LIMIT_EXCEEDED"
 	ReasonInvalid           = "INVALID"
 	// the executor kept failing with an unexpected error, MaxTries times
 	ReasonError = "ERROR"
