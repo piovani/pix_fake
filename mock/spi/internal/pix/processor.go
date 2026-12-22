@@ -154,6 +154,9 @@ func (p *Processor) handlePacs008(ctx context.Context, sender string, m spi.Mess
 		if refused != nil {
 			countRefused(ctx, KindPayment, refused.code)
 			p.sendRejection(ctx, sender, e2e, e2e, refused.code, refused.detail)
+			// Not stored, so finalize never runs: a simulated payer's charge would stay sent.
+			pay.Status, pay.ReasonCode, pay.ReasonDetail = StatusRejected, refused.code, refused.detail
+			p.afterFinal(ctx, pay, "after rejection", p.OnRejected)
 			continue
 		}
 		if !created {

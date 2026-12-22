@@ -44,4 +44,28 @@ func TestPostgres(t *testing.T) {
 	if got, err := s.Get(ctx, a.ID, first.ID); err != nil || got.PaymentID != "p" {
 		t.Errorf("the payment was taken back: %+v, %v", got, err)
 	}
+
+	in.RequestID, in.EndToEndID = "r2", "E3"
+	second, err := s.Insert(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	no := second
+	no.ConsentStatus, no.RejectionCode = Consumed, "NAO_INFORMADO"
+	if err := s.Save(ctx, no); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(ctx, second); err != nil { // a reader from before the refusal
+		t.Fatal(err)
+	}
+	if got, err := s.Get(ctx, a.ID, second.ID); err != nil || got.RejectionCode != "NAO_INFORMADO" {
+		t.Errorf("the refusal was forgotten: %+v, %v", got, err)
+	}
+	no.PaymentID, no.PaymentStatus, no.RejectionCode = "p2", "RCVD", ""
+	if err := s.Save(ctx, no); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Get(ctx, a.ID, second.ID); err != nil || got.PaymentID != "p2" {
+		t.Errorf("a payment after all: %+v, %v", got, err)
+	}
 }

@@ -120,9 +120,10 @@ sequenceDiagram
   `OrgnlInstrId`. The SPI rejects `DT05` (over 90 days), `AG13` (return of a return) and `CH16` (original missing, not
   settled, or not received by the sender); the receiver can reject `AM09` (returns above the original). The MED
   reasons follow the same rules.
-- **Reports (`trck.002`)** record transactions settled outside the SPI (book transfers), one `camt.025` per transaction:
-  `ACPT`, or `RJCT` with `FF08` (over 30 days or in the future), `AM01`, `RC09`/`RC10`, `AG01` (`BOK2`), `AM18`, `DT02`,
-  `ED05`. Reporting twice is accepted.
+- **Reports (`trck.002`)** record transactions settled outside the SPI (book transfers), one `camt.025` per transaction.
+  A direct participant also reports for its indirect ones, and `BOK2` is accepted between participants that settle in the
+  same PI account. The answer is `ACPT`, or `RJCT` with `FF08` (over 30 days or in the future), `AM01`, `RC09`/`RC10`,
+  `AG01` (`BOK2` between different PI accounts), `AM18`, `DT02`, `ED05`. Reporting twice is accepted.
 - A message the SPI can't process gets an `admi.002` naming its `PI-ResourceId`.
 
 ## The DICT learns what settles

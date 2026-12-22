@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -149,12 +150,59 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Initiation, error
 	if i.ConsentID != "" {
 		return i, nil
 	}
+	if stale(i) {
+		return Initiation{}, errStale
+	}
 	c, err := s.holder.CreateConsent(ctx, i)
 	if err != nil {
 		return Initiation{}, err
 	}
 	i.ConsentID, i.ConsentStatus, i.RejectionCode = c.ID, c.Status, c.RejectionCode
 	return i, s.store.Save(ctx, i)
+}
+
+// The holder takes a payment date only on that day and an EndToEndId for 12 hours, and the customer still has to
+// authorise and pay (up to 65 minutes) after the consent is made.
+const maxConsentAge = 10 * time.Hour
+
+var errStale = fmt.Errorf("%w: this initiation is too old to get a consent; create it with a new request_id", ErrState)
+
+func stale(i Initiation) bool {
+	now := clock.Now()
+	return i.Date != now.In(brasilia).Format(time.DateOnly) || now.Sub(i.CreatedAt) > maxConsentAge
+}
+
+// refused is a payment the holder turned down on receipt, spending the consent (spec section 2.3).
+func refused(i Initiation) bool {
+	return i.ConsentStatus == Consumed && i.PaymentID == "" && i.RejectionCode != ""
+}
+
+// pay sends the payment request, which is the same every time for an initiation.
+func (s *Service) pay(ctx context.Context, i Initiation) (Initiation, error) {
+	p, err := s.holder.CreatePayment(ctx, i)
+	var no *HolderError
+	switch {
+	case err == nil:
+		i.ConsentStatus, i.PaymentID, i.PaymentStatus, i.RejectionCode = Consumed, p.ID, p.Status, p.RejectionCode
+		return i, s.store.Save(ctx, i)
+	// ERRO_IDEMPOTENCIA says the key was used, so a payment may exist
+	case errors.As(err, &no) && no.Code != "ERRO_IDEMPOTENCIA":
+		if i.ConsentStatus != Consumed {
+			// spent after it was read: maybe by a concurrent request that paid, so the next replay finds out
+			if no.Code == "CONSENTIMENTO_INVALIDO" {
+				return i, err
+			}
+			c, readErr := s.holder.Consent(ctx, i.ConsentID)
+			if readErr != nil || c.Status != Consumed {
+				return i, err
+			}
+		}
+		i.ConsentStatus, i.RejectionCode = Consumed, no.Code
+		if saveErr := s.store.Save(ctx, i); saveErr != nil {
+			return i, saveErr
+		}
+	}
+	return i, err
 }
 
 // prepare finds who pays and who is paid. The EndToEndId is made before the DICT lookup and is the payment's.
@@ -236,7 +284,13 @@ func (s *Service) Submit(ctx context.Context, accountID, id string, amountCents 
 	if i.PaymentID != "" {
 		return s.refresh(ctx, i)
 	}
+	if refused(i) {
+		return Initiation{}, &HolderError{Status: http.StatusUnprocessableEntity, Code: i.RejectionCode}
+	}
 	if i.ConsentID == "" {
+		if stale(i) {
+			return Initiation{}, errStale
+		}
 		return Initiation{}, fmt.Errorf("%w: there is no consent; create it again with the same request_id", ErrState)
 	}
 	c, err := s.holder.Consent(ctx, i.ConsentID)
@@ -251,12 +305,19 @@ func (s *Service) Submit(ctx context.Context, accountID, id string, amountCents 
 		}
 		return Initiation{}, fmt.Errorf("%w: the consent is %s", ErrState, c.Status)
 	}
-	p, err := s.holder.CreatePayment(ctx, i)
-	if err != nil {
+	if c.Status == Authorised {
+		payer, err := s.accounts.Account(ctx, i.AccountID)
+		if err != nil {
+			return Initiation{}, err
+		}
+		if payer.Status != ledger.Active {
+			return Initiation{}, fmt.Errorf("%w: the account is not active", ErrState)
+		}
+	}
+	if i, err = s.pay(ctx, i); err != nil {
 		return Initiation{}, err
 	}
-	i.ConsentStatus, i.PaymentID, i.PaymentStatus, i.RejectionCode = Consumed, p.ID, p.Status, p.RejectionCode
-	return i, s.store.Save(ctx, i)
+	return i, nil
 }
 
 // Get reads the initiation, asking the holder what became of it.
@@ -272,7 +333,7 @@ func (s *Service) Get(ctx context.Context, accountID, id string) (Initiation, er
 func (s *Service) refresh(ctx context.Context, i Initiation) (Initiation, error) {
 	was := i
 	switch {
-	case i.PaymentStatus == "ACSC" || i.PaymentStatus == "RJCT" || i.PaymentStatus == "CANC":
+	case i.PaymentStatus == "ACSC" || i.PaymentStatus == "RJCT" || i.PaymentStatus == "CANC" || refused(i):
 		return i, nil
 	case i.PaymentID != "":
 		p, err := s.holder.Payment(ctx, i.PaymentID)
@@ -288,6 +349,14 @@ func (s *Service) refresh(ctx context.Context, i Initiation) (Initiation, error)
 			return i, nil
 		}
 		i.ConsentStatus, i.RejectionCode = c.Status, c.RejectionCode
+		// a payment was requested and its answer lost
+		if c.Status == Consumed {
+			got, err := s.pay(ctx, i)
+			if err == nil || refused(got) {
+				return got, nil
+			}
+			slog.WarnContext(ctx, "openfinance: payment not recovered", "initiation", i.ID, "err", err)
+		}
 	}
 	if i == was {
 		return i, nil

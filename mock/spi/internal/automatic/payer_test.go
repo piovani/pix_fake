@@ -172,3 +172,31 @@ func TestSimulatedPayerRefuses(t *testing.T) {
 		t.Fatalf("pain.014 = %+v, %v", st, err)
 	}
 }
+
+// The SPI refuses the order for lack of funds in the bank's PI account, so it never becomes a payment.
+func TestSimulatedPayerWithoutPIFunds(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := e.request("RR"+wallet+"20261210carloscarlo", "00456789", "39053344705")
+	e.report()
+	conf := e.report()
+	back := conf.OrgnlMndt.OrgnlMndt
+	back.MndtReqID, back.MndtRef = "IS"+wallet+"20261210backbackbac", conf.OrgnlMndt.OrgnlMndt.MndtReqID
+	e.send(iso.NewPain012(wallet, pix.SPIISPB, walletMsgID(), at(), wallet,
+		iso.Accepted(back, iso.NewSupplement(iso.MandateConfirmed, "AUT1", at()))).Marshal())
+	e2e := "E" + wallet + "202612101500abcdefghijk"
+	p := iso.NewPaymentInstruction("abcdefghijklmnopqrstuvwxyz", e2e, m.MndtID, "2026-12-10", "49.90", "AGND")
+	p.SetDebtor("39053344705", alfa)
+	p.SetCreditor(padaria, wallet, "0001", "00345678", "CACC")
+	e.send(iso.NewPain013(wallet, pix.SPIISPB, walletMsgID(), at(), p).Marshal())
+	e.next() // pain.014
+	if err := e.store.SetPIBalance(ctx, alfa, pix.DefaultParticipants().Members(alfa), 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.auto.PayDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := e.auto.PayerCharge(ctx, e2e); c.Status != automatic.ChargeFailed || c.Reason != "AM04" {
+		t.Fatalf("charge = %+v", c)
+	}
+}
