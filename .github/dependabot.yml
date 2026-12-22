@@ -6,6 +6,7 @@ updates:
       - /mock/dict
       - /mock/spi
       - /wallet
+      - /mcp
     schedule:
       interval: weekly
       day: saturday

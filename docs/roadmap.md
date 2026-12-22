@@ -235,16 +235,19 @@ The "All operations" tab drives every RPC of the gRPC contract, listed from the 
 path; `simulator/operations_test.go` fails if a service is not offered. Claims, MED contests, scheduled payments and Pix
 Automático are driven there with a request in JSON, not with a screen of their own.
 
-## Phase 12: Wallet MCP server (planned)
+## Phase 12: Wallet MCP server (done)
 
 Expose the wallet to AI agents through an MCP (Model Context Protocol) server, so an agent can read balances
 and statements and drive Pix operations through well-defined tools.
 
-- [ ] **Study how to build it** (design spike): which MCP SDK/transport, which wallet operations become tools, the auth model (tie into phase 8), read-only vs read-write boundaries, and the safety rules for money-moving tools
-- [ ] Define the tool surface (e.g. balance, statement, keys, resolve key, create payment, charges)
-- [ ] Implement the MCP server against the wallet's gRPC API / modules
-- [ ] Guardrails: confirmation and limits for any tool that moves money
-- [ ] Tests and an example agent session
+- [x] **Study how to build it** (design spike): which MCP SDK/transport, which wallet operations become tools, the auth model (tie into phase 8), read-only vs read-write boundaries, and the safety rules for money-moving tools
+- [x] Define the tool surface (e.g. balance, statement, keys, resolve key, create payment, charges)
+- [x] Implement the MCP server against the wallet's gRPC API / modules
+- [x] Guardrails: confirmation and limits for any tool that moves money
+- [x] Tests and an example agent session
+
+Done in [`mcp/`](../mcp/README.md): stdio transport with the official Go SDK, one configured account, payments off by
+default and confirmed by the person through MCP elicitation. Charges are not offered as tools.
 
 ## Phase 13: SPI settlement and liquidity realism (later)
 
