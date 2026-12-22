@@ -777,7 +777,8 @@ as any participant does, to send its certificates and to read the Bacen's.
   certificate. Keys and certificates come from files (paths in config) and are reloaded without a restart when a file
   changes. An ops command `cmd/certs` shows what the wallet holds, when each expires, and what `mock/sta` says about it.
   Done when: tests for a wrong host, an expired server certificate, two active ones, and a reload.
-- [ ] **32.10 QR code sites and the JWS certificate.** Dynamic QR code locations are served over HTTPS with a `CERTQRC`
+- [x] **32.10 QR code sites and the JWS certificate.** *Built. The host names (`spi-h`, `wallet-h`) exist only in
+  development: the wallet is told where they are with `WALLET_QR_HOSTS`.* Dynamic QR code locations are served over HTTPS with a `CERTQRC`
   style certificate (host with `-h` in the homologation instance, no wildcard) registered through `CQRC`, and the JWS
   carries `x5c` with the whole chain, as Vol. II 4 and 5.1 ask. The wallet's JWS check (today without `x5t`) validates
   the chain and the site against the `certqrc` file of `mock/sta`, not only the key at `jku`. Done when: tests for a

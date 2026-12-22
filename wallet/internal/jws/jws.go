@@ -36,6 +36,8 @@ type header struct {
 	Typ string `json:"typ,omitempty"`
 	Kid string `json:"kid"`
 	Jku string `json:"jku"`
+	// X5c is the signing certificate and its chain, each in standard base64 DER (RFC 7515 §4.1.6).
+	X5c []string `json:"x5c,omitempty"`
 	// Crit lists extensions the verifier must understand (RFC 7515 §4.1.11). None are, so any crit invalidates the token.
 	Crit json.RawMessage `json:"crit,omitempty"`
 }
@@ -54,6 +56,7 @@ type Signer struct {
 	key *rsa.PrivateKey
 	kid string
 	jku string
+	x5c []string
 }
 
 // NewSigner makes an ephemeral key: a restart changes it, and instances behind one host do not share it.
@@ -103,6 +106,22 @@ func newSigner(key *rsa.PrivateKey, jku string) *Signer {
 	return &Signer{key: key, kid: thumbprint(&key.PublicKey), jku: jku}
 }
 
+// WithChain puts the certificate of the key, followed by its issuers, in the x5c of every token.
+func (s *Signer) WithChain(chain []*x509.Certificate) (*Signer, error) {
+	if len(chain) == 0 {
+		return nil, errors.New("jws: no certificate")
+	}
+	if pub, ok := chain[0].PublicKey.(*rsa.PublicKey); !ok || !pub.Equal(&s.key.PublicKey) {
+		return nil, errors.New("jws: the certificate is not the key's")
+	}
+	out := *s
+	out.x5c = nil
+	for _, c := range chain {
+		out.x5c = append(out.x5c, base64.StdEncoding.EncodeToString(c.Raw))
+	}
+	return &out, nil
+}
+
 // thumbprint is the RFC 7638 SHA-256 thumbprint: the required members in lexicographic order, no whitespace.
 func thumbprint(pub *rsa.PublicKey) string {
 	n, e := b64(pub.N.Bytes()), b64(big.NewInt(int64(pub.E)).Bytes())
@@ -111,7 +130,7 @@ func thumbprint(pub *rsa.PublicKey) string {
 }
 
 func (s *Signer) Sign(payload []byte) (string, error) {
-	h, err := json.Marshal(header{Alg: Alg, Typ: "JWS", Kid: s.kid, Jku: s.jku})
+	h, err := json.Marshal(header{Alg: Alg, Typ: "JWS", Kid: s.kid, Jku: s.jku, X5c: s.x5c})
 	if err != nil {
 		return "", err
 	}
@@ -137,6 +156,9 @@ type Verifier struct {
 	Client *http.Client // must not follow redirects, or the jku could send the verifier to a key on another host
 	Scheme string       // of the jku the verifier accepts: https in the real world
 	Cache  *KeyCache    // optional; nil fetches the JWKS on every Verify
+	// Roots, when set, requires an x5c whose chain ends in one of them and whose key is the one at the jku.
+	Roots *x509.CertPool
+	Now   func() time.Time
 }
 
 // KeyCache keeps the keys found at a jku for a while, so each payment does not fetch the JWKS again. Only keys found are
@@ -211,6 +233,12 @@ func (v Verifier) Verify(ctx context.Context, token, host string) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
+	// checked on every token, so a cached key does not outlive its certificate
+	if v.Roots != nil {
+		if err := v.checkChain(h.X5c, pub); err != nil {
+			return nil, err
+		}
+	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
 		return nil, fmt.Errorf("%w: signature encoding", ErrInvalid)
@@ -224,6 +252,42 @@ func (v Verifier) Verify(ctx context.Context, token, host string) ([]byte, error
 		return nil, fmt.Errorf("%w: payload encoding", ErrInvalid)
 	}
 	return payload, nil
+}
+
+func (v Verifier) checkChain(x5c []string, key *rsa.PublicKey) error {
+	if len(x5c) == 0 {
+		return fmt.Errorf("%w: header has no x5c", ErrInvalid)
+	}
+	var chain []*x509.Certificate
+	for _, entry := range x5c {
+		der, err := base64.StdEncoding.DecodeString(entry)
+		if err != nil {
+			return fmt.Errorf("%w: x5c encoding", ErrInvalid)
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			return fmt.Errorf("%w: x5c certificate: %v", ErrInvalid, err)
+		}
+		chain = append(chain, cert)
+	}
+	leaf := chain[0]
+	opts := x509.VerifyOptions{Roots: v.Roots, Intermediates: x509.NewCertPool(), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}
+	if v.Now != nil {
+		opts.CurrentTime = v.Now()
+	}
+	for _, c := range chain[1:] {
+		opts.Intermediates.AddCert(c)
+	}
+	if _, err := leaf.Verify(opts); err != nil {
+		return fmt.Errorf("%w: x5c chain: %v", ErrInvalid, err)
+	}
+	if leaf.IsCA || leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 || len(leaf.ExtKeyUsage) != 0 {
+		return fmt.Errorf("%w: the x5c certificate is not one that signs messages", ErrInvalid)
+	}
+	if pub, ok := leaf.PublicKey.(*rsa.PublicKey); !ok || !pub.Equal(key) {
+		return fmt.Errorf("%w: the key at the jku is not the certificate's", ErrInvalid)
+	}
+	return nil
 }
 
 func (v Verifier) key(ctx context.Context, jku, kid string) (*rsa.PublicKey, error) {

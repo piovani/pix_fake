@@ -2,10 +2,12 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -36,6 +38,13 @@ func init() {
 }
 
 func pkiOn() bool { return os.Getenv("E2E_PKI_DIR") != "" }
+
+func qrScheme() string {
+	if pkiOn() {
+		return "https"
+	}
+	return "http"
+}
 
 type mockHost struct{ api, admin string }
 
@@ -107,7 +116,32 @@ func (t *pkiTransport) sign(name string, layout xmldsig.Layout, body []byte) ([]
 	return xmldsig.Sign(body, layout, pair.PrivateKey.(*rsa.PrivateKey), cert)
 }
 
+// site reaches a QR code site under its host name, which only the certificate knows, on this machine.
+func (t *pkiTransport) site(r *http.Request) (*http.Response, error) {
+	t.mu.Lock()
+	tr, ok := t.mtls["qr-sites"]
+	if !ok {
+		tr = t.plain.Clone()
+		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: t.roots}
+		tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			_, port, err := net.SplitHostPort(address)
+			if err != nil {
+				return nil, err
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort("127.0.0.1", port))
+		}
+		t.mtls["qr-sites"] = tr
+	}
+	t.mu.Unlock()
+	return tr.RoundTrip(r)
+}
+
 func (t *pkiTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if h := r.URL.Hostname(); h == "spi-h" || h == "wallet-h" {
+		if r.URL.Scheme == "https" {
+			return t.site(r)
+		}
+	}
 	var host mockHost
 	var layout *xmldsig.Layout
 	switch r.URL.Host {
@@ -125,7 +159,7 @@ func (t *pkiTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return t.plain.RoundTrip(r)
 	}
 	out := r.Clone(r.Context())
-	if p := r.URL.Path; p == "/healthz" || strings.HasPrefix(p, "/mock/") || strings.HasPrefix(p, "/qr/") {
+	if p := r.URL.Path; p == "/healthz" || strings.HasPrefix(p, "/mock/") {
 		out.URL.Scheme, out.URL.Host, out.Host = "http", host.admin, ""
 		return t.plain.RoundTrip(out)
 	}

@@ -15,7 +15,10 @@ type Config struct {
 	Retention   time.Duration // SPI_RETENTION: how long read messages are kept before they are deleted
 	Control     bool          // SPI_CONTROL: serve the control API under /mock (on unless set to "off")
 	DICTURL     string        // SPI_DICT_URL: the DICT mock told of every settled payment (MED) and asked for charge keys; empty: neither
-	PublicURL   string        // SPI_PUBLIC_URL: where payers reach the simulated banks' QR code locations
+	QRAddr      string        // SPI_QR_ADDR: with PKI_MODE=on, where the QR code locations are served over HTTPS
+	QRCert      string        // SPI_QR_CERT and SPI_QR_KEY: the CERTQRC of that site, followed by its issuers
+	QRKey       string
+	PublicURL   string // SPI_PUBLIC_URL: where payers reach the simulated banks' QR code locations
 
 	AdminAddr     string
 	PKIMode       bool
@@ -40,6 +43,9 @@ func Load() Config {
 		Control:     os.Getenv("SPI_CONTROL") != "off",
 		DICTURL:     os.Getenv("SPI_DICT_URL"),
 		Addr:        getenv("SPI_ADDR", ":8081"),
+		QRAddr:      os.Getenv("SPI_QR_ADDR"),
+		QRCert:      getenv("SPI_QR_CERT", ".pki/spi-qr-chain.pem"),
+		QRKey:       getenv("SPI_QR_KEY", ".pki/keys/spi-qr.key"),
 		PublicURL:   getenv("SPI_PUBLIC_URL", "http://localhost:8081"),
 		DatabaseURL: getenv("SPI_DATABASE_URL", "postgres://spi:spi@localhost:5433/spi?sslmode=disable"),
 
