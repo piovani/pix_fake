@@ -18,7 +18,7 @@ flowchart LR
     P12 --> P13["13. SPI settlement<br/>Later"]
     P13 --> P14["14. Participants<br/>Later"]
     P14 --> P15["15. Production<br/>Later"]
-    P15 --> P16["16. Open Finance / Internacional<br/>Later"]
+    P15 --> P16["16. Open Finance / Internacional<br/>In progress"]
     P3 --> P17["17. Notification mock<br/>Later"]
     P4 --> P18["18. Payer limits<br/>Done"]
     P4 --> P19["19. Idempotency and resilience<br/>Done"]
@@ -56,7 +56,7 @@ flowchart LR
 | 13 | SPI settlement and liquidity realism | Later |
 | 14 | Multiple and indirect participants | Later |
 | 15 | Production readiness and platform | Later |
-| 16 | Open Finance (PISP) and Pix Internacional | Later |
+| 16 | Open Finance (PISP) and Pix Internacional | In progress (PISP done; Pix Internacional later) |
 | 17 | Notification mock: the service the wallet notifies its users through | Later |
 | 18 | Payer-side limits: night, per transaction, daily | Done |
 | 19 | Idempotency of every state-changing call and chaos tests | Done |
@@ -281,7 +281,8 @@ Today it is docker-compose only. This phase is the operational side, not a Pix p
 
 ## Phase 16: Open Finance (PISP) and Pix Internacional (later)
 
-On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
+Open Finance payment initiation has a published specification. Pix Internacional is on the Bacen's agenda with
+incomplete specs, so it waits like phase 5.
 
 - [x] Open Finance payment initiation (PISP), the wallet as initiator: single immediate payments to a DICT key, on
   Payments API 4.0.0, against `mock/openfinance` with a simplified security profile (no OAuth, JWS or mTLS)

@@ -49,4 +49,4 @@ The specification's security profile is replaced by a stand-in, for this local m
 - Local instruments other than `DICT` (`MANU`, `INIC`, `QRES`, `QRDN`, so also `qrCode` and
   `transactionIdentification`), and the `CIBA` and `FIDO` flows.
 - Checks of the holder's own: DICT lookup of the proxy, balance and limits (reject through the control API instead).
-- The 429/529 traffic limits.
+- The 529 traffic limit.

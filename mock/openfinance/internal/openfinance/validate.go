@@ -136,6 +136,8 @@ func (d ConsentData) Validate(now time.Time) *Problem {
 	}
 	switch d.Creditor.PersonType {
 	case "PESSOA_NATURAL", "PESSOA_JURIDICA":
+	case "":
+		return missing("creditor.personType")
 	default:
 		return malformed("creditor.personType")
 	}
@@ -150,6 +152,8 @@ func (d ConsentData) Validate(now time.Time) *Problem {
 		return missing("payment")
 	}
 	switch {
+	case pay.Type == "":
+		return missing("payment.type")
 	case pay.Type != "PIX":
 		return unsupported(pay.Type)
 	case pay.Schedule != nil:
@@ -188,8 +192,12 @@ const endToEndTolerance = 12 * time.Hour
 
 // Validate checks the format of a payment request; Diverges compares it with its consent.
 func (d PaymentData) Validate(now time.Time) *Problem {
-	if p := first(field("endToEndId", d.EndToEndID, endToEndRe), instrument("localInstrument", d.LocalInstrument),
-		field("cnpjInitiator", d.CNPJInitiator, digits14)); p != nil {
+	// FORMA_PAGAMENTO_INVALIDA is a code of the consent only
+	form := instrument("localInstrument", d.LocalInstrument)
+	if form != nil && form.Code == "FORMA_PAGAMENTO_INVALIDA" {
+		form = business("localInstrument")
+	}
+	if p := first(field("endToEndId", d.EndToEndID, endToEndRe), form, field("cnpjInitiator", d.CNPJInitiator, digits14)); p != nil {
 		return p
 	}
 	at, err := time.Parse("200601021504", d.EndToEndID[9:21])

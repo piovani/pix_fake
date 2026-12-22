@@ -107,6 +107,9 @@ func TestConsentAndPayment(t *testing.T) {
 	code, out = call(t, h, "POST", Base+"/pix/payments", bound, "p-0", paymentBody("10.01", endToEnd()))
 	want(t, "another amount", code, out, 422, "PAGAMENTO_DIVERGENTE_CONSENTIMENTO")
 
+	code, out = call(t, h, "POST", Base+"/pix/payments", bound, "p-0", strings.Replace(body, `"DICT"`, `"MANU"`, 1))
+	want(t, "another instrument", code, out, 422, "DETALHE_PAGAMENTO_INVALIDO")
+
 	code, out = call(t, h, "POST", Base+"/pix/payments", bound, "p-1", body)
 	if code != 201 {
 		t.Fatalf("payment = %d %v", code, out)
@@ -148,6 +151,7 @@ func TestRequestsAreChecked(t *testing.T) {
 		"bad amount": {`"10.00"`, `"10"`, "PARAMETRO_INVALIDO"},
 		"schedule":   {`"type":"PIX",`, `"type":"PIX","schedule":{},`, "FORMA_PAGAMENTO_INVALIDA"},
 		"QR code":    {`"DICT"`, `"QRES"`, "FORMA_PAGAMENTO_INVALIDA"},
+		"no type":    {`"type":"PIX",`, ``, "PARAMETRO_NAO_INFORMADO"},
 	} {
 		code, out := call(t, h, "POST", Base+"/consents", "t", name, strings.Replace(consentBody("10.00"), tc.old, tc.new, 1))
 		want(t, name, code, out, 422, tc.code)
