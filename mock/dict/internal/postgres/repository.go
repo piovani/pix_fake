@@ -33,12 +33,11 @@ func addEvent(ctx context.Context, tx pgx.Tx, participant string, kt dict.KeyTyp
 }
 
 func (r *Repository) Create(ctx context.Context, e dict.Entry, requestID string) error {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	_, err = tx.Exec(ctx, `
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error { return insertEntry(ctx, tx, e, requestID) })
+}
+
+func insertEntry(ctx context.Context, tx pgx.Tx, e dict.Entry, requestID string) error {
+	_, err := tx.Exec(ctx, `
 		INSERT INTO entries (key, key_type, participant, branch, account_number, account_type, opening_date,
 			owner_type, owner_tax_id, owner_name, owner_trade_name, request_id, creation_date, key_ownership_date, cid)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
@@ -59,7 +58,7 @@ func (r *Repository) Create(ctx context.Context, e dict.Entry, requestID string)
 	if err := addEvent(ctx, tx, e.Account.Participant, e.KeyType, dict.CIDAdded, e.CID); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (r *Repository) Get(ctx context.Context, key string) (dict.Entry, error) {
@@ -131,13 +130,12 @@ func (r *Repository) Update(ctx context.Context, e dict.Entry) error {
 }
 
 func (r *Repository) Delete(ctx context.Context, key string) error {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error { return deleteEntry(ctx, tx, key) })
+}
+
+func deleteEntry(ctx context.Context, tx pgx.Tx, key string) error {
 	var participant, keyType, cid string
-	err = tx.QueryRow(ctx, `DELETE FROM entries WHERE key = $1 RETURNING participant, key_type, COALESCE(cid, '')`, key).
+	err := tx.QueryRow(ctx, `DELETE FROM entries WHERE key = $1 RETURNING participant, key_type, COALESCE(cid, '')`, key).
 		Scan(&participant, &keyType, &cid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dict.ErrNotFound
@@ -145,15 +143,12 @@ func (r *Repository) Delete(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	if err := addEvent(ctx, tx, participant, dict.KeyType(keyType), dict.CIDRemoved, cid); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return addEvent(ctx, tx, participant, dict.KeyType(keyType), dict.CIDRemoved, cid)
 }
 
 // DeleteAll removes every entry, what the reconciliation kept about them, and every MED record (control API).
 func (r *Repository) DeleteAll(ctx context.Context) error {
-	_, err := r.pool.Exec(ctx, `TRUNCATE entries, cid_events, sync_verifications, cid_files, transactions, infraction_reports, fraud_markers, refunds, funds_recoveries, event_notifications RESTART IDENTITY`)
+	_, err := r.pool.Exec(ctx, `TRUNCATE entries, cid_events, sync_verifications, cid_files, transactions, infraction_reports, fraud_markers, refunds, funds_recoveries, event_notifications, claims RESTART IDENTITY`)
 	return err
 }
 

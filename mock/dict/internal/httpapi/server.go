@@ -33,6 +33,7 @@ var badSignature, _ = otel.Meter("pixfake/mock/dict/httpapi").Int64Counter("sign
 
 type Server struct {
 	svc    *dict.Service
+	claims *dict.ClaimService
 	log    *slog.Logger
 	health func(context.Context) error
 	now    func() time.Time
@@ -139,6 +140,16 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.Handle("GET "+BasePath+"/fraud-markers", s.api(s.listFraudMarkers))
 	mux.Handle("GET "+BasePath+"/fraud-markers/{FraudMarkerId}", s.api(s.getFraudMarker))
 	mux.Handle("POST "+BasePath+"/fraud-markers/{FraudMarkerId}/cancel", s.api(s.cancelFraudMarker))
+	if s.claims != nil {
+		const claim = BasePath + "/claims/{ClaimId}"
+		mux.Handle("POST "+BasePath+"/claims", s.api(s.createClaim))
+		mux.Handle("GET "+BasePath+"/claims", s.api(s.listClaims))
+		mux.Handle("GET "+claim, s.api(s.getClaim))
+		mux.Handle("POST "+claim+"/acknowledge", s.api(s.acknowledgeClaim))
+		mux.Handle("POST "+claim+"/confirm", s.api(s.confirmClaim))
+		mux.Handle("POST "+claim+"/cancel", s.api(s.cancelClaim))
+		mux.Handle("POST "+claim+"/complete", s.api(s.completeClaim))
+	}
 	mux.Handle("POST "+BasePath+"/refunds", s.api(s.createRefund))
 	mux.Handle("GET "+BasePath+"/refunds", s.api(s.listRefunds))
 	mux.Handle("GET "+BasePath+"/refunds/{RefundId}", s.api(s.getRefund))

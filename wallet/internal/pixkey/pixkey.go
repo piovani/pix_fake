@@ -18,6 +18,7 @@ var (
 	ErrKeyTaken        = errors.New("pixkey: key already registered")
 	ErrRequestConflict = errors.New("pixkey: request id already used with other data")
 	ErrKeyNotFound     = errors.New("pixkey: key not found")
+	ErrKeyLocked       = errors.New("pixkey: key is under a claim")
 )
 
 type Key struct {
@@ -66,6 +67,9 @@ type Service struct {
 	dict     Directory
 	store    Store
 	ispb     string
+
+	claimDict  ClaimDirectory
+	claimStore ClaimStore
 }
 
 func New(accounts Accounts, dict Directory, store Store, ispb string) *Service {
@@ -195,7 +199,10 @@ func (s *Service) entry(in RegisterInput, a ledger.Account) pix.Entry {
 
 // The rest (unavailable, rate limited) is left for the caller to retry.
 func mapDictError(err error) error {
+	var api *pix.APIError
 	switch {
+	case errors.As(err, &api) && api.Kind == "EntryLockedByClaim":
+		return ErrKeyLocked
 	case errors.Is(err, pix.ErrConflict):
 		return ErrKeyTaken
 	case errors.Is(err, pix.ErrRequestIDAlreadyUsed):

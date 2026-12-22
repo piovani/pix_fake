@@ -190,8 +190,8 @@ func TestMigrateTwice(t *testing.T) {
 		t.Fatalf("second Migrate failed: %v", err)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 4 {
-		t.Fatalf("schema_migrations rows = %d, %v; want 4", n, err)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 5 {
+		t.Fatalf("schema_migrations rows = %d, %v; want 5", n, err)
 	}
 }
 

@@ -58,9 +58,10 @@ func run(cfg config.Config, log *slog.Logger) error {
 	}
 
 	repo := postgres.NewRepository(pool)
-	svc := dict.NewService(repo)
+	claims := dict.NewClaimService(repo).WithPeriods(cfg.ClaimResolution, cfg.ClaimCompletion)
+	svc := dict.NewService(repo).WithClaims(claims)
 	faults := &fault.Set{}
-	api := httpapi.New(svc, log, pool.Ping).WithFaults(faults)
+	api := httpapi.New(svc, log, pool.Ping).WithFaults(faults).WithClaims(claims)
 	signingFaults := &pki.Faults{}
 	rotation := &pki.Rotation{STAURL: cfg.STAURL, NextCert: cfg.PKINextCert}
 	if cfg.Control {

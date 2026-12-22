@@ -91,7 +91,8 @@ func main() {
 	}
 	accounts := customer.Ledger(pool)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)
-	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
+	keyStore := pixkey.NewPostgres(pool)
+	keys := pixkey.New(accounts, dict, keyStore, cfg.ISPB).WithClaims(dict, keyStore)
 	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...), payment.NewPostgres(pool), cfg.ISPB).WithCity(cfg.QRCity).
 		WithCharges(pix.NewLocationClient(cfg.QRLocationScheme, clients.Locations...)).WithMunicipality(cfg.PayerMunicipality).
 		WithWithdrawalLimits(cfg.WithdrawalDayLimitCents, cfg.WithdrawalNightLimitCents)

@@ -7,8 +7,18 @@ import "errors"
 type Kind string
 
 const (
-	KindBadRequest   Kind = "BadRequest"
-	KindEntryInvalid Kind = "EntryInvalid"
+	KindBadRequest Kind = "BadRequest"
+
+	KindClaimInvalid          Kind = "ClaimInvalid"
+	KindClaimKeyNotFound      Kind = "ClaimKeyNotFound"
+	KindClaimTypeInconsistent Kind = "ClaimTypeInconsistent"
+	KindClaimExists           Kind = "ClaimAlreadyExistsForKey"
+	KindClaimOperation        Kind = "ClaimOperationInvalid"
+	KindClaimResolutionPeriod Kind = "ClaimResolutionPeriodNotEnded"
+	KindClaimCompletionPeriod Kind = "ClaimCompletionPeriodNotEnded"
+	KindClaimEntryExists      Kind = "ClaimResultingEntryAlreadyExists"
+	KindEntryLockedByClaim    Kind = "EntryLockedByClaim"
+	KindEntryInvalid          Kind = "EntryInvalid"
 	// KindBookTransfer: the entry is held by the participant that is querying it.
 	KindBookTransfer         Kind = "EntryCannotBeQueriedForBookTransfer"
 	KindAccountTypeInvalid   Kind = "AccountTypeInvalid"
