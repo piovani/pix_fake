@@ -23,7 +23,7 @@ flowchart LR
     P4 --> P18["18. Payer limits<br/>Done"]
     P4 --> P19["19. Idempotency and resilience<br/>Done"]
     P4 --> P20["20. Statement, receipts, export<br/>Done"]
-    P20 --> P21["21. Contacts<br/>Planned"]
+    P20 --> P21["21. Contacts<br/>Done"]
     P4 --> P22["22. Privacy and audit<br/>Planned"]
     P4 --> P23["23. Contract and test hardening<br/>Planned"]
     P18 --> P24["24. Payer risk signals<br/>Planned"]
@@ -61,7 +61,7 @@ flowchart LR
 | 18 | Payer-side limits: night, per transaction, daily | Done |
 | 19 | Idempotency of every state-changing call and chaos tests | Done |
 | 20 | Statement filters, receipts and export | Done |
-| 21 | Contacts (saved keys) | Planned |
+| 21 | Contacts (saved keys) | Done |
 | 22 | Privacy (masked logs) and audit trail | Planned |
 | 23 | Contract and test hardening: fuzzing, spec drift | Planned |
 | 24 | Payer risk signals: fraud markers, statistics, velocity | Planned |
@@ -402,15 +402,15 @@ nothing leaves the wallet as a file.
   places, dates in RFC 3339. Done when: a golden-file test, and a test that a cell starting with `=`, `+`, `-` or `@`
   is escaped (spreadsheet injection).
 
-## Phase 21: Contacts (planned)
+## Phase 21: Contacts (done)
 
 Saved keys, so a customer pays someone again without typing the key. After phase 20.
 
-- [ ] **21.1 Schema and module.** `contacts` (account, id, nickname, key value, key type, created), unique on
+- [x] **21.1 Schema and module.** `contacts` (account, id, nickname, key value, key type, created), unique on
   (account, key value), at most a configurable number per account (default 200). A small module `contact`, like
   `pixkey` (own repository, no access to other modules' tables). It stores the key, never the holder's name or tax id,
   because those go stale. Done when: PostgreSQL tests for add, duplicate, list, remove and the cap.
-- [ ] **21.2 API.** `AddContact`, `ListContacts`, `RemoveContact` in a new `contact.proto`, handlers in `grpcapi`.
+- [x] **21.2 API.** `AddContact`, `ListContacts`, `RemoveContact` in a new `contact.proto`, handlers in `grpcapi`.
   Paying a contact is `ResolveKey` with the stored key: no new payment path. Done when: gRPC tests, a cross-account
   test (cannot list or remove another account's contact), and an end-to-end test that adds a contact, resolves it and
   pays.

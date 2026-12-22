@@ -81,6 +81,7 @@ type Config struct {
 	// Pix Agendado: how often the worker looks for due payments, and from what time of day (HH:MM in Brasília) it
 	// executes those of the day. AllowToday lets a payment be scheduled for today, only for tests: with RunAt 00:00
 	// the worker executes it at its next look.
+	MaxContacts        int                // per account
 	Limits             ledger.LimitPolicy // what an account that chose nothing may send
 	ScheduleEvery      time.Duration
 	ScheduleRunAt      string
@@ -150,6 +151,7 @@ func Load() Config {
 		PayerMunicipality: env("WALLET_PAYER_MUNICIPALITY", "3550308"),
 		CobVAllowPastDue:  os.Getenv("WALLET_COBV_ALLOW_PAST_DUE") == "true",
 
+		MaxContacts: count("WALLET_MAX_CONTACTS", 200),
 		Limits: ledger.LimitPolicy{
 			Default: ledger.Limits{
 				PerTransaction: int64(count("WALLET_LIMIT_PER_TRANSACTION_CENTS", 10_000_000)),

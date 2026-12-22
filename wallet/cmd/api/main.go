@@ -23,6 +23,7 @@ import (
 	"pixfake/wallet/internal/automatic"
 	"pixfake/wallet/internal/channel"
 	"pixfake/wallet/internal/cob"
+	"pixfake/wallet/internal/contact"
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/grpcapi"
 	"pixfake/wallet/internal/identity"
@@ -179,6 +180,7 @@ func main() {
 	srv := grpcapi.New(accounts, keys, payments, grpcOptions...)
 	grpcapi.RegisterContests(srv, contests)
 	grpcapi.RegisterSchedules(srv, schedules)
+	grpcapi.RegisterContacts(srv, contact.New(contact.NewPostgres(pool), cfg.MaxContacts))
 	grpcapi.RegisterAutomatic(srv, auto)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
