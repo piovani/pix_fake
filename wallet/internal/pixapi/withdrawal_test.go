@@ -37,10 +37,10 @@ func TestPutCobWithdrawal(t *testing.T) {
 
 func TestGetPixWithdrawal(t *testing.T) {
 	f := newFixture()
-	f.payments.one = payment.Payment{EndToEndID: "E9", AmountCents: 8000, FinishedAt: created, Withdrawal: &pix.Withdrawal{
+	f.payments.one = payment.Payment{EndToEndID: "E1234567820260301000000000000009", AmountCents: 8000, FinishedAt: created, Withdrawal: &pix.Withdrawal{
 		Purpose: pix.PurposeChange, AgentMode: "AGTEC", Facilitator: "99000001", CashCents: 5000, PurchaseCents: 3000,
 	}}
-	rec := f.do(t, http.MethodGet, "/api/v2/pix/E9", "", true)
+	rec := f.do(t, http.MethodGet, "/api/v2/pix/E1234567820260301000000000000009", "", true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
 	}

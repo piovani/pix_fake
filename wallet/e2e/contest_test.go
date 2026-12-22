@@ -77,26 +77,29 @@ func (e env) bankAnalyses(t *testing.T, report, result string) {
 }
 
 // openRefundOn finds the open refund asked of Banco Alfa on the transaction, and its amount.
-func (e env) openRefundOn(t *testing.T, e2e string) (string, string) {
+func (e env) openRefundOn(t *testing.T, e2e string) (id, amount string) {
 	t.Helper()
-	var refunds struct {
-		Refunds []dictRefund `xml:"Refunds>Refund"`
-	}
-	e.asBank(t, http.MethodGet, "/refunds?Participant="+bankAlfa+"&ParticipantRole=CONTESTED&Status=OPEN&Limit=200", "", http.StatusOK, &refunds)
-	for _, f := range refunds.Refunds {
-		var full struct {
-			Refund struct {
-				TransactionID string `xml:"TransactionId"`
-				Amount        string `xml:"RefundAmount"`
-			} `xml:"Refund"`
+	eventually(t, "a refund being asked on "+e2e, func() bool {
+		var refunds struct {
+			Refunds []dictRefund `xml:"Refunds>Refund"`
 		}
-		e.asBank(t, http.MethodGet, "/refunds/"+f.ID, "", http.StatusOK, &full)
-		if full.Refund.TransactionID == e2e {
-			return f.ID, full.Refund.Amount
+		e.asBank(t, http.MethodGet, "/refunds?Participant="+bankAlfa+"&ParticipantRole=CONTESTED&Status=OPEN&Limit=200", "", http.StatusOK, &refunds)
+		for _, f := range refunds.Refunds {
+			var full struct {
+				Refund struct {
+					TransactionID string `xml:"TransactionId"`
+					Amount        string `xml:"RefundAmount"`
+				} `xml:"Refund"`
+			}
+			e.asBank(t, http.MethodGet, "/refunds/"+f.ID, "", http.StatusOK, &full)
+			if full.Refund.TransactionID == e2e {
+				id, amount = f.ID, full.Refund.Amount
+				return true
+			}
 		}
-	}
-	t.Fatalf("no refund was asked on %s", e2e)
-	return "", ""
+		return false
+	})
+	return id, amount
 }
 
 // bankReturns has Banco Alfa send the money of the transaction back in the SPI as a return of the MED, and close the

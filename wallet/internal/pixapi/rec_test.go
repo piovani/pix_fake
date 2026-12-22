@@ -86,7 +86,7 @@ func sampleRecurrence() automatic.Recurrence {
 		ID: "RR12345678202603010000000000A", AccountID: anaID, Status: "CRIADA", DebtorTaxID: "12345678909", DebtorName: "Bruno",
 		Contract: "c1", Object: "plano", Frequency: "MENSAL", FirstDate: "2026-04-01", FinalDate: "2027-04-01", AmountCents: 1050,
 		RetryPolicy: "PERMITE_3R_7D", Agreement: "conv", CreditorName: "Ana", CreditorTaxID: "12345678000199",
-		PayerISPB: "99999999", PayerTaxID: "98765432000100", PayerCity: "3550308", Journey: "JORNADA_3", JourneyTxID: "tx1",
+		PayerISPB: "99999999", PayerTaxID: "98765432000100", PayerCity: "3550308", Journey: "JORNADA_3", JourneyTxID: txID,
 		Closing: &automatic.Closing{By: "PAGADOR", Code: "SLDB", Detail: "x"},
 		History: []automatic.Update{{Status: "CRIADA", At: created}},
 	}
@@ -94,11 +94,11 @@ func sampleRecurrence() automatic.Recurrence {
 
 func sampleCharge() automatic.RecurringCharge {
 	return automatic.RecurringCharge{
-		TxID: txID, RecurrenceID: "RR1", Status: "ATIVA", DueDate: "2026-04-01", AmountCents: 1050, Info: "mensalidade",
+		TxID: txID, RecurrenceID: "RR123456782026030100000000001", Status: "ATIVA", DueDate: "2026-04-01", AmountCents: 1050, Info: "mensalidade",
 		BusinessDayAdjust: true, Debtor: automatic.ChargeDebtor{Email: "a@b.c", City: "SP"},
-		Receiver: pix.Party{TaxID: "12345678000199", Account: "123", AccountType: "CACC"}, RetryPolicy: "PERMITE_3R_7D",
+		Receiver: pix.Party{Name: "Ana", TaxID: "12345678000199", Account: "123", AccountType: "CACC"}, RetryPolicy: "PERMITE_3R_7D",
 		Closing:   &automatic.Closing{Rejection: true, Code: "AB09", Detail: "falha"},
-		Attempts:  []automatic.Attempt{{EndToEndID: "E1", Date: "2026-04-01", Kind: "AGND", Status: "REJEITADA", Reason: "AM04", History: []automatic.Update{{Status: "REJEITADA", At: created}}}},
+		Attempts:  []automatic.Attempt{{EndToEndID: "E1234567820260301000000000000001", Date: "2026-04-01", Kind: "AGND", Status: "REJEITADA", Reason: "AM04", History: []automatic.Update{{Status: "REJEITADA", At: created}}}},
 		CreatedAt: created, History: []automatic.Update{{Status: "ATIVA", At: created}},
 	}
 }
@@ -106,10 +106,10 @@ func sampleCharge() automatic.RecurringCharge {
 func recFixture() (*fixture, *fakeRecurrences) {
 	f := newFixture()
 	fr := &fakeRecurrences{rec: sampleRecurrence(), charge: sampleCharge(), request: automatic.RecurrenceRequest{
-		ID: "SC12345678202603010000000000A", RecurrenceID: "RR1", Status: automatic.ReqRejected, Reason: "AC03", ExpiresAt: created,
-		PayerTaxID: "12345678909", History: []automatic.Update{{Status: "REJEITADA", At: created}},
+		ID: "SC12345678202603010000000000A", RecurrenceID: "RR123456782026030100000000001", Status: automatic.ReqRejected, Reason: "AC03", ExpiresAt: created,
+		PayerISPB: "99999999", PayerTaxID: "12345678909", History: []automatic.Update{{Status: "REJEITADA", At: created}},
 	}}
-	f.h = New(f.charges, f.payments, []byte(`{"keys":[]}`)).WithAccounts(f.accounts).WithRecurrences(fr).Handler()
+	f.h = checked(New(f.charges, f.payments, []byte(`{"keys":[]}`)).WithAccounts(f.accounts).WithRecurrences(fr).Handler())
 	return f, fr
 }
 
@@ -179,8 +179,8 @@ func TestRecServiceErrors(t *testing.T) {
 	}
 	calls := []struct{ method, path, body string }{
 		{http.MethodPost, "/api/v2/rec", recJSON},
-		{http.MethodGet, "/api/v2/rec/RR1", ""},
-		{http.MethodPatch, "/api/v2/rec/RR1", `{"status":"CANCELADA"}`},
+		{http.MethodGet, "/api/v2/rec/RR123456782026030100000000001", ""},
+		{http.MethodPatch, "/api/v2/rec/RR123456782026030100000000001", `{"status":"CANCELADA"}`},
 		{http.MethodGet, "/api/v2/rec" + rangeQ, ""},
 	}
 	for _, tt := range tests {
@@ -197,14 +197,14 @@ func TestRecServiceErrors(t *testing.T) {
 func TestGetRec(t *testing.T) {
 	f, fr := recFixture()
 	fr.requests = []automatic.RecurrenceRequest{fr.request}
-	rec := f.do(t, http.MethodGet, "/api/v2/rec/RR1", "", true)
+	rec := f.do(t, http.MethodGet, "/api/v2/rec/RR123456782026030100000000001", "", true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
 	if s, _ := decodeJSON(t, rec)["solicitacao"].([]any); len(s) != 1 {
 		t.Errorf("solicitacao = %v", s)
 	}
-	wantProblem(t, f.do(t, http.MethodGet, "/api/v2/rec/RR1?txid=x", "", true), http.StatusBadRequest, "RecConsultaInvalida")
+	wantProblem(t, f.do(t, http.MethodGet, "/api/v2/rec/RR123456782026030100000000001?txid=x", "", true), http.StatusBadRequest, "RecConsultaInvalida")
 }
 
 func TestPatchRec(t *testing.T) {
@@ -218,14 +218,14 @@ func TestPatchRec(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f, fr := recFixture()
-			wantProblem(t, f.do(t, http.MethodPatch, "/api/v2/rec/RR1", tt.body, true), http.StatusBadRequest, recInvalid)
+			wantProblem(t, f.do(t, http.MethodPatch, "/api/v2/rec/RR123456782026030100000000001", tt.body, true), http.StatusBadRequest, recInvalid)
 			if fr.called {
 				t.Error("the service was called")
 			}
 		})
 	}
 	f, _ := recFixture()
-	if rec := f.do(t, http.MethodPatch, "/api/v2/rec/RR1", `{"status":"CANCELADA"}`, true); rec.Code != http.StatusOK {
+	if rec := f.do(t, http.MethodPatch, "/api/v2/rec/RR123456782026030100000000001", `{"status":"CANCELADA"}`, true); rec.Code != http.StatusOK {
 		t.Errorf("status = %d: %s", rec.Code, rec.Body)
 	}
 }
@@ -276,7 +276,7 @@ func TestListRecInvalid(t *testing.T) {
 	}
 }
 
-const solicJSON = `{"idRec":"RR1","calendario":{"dataExpiracaoSolicitacao":"2026-03-10T12:00:00Z"},
+const solicJSON = `{"idRec":"RR123456782026030100000000001","calendario":{"dataExpiracaoSolicitacao":"2026-03-10T12:00:00Z"},
 	"destinatario":{"agencia":"1","conta":"2","cpf":"12345678909","ispbParticipante":"99999999"}}`
 
 func TestPostSolicRec(t *testing.T) {
@@ -285,7 +285,7 @@ func TestPostSolicRec(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
-	if fr.reqIn.RecurrenceID != "RR1" || fr.reqIn.PayerTaxID != "12345678909" || fr.reqIn.PayerISPB != "99999999" ||
+	if fr.reqIn.RecurrenceID != "RR123456782026030100000000001" || fr.reqIn.PayerTaxID != "12345678909" || fr.reqIn.PayerISPB != "99999999" ||
 		!fr.reqIn.ExpiresAt.Equal(time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)) {
 		t.Errorf("input = %+v", fr.reqIn)
 	}
@@ -299,10 +299,10 @@ func TestPostSolicRecInvalid(t *testing.T) {
 	tests := []struct{ name, body string }{
 		{"malformed", `{`},
 		{"no idRec", `{"calendario":{},"destinatario":{}}`},
-		{"no calendario", `{"idRec":"RR1","destinatario":{}}`},
-		{"no destinatario", `{"idRec":"RR1","calendario":{}}`},
-		{"bad date", `{"idRec":"RR1","calendario":{"dataExpiracaoSolicitacao":"amanha"},"destinatario":{}}`},
-		{"cpf and cnpj", `{"idRec":"RR1","calendario":{"dataExpiracaoSolicitacao":"2026-03-10T12:00:00Z"},"destinatario":{"cpf":"1","cnpj":"2"}}`},
+		{"no calendario", `{"idRec":"RR123456782026030100000000001","destinatario":{}}`},
+		{"no destinatario", `{"idRec":"RR123456782026030100000000001","calendario":{}}`},
+		{"bad date", `{"idRec":"RR123456782026030100000000001","calendario":{"dataExpiracaoSolicitacao":"amanha"},"destinatario":{}}`},
+		{"cpf and cnpj", `{"idRec":"RR123456782026030100000000001","calendario":{"dataExpiracaoSolicitacao":"2026-03-10T12:00:00Z"},"destinatario":{"cpf":"1","cnpj":"2"}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -388,7 +388,7 @@ func TestValorOf(t *testing.T) {
 	}
 }
 
-const cobrJSON = `{"idRec":"RR1","infoAdicional":"x","calendario":{"dataDeVencimento":"2026-04-01"},"valor":{"original":"10.50"},
+const cobrJSON = `{"idRec":"RR123456782026030100000000001","infoAdicional":"x","calendario":{"dataDeVencimento":"2026-04-01"},"valor":{"original":"10.50"},
 	"ajusteDiaUtil":false,"devedor":{"email":"a@b.c","cidade":"SP"},
 	"recebedor":{"agencia":"1","conta":"123","tipoConta":"CORRENTE"}}`
 
@@ -418,10 +418,10 @@ func TestCobRCreateInvalid(t *testing.T) {
 	tests := []struct{ name, body string }{
 		{"malformed", `{`},
 		{"unknown field", `{"x":1}`},
-		{"no idRec", strings.Replace(cobrJSON, `"idRec":"RR1",`, "", 1)},
+		{"no idRec", strings.Replace(cobrJSON, `"idRec":"RR123456782026030100000000001",`, "", 1)},
 		{"no calendario", strings.Replace(cobrJSON, `"calendario":{"dataDeVencimento":"2026-04-01"},`, "", 1)},
 		{"no valor", strings.Replace(cobrJSON, `"valor":{"original":"10.50"},`, "", 1)},
-		{"no recebedor", `{"idRec":"RR1","calendario":{},"valor":{"original":"1.00"}}`},
+		{"no recebedor", `{"idRec":"RR123456782026030100000000001","calendario":{},"valor":{"original":"1.00"}}`},
 		{"bad amount", strings.Replace(cobrJSON, "10.50", "10,5", 1)},
 		{"bad account type", strings.Replace(cobrJSON, "CORRENTE", "SALARIO", 1)},
 	}
@@ -499,12 +499,12 @@ func TestPatchCobR(t *testing.T) {
 func TestListCobR(t *testing.T) {
 	f, fr := recFixture()
 	fr.charges, fr.total = []automatic.RecurringCharge{sampleCharge()}, 1
-	rec := f.do(t, http.MethodGet, "/api/v2/cobr"+rangeQ+"&idRec=RR1&cnpj=12345678000199&status=ATIVA&convenio=conv", "", true)
+	rec := f.do(t, http.MethodGet, "/api/v2/cobr"+rangeQ+"&idRec=RR123456782026030100000000001&cnpj=12345678000199&status=ATIVA&convenio=conv", "", true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
 	q := fr.chargeQ
-	if q.RecurrenceID != "RR1" || q.DebtorTaxID != "12345678000199" || q.Status != "ATIVA" || q.Agreement != "conv" {
+	if q.RecurrenceID != "RR123456782026030100000000001" || q.DebtorTaxID != "12345678000199" || q.Status != "ATIVA" || q.Agreement != "conv" {
 		t.Errorf("query = %+v", q)
 	}
 	m := decodeJSON(t, rec)

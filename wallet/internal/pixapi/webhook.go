@@ -43,12 +43,17 @@ func CallbackBody(p payment.Payment, returns []payment.Payment) ([]byte, error) 
 type webhookView struct {
 	WebhookURL string    `json:"webhookUrl"`
 	Chave      string    `json:"chave"`
-	CNPJ       string    `json:"cnpj"`
+	CNPJ       string    `json:"cnpj,omitempty"`
 	Criacao    time.Time `json:"criacao"`
 }
 
 func toWebhook(w webhook.Webhook) webhookView {
-	return webhookView{WebhookURL: w.URL, Chave: w.Key, CNPJ: w.CNPJ, Criacao: w.CreatedAt.UTC()}
+	v := webhookView{WebhookURL: w.URL, Chave: w.Key, Criacao: w.CreatedAt.UTC()}
+	// what is stored is the holder's tax id; the field is for a company's
+	if len(w.CNPJ) == 14 {
+		v.CNPJ = w.CNPJ
+	}
+	return v
 }
 
 func (s *Server) webhookFailed(w http.ResponseWriter, r *http.Request, err error) {

@@ -47,7 +47,7 @@ func (f *fakeCharges) DuePayload(_ context.Context, token, dpp, codMun string) (
 }
 
 func (f *fakeCharges) Receiver(_ context.Context, c cob.Charge) (pix.Recebedor, error) {
-	return pix.Recebedor{Nome: "Ana", CPF: "12345678900"}, nil
+	return pix.Recebedor{Nome: "Ana", CPF: "12345678900", Cidade: "SAO PAULO"}, nil
 }
 
 const cobvBodyJSON = `{

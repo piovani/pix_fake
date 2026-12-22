@@ -65,9 +65,7 @@ func TestContestTrackingFunds(t *testing.T) {
 	// Banco Alfa agrees; the DICT tells the wallet the funds recovery was analysed, and the wallet asks for the refunds.
 	e.bankAnalyses(t, report, "AGREED")
 	e.waitContest(t, contests, c.Id, walletv1.ContestStatus_CONTEST_STATUS_REFUND_REQUESTED)
-	if got := e.recovery(t, recovery).Status; got != "REFUNDING" {
-		t.Fatalf("funds recovery: %s", got)
-	}
+	eventually(t, "the funds recovery refunding", func() bool { return e.recovery(t, recovery).Status == "REFUNDING" })
 
 	refundID, amount := e.openRefundOn(t, paid.EndToEndId)
 	if amount != "33.00" {

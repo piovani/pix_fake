@@ -136,6 +136,9 @@ func (p *fakePayments) ReceivedPix(_ context.Context, q payment.ReceivedQuery) (
 
 func (p *fakePayments) ReceivedByEndToEnd(_ context.Context, _, endToEndID string) (payment.Payment, error) {
 	p.e2eID = endToEndID
+	if p.oneEr == nil && p.one.EndToEndID == "" {
+		return payment.Payment{EndToEndID: endToEndID, AmountCents: 100, FinishedAt: created}, nil
+	}
 	return p.one, p.oneEr
 }
 
@@ -167,7 +170,7 @@ type fixture struct {
 func newFixture() *fixture {
 	f := newFixtureWithoutAccounts()
 	f.accounts = &fakeAccounts{known: map[string]bool{anaID: true}}
-	f.h = New(f.charges, f.payments, []byte(`{"keys":[]}`)).WithAccounts(f.accounts).Handler()
+	f.h = checked(New(f.charges, f.payments, []byte(`{"keys":[]}`)).WithAccounts(f.accounts).Handler())
 	return f
 }
 
@@ -179,7 +182,7 @@ func newFixtureWithoutAccounts() *fixture {
 		},
 		payments: &fakePayments{},
 	}
-	f.h = New(f.charges, f.payments, []byte(`{"keys":[]}`)).Handler()
+	f.h = checked(New(f.charges, f.payments, []byte(`{"keys":[]}`)).Handler())
 	return f
 }
 
@@ -269,7 +272,7 @@ var authRoutes = []struct{ method, path, body string }{
 	{http.MethodGet, "/api/v2/loc?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", ""},
 	{http.MethodDelete, "/api/v2/loc/7/txid", ""},
 	{http.MethodGet, "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z", ""},
-	{http.MethodGet, "/api/v2/pix/E123", ""},
+	{http.MethodGet, "/api/v2/pix/E1234567820260301000000000000123", ""},
 	{http.MethodPut, "/api/v2/cobv/" + txID, cobvBodyJSON},
 	{http.MethodPatch, "/api/v2/cobv/" + txID, `{"solicitacaoPagador": "x"}`},
 	{http.MethodGet, "/api/v2/cobv/" + txID, ""},
@@ -444,7 +447,7 @@ func TestPutCob(t *testing.T) {
 	if v.Chave != anaKey {
 		t.Errorf("chave = %q", v.Chave)
 	}
-	if v.Loc.ID != 7 || v.Loc.Location != locBase+"tok7" || v.Loc.TipoCob != "cob" || v.Loc.TxID != "" {
+	if v.Loc.ID != 7 || v.Loc.Location != locBase+"tok7" || v.Loc.TipoCob != "cob" || v.Loc.TxID != txID {
 		t.Errorf("loc = %+v", v.Loc)
 	}
 	if v.Location != locBase+"tok7" {
@@ -793,11 +796,11 @@ func TestGetCobWithPix(t *testing.T) {
 	f.charges.charge.Status = pix.CobConcluded
 	finished := time.Date(2026, 3, 1, 12, 5, 0, 0, time.FixedZone("BRT", -3*3600))
 	f.charges.charge.Paid = []payment.Payment{
-		{EndToEndID: "E1", TxID: txID, AmountCents: 1250, Message: "obrigado", FinishedAt: finished,
+		{EndToEndID: "E1234567820260301000000000000001", TxID: txID, AmountCents: 1250, Message: "obrigado", FinishedAt: finished,
 			Counterparty: payment.Payee{Name: "Bruno", TaxID: "12345678909"}},
-		{EndToEndID: "E2", TxID: txID, AmountCents: 5, FinishedAt: finished,
+		{EndToEndID: "E1234567820260301000000000000002", TxID: txID, AmountCents: 5, FinishedAt: finished,
 			Counterparty: payment.Payee{Name: "Loja", TaxID: "12345678000195"}},
-		{EndToEndID: "E3", TxID: txID, AmountCents: 100, FinishedAt: finished},
+		{EndToEndID: "E1234567820260301000000000000003", TxID: txID, AmountCents: 100, FinishedAt: finished},
 	}
 	rec := f.do(t, http.MethodGet, "/api/v2/cob/"+txID, "", true)
 	if rec.Code != http.StatusOK {
@@ -821,7 +824,7 @@ func TestGetCobWithPix(t *testing.T) {
 		t.Fatalf("status, pix = %q, %+v", v.Status, v.Pix)
 	}
 	p := v.Pix[0]
-	if p.EndToEndID != "E1" || p.TxID != txID || p.Valor != "12.50" || p.InfoPagador != "obrigado" {
+	if p.EndToEndID != "E1234567820260301000000000000001" || p.TxID != txID || p.Valor != "12.50" || p.InfoPagador != "obrigado" {
 		t.Errorf("pix[0] = %+v", p)
 	}
 	if p.Horario != "2026-03-01T15:05:00Z" {
@@ -922,7 +925,7 @@ func TestListPix(t *testing.T) {
 	from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)
 	f := newFixture()
-	f.payments.list = []payment.Payment{{EndToEndID: "E1", TxID: txID, AmountCents: 300, FinishedAt: from}}
+	f.payments.list = []payment.Payment{{EndToEndID: "E1234567820260301000000000000001", TxID: txID, AmountCents: 300, FinishedAt: from}}
 	f.payments.total = 21
 	path := "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z&txid=" + txID +
 		"&paginacao.paginaAtual=2&paginacao.itensPorPagina=10"
@@ -965,14 +968,14 @@ func TestListPix(t *testing.T) {
 	if !v.Parametros.Inicio.Equal(from) || !v.Parametros.Fim.Equal(to) || v.Parametros.TxID != txID {
 		t.Errorf("parametros = %+v", v.Parametros)
 	}
-	if len(v.Pix) != 1 || v.Pix[0].EndToEndID != "E1" || v.Pix[0].Valor != "3.00" {
+	if len(v.Pix) != 1 || v.Pix[0].EndToEndID != "E1234567820260301000000000000001" || v.Pix[0].Valor != "3.00" {
 		t.Errorf("pix = %+v", v.Pix)
 	}
 }
 
 func TestListPixFilters(t *testing.T) {
 	f := newFixture()
-	f.payments.list = []payment.Payment{{EndToEndID: "E1", ReceivedKey: anaKey, AmountCents: 300}}
+	f.payments.list = []payment.Payment{{EndToEndID: "E1234567820260301000000000000001", ReceivedKey: anaKey, AmountCents: 300}}
 	rec := f.do(t, http.MethodGet, "/api/v2/pix?inicio=2026-03-01T00:00:00Z&fim=2026-03-02T00:00:00Z&cnpj=12345678000195"+
 		"&txIdPresente=true&devolucaoPresente=false", "", true)
 	if rec.Code != http.StatusOK {
@@ -1006,7 +1009,7 @@ func TestListPixEmpty(t *testing.T) {
 	}
 	m := decodeJSON(t, rec)
 	pg := m["parametros"].(map[string]any)["paginacao"].(map[string]any)
-	if pg["quantidadeDePaginas"].(float64) != 0 || pg["quantidadeTotalDeItens"].(float64) != 0 {
+	if pg["quantidadeDePaginas"].(float64) != 1 || pg["quantidadeTotalDeItens"].(float64) != 0 {
 		t.Errorf("paginacao = %v", pg)
 	}
 }
@@ -1066,14 +1069,14 @@ func TestListPixInvalidQueryFromService(t *testing.T) {
 
 func TestGetPix(t *testing.T) {
 	f := newFixture()
-	f.payments.one = payment.Payment{EndToEndID: "E9", AmountCents: 4200, FinishedAt: created,
+	f.payments.one = payment.Payment{EndToEndID: "E1234567820260301000000000000009", AmountCents: 4200, FinishedAt: created,
 		Counterparty: payment.Payee{TaxID: "12345678909"}}
-	rec := f.do(t, http.MethodGet, "/api/v2/pix/E9", "", true)
+	rec := f.do(t, http.MethodGet, "/api/v2/pix/E1234567820260301000000000000009", "", true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d; body %s", rec.Code, rec.Body.String())
 	}
 	m := decodeJSON(t, rec)
-	if m["endToEndId"] != "E9" || m["valor"] != "42.00" || m["pagador"].(map[string]any)["cpf"] != "12345678909" {
+	if m["endToEndId"] != "E1234567820260301000000000000009" || m["valor"] != "42.00" || m["pagador"].(map[string]any)["cpf"] != "12345678909" {
 		t.Errorf("pix = %v", m)
 	}
 	if _, ok := m["txid"]; ok {
@@ -1082,7 +1085,7 @@ func TestGetPix(t *testing.T) {
 	if _, ok := m["chave"]; ok {
 		t.Errorf("chave present without one: %v", m)
 	}
-	if f.payments.e2eID != "E9" {
+	if f.payments.e2eID != "E1234567820260301000000000000009" {
 		t.Errorf("e2eid asked = %q", f.payments.e2eID)
 	}
 }
@@ -1101,7 +1104,7 @@ func TestGetPixErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture()
 			f.payments.oneEr = tt.err
-			wantProblem(t, f.do(t, http.MethodGet, "/api/v2/pix/E9", "", true), tt.status, tt.kind)
+			wantProblem(t, f.do(t, http.MethodGet, "/api/v2/pix/E1234567820260301000000000000009", "", true), tt.status, tt.kind)
 		})
 	}
 }

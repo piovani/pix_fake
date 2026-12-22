@@ -15,6 +15,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -576,7 +577,6 @@ func (s *Server) cobView(r *http.Request, c cob.Charge) (cobView, error) {
 	v.TxID, v.Revisao, v.Status, v.Devedor = c.TxID, c.Revision, c.Status, c.Debtor
 	if c.Location.ID != 0 {
 		l := s.locView(c.Location)
-		l.TxID = ""
 		v.Loc, v.Location = &l, l.Location
 	}
 	v.Valor.Original = cob.Amount(c.AmountCents)
@@ -750,7 +750,15 @@ func (p listParams) offset() int { return p.Paginacao.PaginaAtual * p.Paginacao.
 
 func (p *listParams) paginate(total int) {
 	p.Paginacao.QuantidadeTotalDeItens = total
-	p.Paginacao.QuantidadeDePaginas = int(math.Ceil(float64(total) / float64(p.Paginacao.ItensPorPagina)))
+	// an empty result is still one page: the specification gives the count a minimum of 1
+	p.Paginacao.QuantidadeDePaginas = max(1, int(math.Ceil(float64(total)/float64(p.Paginacao.ItensPorPagina))))
+}
+
+var filterFormats = map[string]*regexp.Regexp{
+	"cpf":   regexp.MustCompile(`^\d{11}$`),
+	"cnpj":  regexp.MustCompile(`^[0-9A-Z]{14}$`),
+	"txid":  regexp.MustCompile(`^[a-zA-Z0-9]{1,35}$`),
+	"idRec": regexp.MustCompile(`^[a-zA-Z0-9]{29}$`),
 }
 
 // parseRange reads inicio, fim and paginacao, or writes a problem of kind.
@@ -763,6 +771,13 @@ func parseRange(w http.ResponseWriter, q url.Values, kind string) (listParams, b
 		return p, false
 	}
 	p.Inicio, p.Fim = from, to
+	// the filters are echoed back in parametros, so only values of their format are taken
+	for name, format := range filterFormats {
+		if v := q.Get(name); v != "" && !format.MatchString(v) {
+			problem(w, http.StatusBadRequest, kind, "Consulta inválida.", name+" is not in its format")
+			return p, false
+		}
+	}
 	page, size := 0, 100
 	for name, dst := range map[string]*int{"paginacao.paginaAtual": &page, "paginacao.itensPorPagina": &size} {
 		if v := q.Get(name); v != "" {
