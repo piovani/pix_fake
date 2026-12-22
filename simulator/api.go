@@ -77,6 +77,8 @@ func (s *sim) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/wallet/reports", s.walletReports)
 	m.HandleFunc("POST /api/wallet/reports/{id}/resend", s.walletResendReport)
 
+	m.HandleFunc("GET /api/notifications", s.proxy(s.cfg.Notification, "/mock/notifications"))
+	m.HandleFunc("POST /api/notifications/faults", s.forward(s.cfg.Notification, "/mock/faults"))
 	m.HandleFunc("GET /api/spi/accounts", s.proxy(s.cfg.SPI, "/mock/accounts"))
 	m.HandleFunc("GET /api/spi/payments", s.proxy(s.cfg.SPI, "/mock/payments"))
 	m.HandleFunc("GET /api/spi/messages", s.proxy(s.cfg.SPI, "/mock/messages"))
@@ -250,6 +252,7 @@ func (s *sim) status(w http.ResponseWriter, r *http.Request) {
 		"spi":     up(s.cfg.SPI + "/healthz"),
 		"wallet":  err == nil && res.Status == grpc_health_v1.HealthCheckResponse_SERVING,
 		"grafana": up(s.cfg.Grafana + "/api/health"),
+		"notification": up(s.cfg.Notification + "/healthz"),
 	})
 }
 

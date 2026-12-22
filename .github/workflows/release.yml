@@ -4,7 +4,7 @@ name: release
 
 on:
   push:
-    tags: ["dict/v*.*.*", "spi/v*.*.*", "sta/v*.*.*", "wallet/v*.*.*"]
+    tags: ["dict/v*.*.*", "spi/v*.*.*", "sta/v*.*.*", "notification/v*.*.*", "wallet/v*.*.*"]
 
 permissions:
   contents: read

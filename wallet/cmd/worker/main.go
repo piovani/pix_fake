@@ -26,6 +26,7 @@ import (
 	"pixfake/wallet/internal/cob"
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/med"
+	"pixfake/wallet/internal/notify"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixkey"
@@ -134,6 +135,23 @@ func main() {
 	slog.Info("worker started", "spi", cfg.SPIBaseURL, "ispb", cfg.ISPB)
 	var wg sync.WaitGroup
 	wg.Add(6)
+	if cfg.NotificationURL != "" {
+		notifications := notify.New(pool, cfg.NotificationURL)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tick := time.NewTicker(time.Second)
+			defer tick.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-tick.C:
+					sweep(ctx, "notifications", notifications.Sweep)
+				}
+			}
+		}()
+	}
 	go func() {
 		defer wg.Done()
 		// docs/security/data-retention.md: the periods are years and days, an hour late is on time

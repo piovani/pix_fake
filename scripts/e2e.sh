@@ -39,6 +39,7 @@ if [ "$PKI_MODE" = "on" ]; then
   SPI_ADMIN_URL="http://localhost:$SPI_ADMIN_PORT"
 fi
 SPI_QR_PORT="${SPI_QR_PORT:-19083}"
+NOTIFICATION_PORT="${NOTIFICATION_PORT:-18083}"
 DICT_API="$DICT_SCHEME://localhost:$DICT_PORT"
 SPI_API="$SPI_SCHEME://localhost:$SPI_PORT"
 
@@ -71,6 +72,7 @@ echo "==> starting PostgreSQL"
 (cd "$ROOT/mock/dict" && docker compose up -d --wait postgres)
 (cd "$ROOT/mock/spi" && docker compose up -d --wait postgres)
 (cd "$ROOT/wallet" && docker compose up -d --wait)
+(cd "$ROOT/mock/notification" && docker compose up -d --wait postgres)
 
 echo "==> building"
 (cd "$ROOT/mock/dict" && go build -race -o "$WORK/dict" ./cmd/dict && go build -o "$WORK/dict-seed" ./cmd/seed)
@@ -81,6 +83,8 @@ if [ -n "${WALLET_COVERDIR:-}" ]; then
   COVER=(-cover "-coverpkg=./internal/...,./cmd/...")
 fi
 (cd "$ROOT/wallet" && for c in api worker seed accounts reports keys med; do go build -race ${COVER[@]+"${COVER[@]}"} -o "$WORK/wallet-$c" "./cmd/$c" || exit 1; done)
+
+(cd "$ROOT/mock/notification" && go build -race -o "$WORK/notification" ./cmd/notification)
 
 echo "==> loading the seed data"
 "$WORK/dict-seed"
@@ -137,6 +141,11 @@ SPI_ADDR=":$SPI_PORT" SPI_PUBLIC_URL="$SPI_SITE" SPI_POLL_WAIT=1s SPI_TIMEOUT="$
 pids+=("$!")
 wait_healthy "$DICT_ADMIN_URL" dict
 wait_healthy "$SPI_ADMIN_URL" spi
+NOTIFICATION_URL="http://localhost:$NOTIFICATION_PORT"
+NOTIFICATION_ADDR=":$NOTIFICATION_PORT" "$WORK/notification" >"$WORK/notification.log" 2>&1 &
+pids+=("$!")
+wait_healthy "$NOTIFICATION_URL" notification
+curl -fsS -X POST "$NOTIFICATION_URL/mock/reset" >/dev/null
 
 echo "==> running the closing test"
 rc=0
@@ -152,6 +161,7 @@ if [ "$rc" -eq 0 ]; then
   # a payment can be scheduled for today, and the worker executes it within a second (Pix Agendado)
   export WALLET_WEBHOOK_ALLOW_HTTP=true WALLET_WEBHOOK_ALLOW_PRIVATE=true WALLET_SCHEDULE_ALLOW_TODAY=true WALLET_SCHEDULE_RUN_AT=00:00 WALLET_SCHEDULE_EVERY=1s
   # no night cap, so the run does not depend on the hour; a short delay, so a raised limit can be seen in force
+  export WALLET_NOTIFICATION_URL="$NOTIFICATION_URL"
   export WALLET_BACKOFFICE_ADDR="127.0.0.1:${WALLET_BACKOFFICE_PORT:-19093}"
   export WALLET_BACKOFFICE_OPERATORS='[{"name":"e2e-analyst","role":"analyst","token":"e2e-analyst-token-00"},{"name":"e2e-supervisor","role":"supervisor","token":"e2e-supervisor-token"}]'
   export WALLET_LIMIT_NIGHT_CENTS=10000000
@@ -208,7 +218,7 @@ CTL
   "$WORK/wallet-ctl" start worker
 
   echo "==> running the wallet end-to-end tests"
-  (cd "$ROOT/wallet" && WALLET_E2E_BACKOFFICE_URL="http://$WALLET_BACKOFFICE_ADDR" WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="$QR_SCHEME://$QR_HOST" \
+  (cd "$ROOT/wallet" && WALLET_E2E_NOTIFICATION_URL="$NOTIFICATION_URL" WALLET_E2E_BACKOFFICE_URL="http://$WALLET_BACKOFFICE_ADDR" WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="$QR_SCHEME://$QR_HOST" \
     WALLET_E2E_CERT_DIR="$PKI" WALLET_E2E_TLS_SERVER_NAME=wallet-h WALLET_E2E_DICT_URL="$DICT_API/api/v2" \
     WALLET_E2E_SPI_URL="$SPI_API/api/v1" WALLET_E2E_DICT_ADMIN_URL="$DICT_ADMIN_URL" WALLET_E2E_SPI_ADMIN_URL="$SPI_ADMIN_URL" WALLET_E2E_BIN="$WORK" WALLET_E2E_CTL="$WORK/wallet-ctl" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
     go test -race -count=1 -v ./e2e) || rc=$?

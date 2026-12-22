@@ -301,6 +301,16 @@
   </div>
 </section>
 
+<section class="tab" data-tab="notifications" data-title="Notifications">
+  <div class="card">
+    <h2>What the users were told</h2>
+    <p class="hint">The notification mock keeps what the wallet's worker sent it. Failures asked here are retried with a growing delay.</p>
+    <div class="row"><button class="btn ghost" onclick="loadNotifications(this)">Refresh</button><button class="btn" onclick="failNotifications(this)">Fail the next 3 sends</button></div>
+    <div class="err" id="n-err"></div>
+    <table><thead><tr><th>Received</th><th>Account</th><th>Event</th><th>Channel</th><th>Data</th></tr></thead><tbody id="n-list"></tbody></table>
+  </div>
+</section>
+
 <section class="tab" data-tab="messages" data-title="SPI messages">
   <div class="card">
     <h2>What the SPI exchanged with the wallet</h2>
@@ -472,6 +482,25 @@ async function loadDictKeys() {
   $("dk-list").innerHTML = (data.entries || []).map((e) => `<tr><td class="mono">${esc(e.key)}</td><td>${e.key_type}</td><td>${e.account.participant}</td>
     <td>${e.account.branch}/${e.account.number}</td><td>${esc(e.owner.name)}</td>
     <td>${e.account.participant === "99000001" ? '<span class="hint">wallet</span>' : `<button class="btn small danger" onclick="removeDictKey('${e.account.participant}', '${esc(e.key)}', this)">Remove</button>`}</td></tr>`).join("");
+}
+
+async function loadNotifications(btn) {
+  $("n-err").textContent = "";
+  await busy(btn, async () => {
+    try {
+      const { data } = await api("GET", "/api/notifications");
+      $("n-list").innerHTML = (data.notifications || []).reverse().map((n) => `<tr><td>${when(n.receivedAt)}</td><td class="mono">${esc(n.accountId)}</td>
+      <td class="mono">${esc(n.event)}</td><td>${esc(n.channel)}</td><td class="mono">${esc(JSON.stringify(n.data))}</td></tr>`).join("")
+        || `<tr><td colspan="5" class="hint">nothing yet</td></tr>`;
+    } catch (e) { $("n-err").textContent = e.message; }
+  });
+}
+async function failNotifications(btn) {
+  $("n-err").textContent = "";
+  await busy(btn, async () => {
+    try { await api("POST", "/api/notifications/faults", { status: 503, count: 3 }); event("wait", "The notification service fails the next 3 sends"); }
+    catch (e) { $("n-err").textContent = e.message; }
+  });
 }
 
 async function loadMessages(btn) {
