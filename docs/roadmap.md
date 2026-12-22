@@ -139,7 +139,8 @@ every new version.
 ## Phase 5: Pix Offline (later)
 
 Paying by proximity when the payer has no internet. It is on the Bacen's agenda for 2026 and 2027, but no spec was
-published yet (checked 2026-11-23), so this phase waits for one.
+published yet (checked 2026-12-22: the Bacen still calls the offline model under study), so this phase waits for one.
+Pix por aproximação (NFC), which exists, is another product: it needs the payer online.
 
 - [ ] Get the spec and keep it in the mock's `docs/`, with version and date
 - [ ] Decide whether it extends `mock/spi` or becomes its own mock
@@ -281,8 +282,8 @@ Today it is docker-compose only. This phase is the operational side, not a Pix p
 
 ## Phase 16: Open Finance (PISP) and Pix Internacional (later)
 
-Open Finance payment initiation has a published specification. Pix Internacional is on the Bacen's agenda with
-incomplete specs, so it waits like phase 5.
+Open Finance payment initiation has a published specification. Pix Internacional has none (checked 2026-12-22: only a
+feasibility analysis of a link to the ECB's TIPS), so it waits like phase 5.
 
 - [x] Open Finance payment initiation (PISP), the wallet as initiator: single immediate payments to a DICT key, on
   Payments API 4.0.0, against `mock/openfinance` with a simplified security profile (no OAuth, JWS or mTLS)
