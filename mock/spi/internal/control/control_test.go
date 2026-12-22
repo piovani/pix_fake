@@ -659,3 +659,28 @@ func str2(v any) string {
 	f, _ := v.(float64)
 	return strconv.Itoa(int(f))
 }
+
+func TestPIAccounts(t *testing.T) {
+	e := newEnv(t)
+	do := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, e.url+path, strings.NewReader(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		out, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(out)
+	}
+	for _, bad := range [][2]string{{"99999999", `{"balance_cents":1}`}, {"99000002", `{}`}, {"99000002", `{"balance_cents":-1}`}} {
+		if code, _ := do(http.MethodPut, "/mock/pi-accounts/"+bad[0], bad[1]); code != http.StatusBadRequest {
+			t.Errorf("%v = %d", bad, code)
+		}
+	}
+	if code, body := do(http.MethodPut, "/mock/pi-accounts/99000002", `{"balance_cents":500}`); code != http.StatusOK || !strings.Contains(body, `"available_cents": 500`) {
+		t.Fatalf("set = %d %s", code, body)
+	}
+	if _, body := do(http.MethodGet, "/mock/pi-accounts", ""); !strings.Contains(body, `"limited": true`) || !strings.Contains(body, `"99000001"`) {
+		t.Fatalf("list = %s", body)
+	}
+}

@@ -19,6 +19,7 @@ version. Each pull request adds its line here.
 
 ### spi
 
+- PI accounts: funds blocked on acceptance, `AM04` without balance, `camt.060` answered with `camt.053`.
 - Messages of the SPI for payments, returns and Pix Automático, signed with XMLDSig when PKI is on.
 - Simulated participants, inbound payments and QR code locations through the control API; controllable clock.
 

@@ -72,9 +72,14 @@ func (p *Processor) handlePacs004(ctx context.Context, sender string, m spi.Mess
 			continue
 		}
 
-		existing, created, err := p.payments.CreatePayment(ctx, pay)
+		existing, created, refused, err := p.createPayment(ctx, pay)
 		if err != nil {
 			p.log.ErrorContext(ctx, "store return", "id", r.RtrID, "error", err)
+			continue
+		}
+		if refused != nil {
+			countRefused(ctx, KindReturn, refused.code)
+			p.sendRejection(ctx, sender, r.RtrID, r.OrgnlEndToEnd, refused.code, refused.detail)
 			continue
 		}
 		if !created {

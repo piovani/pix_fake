@@ -63,6 +63,8 @@ func New(svc *spi.Service, store Backend, participants pix.Participants, faults 
 func (c *Control) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /mock/accounts", c.accounts)
+	mux.HandleFunc("GET /mock/pi-accounts", c.piAccounts)
+	mux.HandleFunc("PUT /mock/pi-accounts/{ispb}", c.setPIAccount)
 	mux.HandleFunc("GET /mock/payments", c.payments)
 	mux.HandleFunc("GET /mock/payments/{id}", c.payment)
 	mux.HandleFunc("GET /mock/reports/{id}", c.report)

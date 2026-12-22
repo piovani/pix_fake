@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"pixfake/mock/spi/internal/clock"
@@ -43,6 +44,7 @@ type Processor struct {
 	responder    Responder
 	log          *slog.Logger
 	now          func() time.Time
+	piMu         sync.Mutex
 }
 
 var _ spi.Handler = (*Processor)(nil)
@@ -89,6 +91,8 @@ func (p *Processor) Handle(ctx context.Context, sender string, m spi.Message) {
 		p.handlePacs004(ctx, sender, m)
 	case iso.Trck002ID:
 		p.handleTrck002(ctx, sender, m)
+	case iso.Camt060ID:
+		p.handleCamt060(ctx, sender, m)
 	case iso.Pacs002ID:
 		p.handlePacs002(ctx, sender, m)
 	case iso.Pain009ID, iso.Pain011ID, iso.Pain012ID, iso.Pain013ID, iso.Pain014ID:
@@ -142,9 +146,14 @@ func (p *Processor) handlePacs008(ctx context.Context, sender string, m spi.Mess
 		}
 
 		pay := p.newPayment(tx)
-		existing, created, err := p.payments.CreatePayment(ctx, pay)
+		existing, created, refused, err := p.createPayment(ctx, pay)
 		if err != nil {
 			p.log.ErrorContext(ctx, "store payment", "end_to_end_id", e2e, "error", err)
+			continue
+		}
+		if refused != nil {
+			countRefused(ctx, KindPayment, refused.code)
+			p.sendRejection(ctx, sender, e2e, e2e, refused.code, refused.detail)
 			continue
 		}
 		if !created {

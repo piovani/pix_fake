@@ -35,6 +35,40 @@ func Run(t *testing.T, newStore func(t *testing.T) pix.PaymentStore) {
 	ctx := context.Background()
 	const e2e = "E9900000120261114120000000000001"
 
+	t.Run("pi position", func(t *testing.T) {
+		s := newStore(t)
+		at := payment(e2e).AcceptedAt
+		if p, err := s.PIPosition(ctx, "99000001", time.Time{}); err != nil || p.Set || p.Total() != pix.DefaultPICents {
+			t.Fatalf("unset = %+v, %v", p, err)
+		}
+		if err := s.SetPIBalance(ctx, "99000001", 50000); err != nil {
+			t.Fatal(err)
+		}
+		_, _, _ = s.CreatePayment(ctx, payment(e2e))
+		if p, _ := s.PIPosition(ctx, "99000001", time.Time{}); !p.Set || p.BlockedCents != 12345 || p.Available() != 50000-12345 {
+			t.Fatalf("pending = %+v", p)
+		}
+		if _, _, err := s.FinalizePayment(ctx, e2e, pix.StatusSettled, "", "", at.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := s.PIPosition(ctx, "99000001", time.Time{}); p.Total() != 50000-12345 || p.BlockedCents != 0 {
+			t.Fatalf("payer = %+v", p)
+		}
+		if p, _ := s.PIPosition(ctx, "99000002", time.Time{}); p.Total() != pix.DefaultPICents+12345 {
+			t.Fatalf("payee = %+v", p)
+		}
+		if p, _ := s.PIPosition(ctx, "99000001", at.Add(time.Minute)); p.Total() != 50000 {
+			t.Fatalf("before the settlement = %+v", p)
+		}
+		// a balance set now holds whatever the dates of what already settled
+		if err := s.SetPIBalance(ctx, "99000001", 1000); err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := s.PIPosition(ctx, "99000001", time.Time{}); p.Total() != 1000 {
+			t.Fatalf("set again = %+v", p)
+		}
+	})
+
 	t.Run("create and get", func(t *testing.T) {
 		s := newStore(t)
 		want := payment(e2e)

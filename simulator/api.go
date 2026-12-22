@@ -79,6 +79,8 @@ func (s *sim) routes(m *http.ServeMux) {
 
 	m.HandleFunc("GET /api/notifications", s.proxy(s.cfg.Notification, "/mock/notifications"))
 	m.HandleFunc("POST /api/notifications/faults", s.forward(s.cfg.Notification, "/mock/faults"))
+	m.HandleFunc("GET /api/spi/pi-accounts", s.proxy(s.cfg.SPI, "/mock/pi-accounts"))
+	m.HandleFunc("PUT /api/spi/pi-accounts/{ispb}", s.setPIAccount)
 	m.HandleFunc("GET /api/spi/accounts", s.proxy(s.cfg.SPI, "/mock/accounts"))
 	m.HandleFunc("GET /api/spi/payments", s.proxy(s.cfg.SPI, "/mock/payments"))
 	m.HandleFunc("GET /api/spi/messages", s.proxy(s.cfg.SPI, "/mock/messages"))
@@ -210,6 +212,22 @@ func (s *sim) proxy(base, path string) http.HandlerFunc {
 }
 
 // forward passes a JSON action to a mock's control API.
+// setPIAccount gives a participant a balance in the SPI, so orders beyond it are refused (AM04).
+func (s *sim) setPIAccount(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	in, _ := io.ReadAll(io.LimitReader(r.Body, 1<<10))
+	code, body, err := s.call(ctx, http.MethodPut, s.cfg.SPI+"/mock/pi-accounts/"+neturl.PathEscape(r.PathValue("ispb")), in,
+		map[string]string{"Content-Type": "application/json"})
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_, _ = w.Write(body)
+}
+
 func (s *sim) forward(base, path string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := ctxFor(r)

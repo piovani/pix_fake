@@ -23,6 +23,7 @@ type Store struct {
 	reported map[string]pix.ReportedTransaction
 	notified map[string]bool
 	charges  map[[2]string]charge.Charge
+	pi       map[string]int64
 }
 
 func New() *Store {
@@ -343,6 +344,7 @@ func (s *Store) Reset(_ context.Context) error {
 	s.reported = nil
 	s.notified = nil
 	s.charges = nil
+	s.pi = nil
 	return nil
 }
 

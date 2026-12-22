@@ -248,15 +248,16 @@ and statements and drive Pix operations through well-defined tools.
 Done in [`mcp/`](../mcp/README.md): stdio transport with the official Go SDK, one configured account, payments off by
 default and confirmed by the person through MCP elicitation. Charges are not offered as tools.
 
-## Phase 13: SPI settlement and liquidity realism (later)
+## Phase 13: SPI settlement and liquidity realism (done)
 
-Model the settlement the mock skips today ("No real settlement or liquidity"). Big, so it waits until the
-core is solid.
+Model the settlement the mock skipped.
 
-- [ ] PI accounts (Conta PI): a balance per participant
-- [ ] Settlement with liquidity limits (LDL) and settlement windows
-- [ ] End-of-day and reconciliation of the PI accounts
-- [ ] Queue or reject payments that exceed available liquidity
+- [x] PI accounts (Conta PI): a balance per participant, with the blocked part
+- [x] Refuse (`AM04`) payments and returns that exceed the available balance
+- [x] Balance now and at the end of a previous day, by `camt.060`/`camt.053`, computed from the payments
+
+The plan had deferred net settlement (LDL), settlement windows and a queue. The SPI has none of them (Resolução BCB 195,
+arts. 1 and 36: real-time gross settlement, always open, immediate and definitive refusal), so they were not built.
 
 ## Phase 14: Multiple and indirect participants (later)
 
