@@ -47,6 +47,10 @@ func main() {
 	}
 }
 
+// jwsCerts are the names scripts/pki-seed.sh gives the certificates that sign charge payloads. An indirect participant
+// needs its own: it signs them, though its messages are signed by the one that settles for it.
+var jwsCerts = map[string]string{"99000001": "wallet-jws", "99000002": "alfa-jws", "99000003": "beta-jws", "99000004": "gama-jws"}
+
 func run(cfg config.Config, log *slog.Logger) error {
 	if err := charge.CheckBase(cfg.PublicURL); err != nil {
 		return fmt.Errorf("SPI_PUBLIC_URL does not fit in a dynamic QR code: %w", err)
@@ -94,8 +98,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		}
 		guard = g
 		proc.Verify = guard.VerifyMessage
-		// the names scripts/pki-seed.sh gives the certificates
-		charges.WithCertificates(pki.Chains(cfg.PKISimDir, map[string]string{"99000001": "wallet-jws", "99000002": "alfa-jws", "99000003": "beta-jws"}))
+		charges.WithCertificates(pki.Chains(cfg.PKISimDir, jwsCerts))
 		rotation = &pki.Rotation{STAURL: cfg.STAURL, NextCert: filepath.Join(cfg.PKISimDir, "certs", "bc-sign-next.pem")}
 		svc.Sign = pki.Signers(cfg.PKISimDir, map[string]string{pix.SPIISPB: "bc-sign", "99000002": "alfa-pia", "99000003": "beta-pia"}, rotation, signingFaults, pix.SPIISPB)
 		svc.Seal = func(body []byte) ([]byte, error) { return svc.Sign(pix.SPIISPB, body) }
