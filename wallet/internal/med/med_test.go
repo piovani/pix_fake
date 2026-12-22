@@ -15,6 +15,7 @@ import (
 	"pixfake/wallet/internal/med"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/audit"
 	"pixfake/wallet/internal/platform/db/dbtest"
 )
 
@@ -391,6 +392,20 @@ func TestAnalyse(t *testing.T) {
 	}
 	if n := e.sync(t); n != 0 {
 		t.Fatalf("the closed reports came back and %d were acted on", n)
+	}
+	// one row each, however many times the report was saved
+	trail, err := audit.Of(ctx, e.pool, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []any
+	for _, row := range trail {
+		if row.Action == audit.ReportAnalysed {
+			results = append(results, row.Details["result"])
+		}
+	}
+	if len(results) != 2 || results[0] != med.Agreed || results[1] != med.Disagreed {
+		t.Fatalf("audit of the analyses: %v", results)
 	}
 }
 

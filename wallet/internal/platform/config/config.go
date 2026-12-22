@@ -102,17 +102,23 @@ type Config struct {
 	// Pix Automático: how many times a charge is tried on its due date while the balance is short, and how far apart.
 	AutomaticRetries    int
 	AutomaticRetryEvery time.Duration
+	// The operators' HTTP API, served only with operators: a JSON list of {"name","role","token"}.
+	BackofficeAddr      string
+	BackofficeOperators string
 }
 
 // Load reads the environment, with the defaults of the local environment started by `make up`.
 func Load() Config {
 	return Config{
-		GRPCAddr:    env("WALLET_GRPC_ADDR", ":9090"),
-		DatabaseURL: env("WALLET_DATABASE_URL", "postgres://wallet:wallet@localhost:5434/wallet?sslmode=disable"),
-		DictBaseURL: env("DICT_BASE_URL", "http://localhost:8080/api/v2"),
-		SPIBaseURL:  env("SPI_BASE_URL", "http://localhost:8081/api/v1"),
-		ISPB:        env("WALLET_ISPB", "99000001"),
-		OTLP:        env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
+		GRPCAddr: env("WALLET_GRPC_ADDR", ":9090"),
+		// plain HTTP with bearer tokens: on the loopback unless told otherwise
+		BackofficeAddr:      env("WALLET_BACKOFFICE_ADDR", "127.0.0.1:9093"),
+		BackofficeOperators: os.Getenv("WALLET_BACKOFFICE_OPERATORS"),
+		DatabaseURL:         env("WALLET_DATABASE_URL", "postgres://wallet:wallet@localhost:5434/wallet?sslmode=disable"),
+		DictBaseURL:         env("DICT_BASE_URL", "http://localhost:8080/api/v2"),
+		SPIBaseURL:          env("SPI_BASE_URL", "http://localhost:8081/api/v1"),
+		ISPB:                env("WALLET_ISPB", "99000001"),
+		OTLP:                env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
 
 		MEDContactEmail:  env("WALLET_MED_CONTACT_EMAIL", "med@wallet.example"),
 		MEDContactPhone:  env("WALLET_MED_CONTACT_PHONE", "+5511900000000"),

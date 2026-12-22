@@ -373,13 +373,25 @@ func (p *Postgres) RejectedReports(ctx context.Context, limit int) ([]Payment, e
 }
 
 func (p *Postgres) ResetReport(ctx context.Context, id string) (bool, error) {
-	tag, err := p.pool.Exec(ctx, `
-		UPDATE payments SET report_status = '', report_reason = '', report_sent_at = NULL
-		WHERE id = $1 AND type = 'BOOK_TRANSFER' AND report_status = 'REJECTED'`, id)
+	reset := false
+	err := db.InTx(ctx, p.pool, func(tx pgx.Tx) error {
+		var account string
+		err := tx.QueryRow(ctx, `
+			UPDATE payments SET report_status = '', report_reason = '', report_sent_at = NULL
+			WHERE id = $1 AND type = 'BOOK_TRANSFER' AND report_status = 'REJECTED' RETURNING account_id::text`, id).Scan(&account)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		reset = true
+		return audit.Record(ctx, tx, account, audit.ReportResent, id, nil)
+	})
 	if isBadInput(err) {
 		return false, nil
 	}
-	return tag.RowsAffected() > 0, err
+	return reset && err == nil, err
 }
 
 func (p *Postgres) List(ctx context.Context, q Query) ([]Payment, error) {

@@ -152,6 +152,8 @@ if [ "$rc" -eq 0 ]; then
   # a payment can be scheduled for today, and the worker executes it within a second (Pix Agendado)
   export WALLET_WEBHOOK_ALLOW_HTTP=true WALLET_WEBHOOK_ALLOW_PRIVATE=true WALLET_SCHEDULE_ALLOW_TODAY=true WALLET_SCHEDULE_RUN_AT=00:00 WALLET_SCHEDULE_EVERY=1s
   # no night cap, so the run does not depend on the hour; a short delay, so a raised limit can be seen in force
+  export WALLET_BACKOFFICE_ADDR="127.0.0.1:${WALLET_BACKOFFICE_PORT:-19093}"
+  export WALLET_BACKOFFICE_OPERATORS='[{"name":"e2e-analyst","role":"analyst","token":"e2e-analyst-token-00"},{"name":"e2e-supervisor","role":"supervisor","token":"e2e-supervisor-token"}]'
   export WALLET_LIMIT_NIGHT_CENTS=10000000
   # the tests pay from the same accounts far faster than a person; velocity is tested on PostgreSQL
   export WALLET_VELOCITY_MAX=100000 WALLET_CLOCK_CONTROL=true
@@ -206,7 +208,7 @@ CTL
   "$WORK/wallet-ctl" start worker
 
   echo "==> running the wallet end-to-end tests"
-  (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="$QR_SCHEME://$QR_HOST" \
+  (cd "$ROOT/wallet" && WALLET_E2E_BACKOFFICE_URL="http://$WALLET_BACKOFFICE_ADDR" WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="$QR_SCHEME://$QR_HOST" \
     WALLET_E2E_CERT_DIR="$PKI" WALLET_E2E_TLS_SERVER_NAME=wallet-h WALLET_E2E_DICT_URL="$DICT_API/api/v2" \
     WALLET_E2E_SPI_URL="$SPI_API/api/v1" WALLET_E2E_DICT_ADMIN_URL="$DICT_ADMIN_URL" WALLET_E2E_SPI_ADMIN_URL="$SPI_ADMIN_URL" WALLET_E2E_BIN="$WORK" WALLET_E2E_CTL="$WORK/wallet-ctl" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
     go test -race -count=1 -v ./e2e) || rc=$?

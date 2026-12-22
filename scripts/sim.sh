@@ -43,6 +43,8 @@ fi
 # webhooks may point at a receiver on this machine
 export WALLET_WEBHOOK_ALLOW_HTTP=true WALLET_WEBHOOK_ALLOW_PRIVATE=true
 # scenarios move the clock to make deadlines come
+# the back-office page acts as this supervisor; for local use only
+export WALLET_BACKOFFICE_OPERATORS='[{"name":"analyst","role":"analyst","token":"dev-analyst-token-00"},{"name":"supervisor","role":"supervisor","token":"dev-supervisor-token"}]'
 export WALLET_CLOCK_CONTROL=true WALLET_SCHEDULE_EVERY=1s
 
 (cd "$ROOT/wallet" && go build -o "$BIN/api" ./cmd/api && go build -o "$BIN/worker" ./cmd/worker)

@@ -60,6 +60,12 @@ type Report struct {
 	UpdatedAt       time.Time
 }
 
+// AnalysisPeriod is how long the MED gives the receiving side to analyse a report.
+const AnalysisPeriod = 7 * 24 * time.Hour
+
+// Deadline is when the analysis of the report is due.
+func (r Report) Deadline() time.Time { return r.CreatedAt.Add(AnalysisPeriod) }
+
 type Refund struct {
 	ID              string
 	TransactionID   string

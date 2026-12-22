@@ -20,6 +20,7 @@ import (
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixkey"
+	"pixfake/wallet/internal/platform/audit"
 	"pixfake/wallet/internal/platform/config"
 	"pixfake/wallet/internal/platform/db"
 )
@@ -39,7 +40,7 @@ func main() {
 		slog.Error("channel", "err", err)
 		os.Exit(1)
 	}
-	ctx := context.Background()
+	ctx := audit.WithActor(context.Background(), "cli")
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		slog.Error("connect db", "err", err)
