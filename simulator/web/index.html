@@ -540,7 +540,9 @@ let OF_LIST = [];
 async function ofDo(btn, fn) {
   $("of-err").textContent = "";
   await busy(btn, async () => {
-    try { await fn(); await ofList(); } catch (e) { $("of-err").textContent = e.message; }
+    try { await fn(); } catch (e) { $("of-err").textContent = e.message; }
+    // a failed step may still have changed what is stored
+    try { await ofList(); } catch (e) { $("of-err").textContent ||= e.message; }
   });
 }
 async function ofList() {
@@ -558,7 +560,7 @@ async function ofList() {
         : "";
     const pay = i.consent_status === "AUTHORISED" ? `<button class="btn small" onclick="ofSubmit(${n}, this)">Pay</button>` : "";
     return `<tr><td>${esc(i.creditor_name)} <span class="mono">${esc(i.key)}</span></td><td>${money(Number(i.amount_cents))}</td>
-      <td>${esc(i.consent_status)}</td><td>${esc(i.payment_status)} <span class="hint">${esc(i.rejection_code)}</span></td><td>${holder}</td><td>${pay}</td></tr>`;
+      <td>${esc(i.consent_status)}</td><td>${esc(i.consent_status === "CONSUMED" && !i.payment_id && i.rejection_code ? "REFUSED" : i.payment_status)} <span class="hint">${esc(i.rejection_code)}</span></td><td>${holder}</td><td>${pay}</td></tr>`;
   }).join("") || `<tr><td colspan="6" class="hint">nothing yet</td></tr>`;
 }
 const loadOpenFinance = (btn) => ofDo(btn, async () => {});

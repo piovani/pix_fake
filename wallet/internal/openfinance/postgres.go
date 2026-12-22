@@ -57,11 +57,12 @@ func (p *Postgres) ByAccount(ctx context.Context, accountID string) ([]Initiatio
 	return p.query(ctx, `account_id::text = $1 ORDER BY created_at DESC, id LIMIT 100`, accountID)
 }
 
-// Save never takes a payment back: a slow reader must not overwrite what a submission stored meanwhile.
+// Save never takes a payment or a refusal back: a slow reader must not overwrite what a submission stored meanwhile.
 func (p *Postgres) Save(ctx context.Context, i Initiation) error {
 	tag, err := p.pool.Exec(ctx, `UPDATE openfinance_initiations SET consent_id = $2, consent_status = $3, payment_id = $4,
 		payment_status = $5, rejection_code = $6 WHERE id::text = $1
-		AND (payment_id = '' OR payment_id = $4) AND payment_status NOT IN ('ACSC', 'RJCT', 'CANC')`,
+		AND (payment_id = '' OR payment_id = $4) AND payment_status NOT IN ('ACSC', 'RJCT', 'CANC')
+		AND ($4 <> '' OR NOT (consent_status = 'CONSUMED' AND payment_id = '' AND rejection_code <> ''))`,
 		i.ID, i.ConsentID, i.ConsentStatus, i.PaymentID, i.PaymentStatus, i.RejectionCode)
 	if err == nil && tag.RowsAffected() == 0 {
 		_, err = p.one(ctx, `id::text = $1`, i.ID)
