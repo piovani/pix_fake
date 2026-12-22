@@ -49,6 +49,12 @@ if [ ! -f "$PKI_DIR/certs/bc-sign.pem" ]; then
 fi
 upload CPIA "$PKI_DIR/certs/bc-sign.pem"
 chmod 644 "$PKI_DIR/keys/bc-sign.key"
+# the one the Bacen will change to: published with the current one, used only for the share the mocks are told
+if [ ! -f "$PKI_DIR/certs/bc-sign-next.pem" ]; then
+  pki issue --name bc-sign-next --type bc-sign --ispb 00038166 --env "$STA_ENV" --legal-name "Banco Central"
+fi
+upload CPIA "$PKI_DIR/certs/bc-sign-next.pem"
+chmod 644 "$PKI_DIR/keys/bc-sign-next.key"
 
 for entry in $PARTICIPANTS; do
   IFS=: read -r ispb name legal <<<"$entry"

@@ -50,7 +50,7 @@ func TestValues(t *testing.T) {
 	}
 	want := config.Config{
 		OTLP: "http://otel:4318", Addr: ":9", DatabaseURL: "postgres://x", Control: false, Root: "/r.pem", Intermediate: "/i.pem", CRLPath: "/crl.pem",
-		Env: "p", ActivationDelay: 168 * time.Hour, DeactivateBefore: time.Minute, SweepEvery: 5 * time.Second,
+		Env: "p", ActivationDelay: 168 * time.Hour, DeactivateBefore: time.Minute, SweepEvery: 5 * time.Second, NoticeLead: 168 * time.Hour,
 		Operators: []sta.Operator{{Name: "ana", Role: "proponent", Token: "a"}, {Name: "bia", Role: "confirmacao", Token: "b"}},
 	}
 	if !reflect.DeepEqual(cfg, want) {

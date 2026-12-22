@@ -45,12 +45,16 @@ type Config struct {
 	STAToken     string
 	Env          string
 	// SignCert and SignKey are the pair of the Bacen that signs the answers.
-	SignCert   string
-	SignKey    string
-	Refresh    time.Duration
-	MinRefresh time.Duration
-	Now        func() time.Time
-	Client     *http.Client
+	SignCert string
+	SignKey  string
+	// NextSignCert and NextSignKey are the pair the Bacen is changing to, used for the share Rotation says.
+	NextSignCert string
+	NextSignKey  string
+	Rotation     *Rotation
+	Refresh      time.Duration
+	MinRefresh   time.Duration
+	Now          func() time.Time
+	Client       *http.Client
 }
 
 type Guard struct {
@@ -98,7 +102,7 @@ func New(cfg Config) (*Guard, error) {
 	if g.server, err = tls.LoadX509KeyPair(cfg.ServerCert, cfg.ServerKey); err != nil {
 		return nil, fmt.Errorf("pki: server certificate: %w", err)
 	}
-	if _, _, err := g.signingPair(); err != nil {
+	if _, _, err := loadPair(cfg.SignCert, cfg.SignKey); err != nil {
 		return nil, err
 	}
 	g.active.fetch = g.fetchActive

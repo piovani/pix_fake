@@ -12,11 +12,14 @@ import (
 
 // Signers signs for the simulated participants and the Bacen, with keys read from the pki tool's folder.
 // names maps an ISPB to the name its certificate and key have there.
-func Signers(dir string, names map[string]string) func(ispb string, doc []byte) ([]byte, error) {
+func Signers(dir string, names map[string]string, rotation *Rotation, bacen string) func(ispb string, doc []byte) ([]byte, error) {
 	return func(ispb string, doc []byte) ([]byte, error) {
 		name, ok := names[ispb]
 		if !ok {
 			return nil, fmt.Errorf("pki: no signing certificate for %s", ispb)
+		}
+		if ispb == bacen && rotation.UseNext() {
+			name += "-next"
 		}
 		pair, err := tls.LoadX509KeyPair(filepath.Join(dir, "certs", name+".pem"), filepath.Join(dir, "keys", name+".key"))
 		if err != nil {

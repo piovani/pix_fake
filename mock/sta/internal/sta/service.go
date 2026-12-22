@@ -19,6 +19,8 @@ type Config struct {
 	CAs              []*x509.Certificate
 	CRLPath          string
 	Operators        []Operator
+	// NoticeLead is how far ahead a change of a certificate of the Bacen is announced.
+	NoticeLead time.Duration
 }
 
 type Service struct {
@@ -28,6 +30,7 @@ type Service struct {
 	roots         *x509.CertPool
 	intermediates *x509.CertPool
 	mu            sync.Mutex
+	notices       []Notice
 }
 
 func New(store Store, cfg Config, now func() time.Time) (*Service, error) {
@@ -36,6 +39,9 @@ func New(store Store, cfg Config, now func() time.Time) (*Service, error) {
 	}
 	if cfg.DeactivateBefore == 0 {
 		cfg.DeactivateBefore = 24 * time.Hour
+	}
+	if cfg.NoticeLead == 0 {
+		cfg.NoticeLead = 7 * 24 * time.Hour
 	}
 	s := &Service{store: store, cfg: cfg, now: now, roots: x509.NewCertPool(), intermediates: x509.NewCertPool()}
 	hasRoot := false

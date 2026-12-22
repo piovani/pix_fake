@@ -21,6 +21,7 @@ type Config struct {
 	ActivationDelay  time.Duration
 	DeactivateBefore time.Duration
 	SweepEvery       time.Duration
+	NoticeLead       time.Duration
 	Operators        []sta.Operator
 }
 
@@ -45,6 +46,7 @@ func Load() (Config, error) {
 		{"STA_ACTIVATION_DELAY", "0", &cfg.ActivationDelay},
 		{"STA_DEACTIVATE_BEFORE", "24h", &cfg.DeactivateBefore},
 		{"STA_SWEEP_EVERY", "1m", &cfg.SweepEvery},
+		{"STA_NOTICE_LEAD", "168h", &cfg.NoticeLead},
 	} {
 		v, err := time.ParseDuration(getenv(d.key, d.fallback))
 		if err != nil || v < 0 {

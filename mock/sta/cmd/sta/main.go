@@ -65,7 +65,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 
 	repo := postgres.NewRepository(pool)
 	svc, err := sta.New(repo, sta.Config{
-		Env: cfg.Env, ActivationDelay: cfg.ActivationDelay, DeactivateBefore: cfg.DeactivateBefore,
+		Env: cfg.Env, ActivationDelay: cfg.ActivationDelay, DeactivateBefore: cfg.DeactivateBefore, NoticeLead: cfg.NoticeLead,
 		CAs: cas, CRLPath: cfg.CRLPath, Operators: cfg.Operators,
 	}, time.Now)
 	if err != nil {

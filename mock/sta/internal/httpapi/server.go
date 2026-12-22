@@ -55,6 +55,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+PublishPath+"bacen", s.publish(func(r *http.Request) (sta.File, error) {
 		return s.svc.BacenPEM(r.Context())
 	}))
+	mux.HandleFunc("GET "+PublishPath+"comunicados", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"notices": s.svc.Notices()})
+	})
 	mux.HandleFunc("GET "+PublishPath+"ativados.zip", s.publish(func(r *http.Request) (sta.File, error) {
 		return s.svc.ActiveZip(r.Context(), r.URL.Query().Get("code"))
 	}))
