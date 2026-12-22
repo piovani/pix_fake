@@ -576,20 +576,21 @@ How long personal data stays and how a person gets it or loses it, as an actual 
   case or charge. Done when: tests with a fake clock, an open-case row left alone, and running the sweep twice changing
   nothing the second time.
 
-## Phase 30: Performance baseline (planned)
+## Phase 30: Performance baseline (30.3 to be run)
 
 Phase 15 asks for Pix-scale load. Before that, a small repeatable measurement tells whether a change made things
 slower.
 
-- [ ] **30.1 Scenarios.** A `load/` folder with k6 (or the Go tool the project prefers, with the reason) scripts for
+- [x] **30.1 Scenarios.** A `load/` folder with k6 (or the Go tool the project prefers, with the reason) scripts for
   the wallet's hot paths: resolve a key, pay (book transfer and through the SPI), read the statement, create a `cob`.
   Seeded accounts with balance. Done when: each script runs for 60 seconds against `make up` and prints latency
   percentiles and the error rate.
-- [ ] **30.2 Baseline file.** The numbers of one reference run in `docs/performance.md` with the machine and the
+- [x] **30.2 Baseline file.** The numbers of one reference run in `docs/performance.md` with the machine and the
   date, and a `make load` target. Done when: the doc says how to repeat it.
 - [ ] **30.3 Regression gate.** A manual or scheduled workflow (not on pull requests) that runs it and fails when p95
-  is more than a configurable percentage above the baseline. Done when: the workflow runs by hand.
-- [ ] **30.4 Fix the first bottleneck.** The first run will show one; fix it (an index, a lock, a missing batch) with
+  is more than a configurable percentage above the baseline. Done when: the workflow runs by hand. (The workflow is written;
+  it can only be started by hand once it is on `main`, so this stays open until then.)
+- [x] **30.4 Fix the first bottleneck.** The first run will show one; fix it (an index, a lock, a missing batch) with
   a before and after. Done when: the doc has both numbers.
 
 ## Phase 31: Release engineering (planned)

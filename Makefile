@@ -10,7 +10,10 @@ SPI_ADMIN_URL  ?= http://localhost:9081
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
-.PHONY: fuzz scenario examples pki pki-wallet pki-clean sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
+.PHONY: load fuzz scenario examples pki pki-wallet pki-clean sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
+
+load: ## latency of the wallet's hot paths with k6, against PKI_MODE=off make up (docs/performance.md)
+	./load/run.sh
 
 examples: ## run docs/examples against PKI_MODE=off make up (stop make sim first)
 	./docs/examples/run.sh

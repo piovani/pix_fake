@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -258,9 +259,16 @@ func (p *Postgres) ByReferences(ctx context.Context, accountID string, refs []st
 	if len(refs) == 0 {
 		return nil, nil
 	}
+	// a reference is an EndToEndId or a request id: compared as uuid, not as text, so that the index on it serves
+	var ids []string
+	for _, r := range refs {
+		if isUUID(r) {
+			ids = append(ids, r)
+		}
+	}
 	return p.many(ctx, `
 		SELECT `+columns+` FROM payments
-		WHERE account_id = $1 AND (end_to_end_id = ANY($2::text[]) OR request_id::text = ANY($2::text[]))`, accountID, refs)
+		WHERE account_id = $1 AND (end_to_end_id = ANY($2::text[]) OR request_id = ANY($3::uuid[]))`, accountID, refs, ids)
 }
 
 func (p *Postgres) InsertReturn(ctx context.Context, in Payment) (Payment, bool, error) {
@@ -481,3 +489,7 @@ func (p *Postgres) History(ctx context.Context, accountID string, since time.Tim
 		accountID, since).Scan(&h.Count, &h.AverageCents)
 	return h, err
 }
+
+var uuidForm = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func isUUID(s string) bool { return uuidForm.MatchString(s) }
