@@ -58,6 +58,7 @@ turns it off.
 | `AccountService` | `GetBalance`, `GetStatement`, `GetLimits`, `SetLimits` |
 | `KeyService` | `RegisterKey`, `ListKeys`, `RemoveKey`, `ClaimKey`, `ListClaims`, `ConfirmClaim`, `CancelClaim`, `CompleteClaim` |
 | `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `GetReceipt`, `ListPayments`, `ReturnPayment` |
+| `ContactService` | `AddContact`, `ListContacts`, `RemoveContact` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
 | `ScheduleService` | `SchedulePayment`, `ListScheduledPayments`, `GetScheduledPayment`, `CancelScheduledPayment` |
 | `AutomaticService` | `ListAuthorizations`, `GetAuthorization`, `AcceptAuthorization`, `RejectAuthorization`, `CancelAuthorization` |

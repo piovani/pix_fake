@@ -55,6 +55,9 @@ var requestsByMethod = map[string]any{
 	"/wallet.v1.ContestService/ListContests":            &walletv1.ListContestsRequest{AccountId: "acc-1"},
 	"/wallet.v1.AccountService/GetLimits":               &walletv1.GetLimitsRequest{AccountId: "acc-1"},
 	"/wallet.v1.AccountService/SetLimits":               &walletv1.SetLimitsRequest{AccountId: "acc-1"},
+	"/wallet.v1.ContactService/AddContact":              &walletv1.AddContactRequest{AccountId: "acc-1"},
+	"/wallet.v1.ContactService/ListContacts":            &walletv1.ListContactsRequest{AccountId: "acc-1"},
+	"/wallet.v1.ContactService/RemoveContact":           &walletv1.RemoveContactRequest{AccountId: "acc-1"},
 	"/wallet.v1.KeyService/RegisterKey":                 &walletv1.RegisterKeyRequest{AccountId: "acc-1"},
 	"/wallet.v1.KeyService/ListKeys":                    &walletv1.ListKeysRequest{AccountId: "acc-1"},
 	"/wallet.v1.KeyService/RemoveKey":                   &walletv1.RemoveKeyRequest{AccountId: "acc-1"},
@@ -88,7 +91,7 @@ func runWith(a Authorizer, o Owners, require bool, ctx context.Context, method s
 func TestEveryMethodIsAuthorizedOnAnAccountOrOnAnObject(t *testing.T) {
 	var all []string
 	for _, desc := range []grpc.ServiceDesc{
-		walletv1.AccountService_ServiceDesc, walletv1.AutomaticService_ServiceDesc, walletv1.ContestService_ServiceDesc,
+		walletv1.AccountService_ServiceDesc, walletv1.AutomaticService_ServiceDesc, walletv1.ContestService_ServiceDesc, walletv1.ContactService_ServiceDesc,
 		walletv1.KeyService_ServiceDesc, walletv1.PaymentService_ServiceDesc, walletv1.ScheduleService_ServiceDesc,
 	} {
 		for _, m := range desc.Methods {
