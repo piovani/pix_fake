@@ -88,7 +88,7 @@ for site in "spi-qr:99000002:spi" "wallet-qr:99000001:wallet"; do
   cat "$PKI_DIR/certs/$name.pem" "$PKI_DIR/intermediate.pem" >"$PKI_DIR/$name-chain.pem"
   chmod 644 "$PKI_DIR/keys/$name.key"
 done
-for signer in wallet:99000001 alfa:99000002 beta:99000003; do
+for signer in wallet:99000001 alfa:99000002 beta:99000003 gama:99000004; do
   IFS=: read -r name ispb <<<"$signer"
   if [ ! -f "$PKI_DIR/certs/$name-jws.pem" ]; then
     pki issue --name "$name-jws" --type jws --ispb "$ispb" --sisbacen 1 --env "$STA_ENV" --legal-name "PSP $name"

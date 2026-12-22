@@ -63,7 +63,7 @@ func newEnv(t *testing.T) *env {
 	auto.SetClock(func() time.Time { return now })
 	proc := pix.NewProcessor(svc, store, participants, automatic.Responder{Automatic: auto, Next: pix.AccountResponder{Accounts: store}}, log)
 	proc.SetClock(func() time.Time { return now })
-	proc.Automatic, proc.OnSettled = auto, auto.OnSettled
+	proc.Automatic, proc.OnSettled, proc.OnRejected = auto, auto.OnSettled, auto.OnRejected
 	svc.SetHandler(proc)
 	return &env{t: t, store: store, svc: svc, auto: auto}
 }

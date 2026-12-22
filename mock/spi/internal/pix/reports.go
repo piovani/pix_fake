@@ -164,8 +164,8 @@ func (p *Processor) checkReported(ctx context.Context, tx iso.TrackedTx, sender 
 	switch {
 	case !ispbPattern.MatchString(payer) || !ispbPattern.MatchString(payee):
 		return zero, reject("ED05", "invalid participant ISPB")
-	case payer != sender:
-		return zero, reject("RC09", "the payer's participant is not the sender")
+	case p.participants.Direct(payer) != sender:
+		return zero, reject("RC09", "the payer's participant is neither the sender nor settles through it")
 	case !p.participants.Known(payer):
 		return zero, reject("RC09", "payer participant is not registered")
 	case !p.participants.Known(payee):
@@ -174,9 +174,8 @@ func (p *Processor) checkReported(ctx context.Context, tx iso.TrackedTx, sender 
 		return zero, reject("ED05", "scenario BOK1 needs the same participant on both sides")
 	case tx.PmtScnro.Prtry == "BOK2" && payer == payee:
 		return zero, reject("ED05", "scenario BOK2 needs different participants")
-	case tx.PmtScnro.Prtry == "BOK2":
-		// Every participant of the mock settles for itself, so a payment between two of them is an
-		// external transfer: it has to go through the SPI.
+	case tx.PmtScnro.Prtry == "BOK2" && p.participants.Direct(payee) != sender:
+		// Only participants that settle in the same account can move money outside the SPI.
 		return zero, reject("AG01", "payments between participants that do not settle together go through the SPI")
 	}
 
