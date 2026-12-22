@@ -91,7 +91,7 @@ func main() {
 	if tc != nil {
 		creds = credentials.NewTLS(tc)
 	}
-	conn, err := grpc.NewClient(cfg.Wallet, grpc.WithTransportCredentials(creds),
+	conn, err := grpc.NewClient(cfg.Wallet, grpc.WithTransportCredentials(creds), grpc.WithDisableServiceConfig(),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()))
 	if err != nil {
 		slog.Error("wallet client", "err", err)

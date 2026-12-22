@@ -34,6 +34,7 @@ import (
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixapi"
 	"pixfake/wallet/internal/pixkey"
+	"pixfake/wallet/internal/platform/clock"
 	"pixfake/wallet/internal/platform/config"
 	"pixfake/wallet/internal/platform/db"
 	"pixfake/wallet/internal/platform/telemetry"
@@ -75,6 +76,10 @@ func main() {
 		os.Exit(1)
 	}
 	defer pool.Close()
+	if err := clock.Start(context.Background(), pool, cfg.ClockControl, cfg.ClockOffset); err != nil {
+		log.Error("clock", "err", err)
+		os.Exit(1)
+	}
 
 	lis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {
@@ -182,6 +187,9 @@ func main() {
 	grpcapi.RegisterSchedules(srv, schedules)
 	grpcapi.RegisterContacts(srv, contact.New(contact.NewPostgres(pool), cfg.MaxContacts))
 	grpcapi.RegisterAutomatic(srv, auto)
+	if cfg.ClockControl {
+		grpcapi.RegisterClock(srv, func(ctx context.Context, d time.Duration) error { return clock.Save(ctx, pool, d) })
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

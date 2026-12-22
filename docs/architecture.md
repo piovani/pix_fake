@@ -369,3 +369,32 @@ account (kind COMPANY when `tax_id` has 14 digits, else PERSON) and one `OWNER` 
 **Joint accounts and the seed.** The seed adds the joint account of Ana and Bruno (two owners, `0001/00456789`) and Eduarda, a delegate of the
 bakery with a ceiling of R$ 500,00 per payment, beside the three accounts that exist. `seed.Customers` runs after `seed.Run`
 and is idempotent. The existing three accounts keep the customers the migration made for them (same id as the account).
+
+## Controlled time (phase 25)
+
+Deadlines are tested by moving the clock, not by waiting. Every process runs on the real clock plus an offset, so time
+still passes after a move.
+
+| Process | How its clock is moved |
+|---------|------------------------|
+| DICT and SPI mocks | `POST /mock/clock` with `{"offset": "24h"}` or `{"instant": "2027-01-02T22:00:00Z"}`, `DELETE` to go back, `GET` to read; `POST /mock/reset` puts it back too |
+| Wallet `cmd/api` and `cmd/worker` | the offset in the `clock_offset` table, read every 200 ms: `go run ./cmd/clock set 24h`, the operator-only `ClockService`, or `WALLET_CLOCK_OFFSET` at startup |
+
+The wallet has its own clock and does not read the mocks': **move the three together**. The SPI refuses a payment whose
+`EndToEndId` is too far from its own time, so a wallet moved alone cannot pay through it.
+
+The wallet's clock can only move with `WALLET_CLOCK_CONTROL=true`, off by default and for development: without it
+`ClockService` is not served, `cmd/clock` refuses, and `WALLET_CLOCK_OFFSET` stops the process from starting.
+
+| Deadline | What sees the controlled time |
+|----------|-------------------------------|
+| SPI payment timeout | the SPI mock compares the order's age with its clock |
+| Charge due dates and expiry | the wallet's `cob`, and the SPI mock's `charge` for other banks' codes |
+| Claim resolution and completion | the DICT mock; the wallet's "lapsed" check |
+| MED reports, refunds and recoveries | the DICT mock's deadlines; the wallet's retry ages |
+| Scheduled payments and Pix Automático | the wallet worker's sweeps: what is due today on the controlled clock |
+| Night and daily limits, limit increases, velocity, risk | the wallet's ledger and payment services |
+
+**Stays real:** certificates, signatures and CRLs, access tokens, request timeouts, how often the worker runs, and the
+`DEFAULT now()` columns (the audit trail, ledger entry dates), so a moved clock does not rewrite when something was
+really recorded. A forward jump ages everything at once: sweeps of stale reservations and unsent payments act sooner.

@@ -9,6 +9,7 @@
 //	GET    /mock/messages[?participant=&direction=in|out&limit=] the messages, with their XML
 //	POST   /mock/inbound/payments               a simulated bank pays an account of another participant
 //	POST   /mock/inbound/returns                a simulated bank returns a payment it received
+//	GET|POST|DELETE /mock/clock                 reads, moves ({"offset":"24h"} or {"instant":...}) or restores the clock
 //	POST   /mock/reset                          clears messages, payments and reports (accounts stay)
 //	GET    /mock/faults, POST /mock/faults, DELETE /mock/faults[/{id}]   make the API answer 429/503 or late
 package control
@@ -23,6 +24,7 @@ import (
 	"strconv"
 	"time"
 
+	"pixfake/mock/spi/internal/clock"
 	"pixfake/mock/spi/internal/fault"
 	"pixfake/mock/spi/internal/iso"
 	"pixfake/mock/spi/internal/pix"
@@ -54,7 +56,7 @@ func New(svc *spi.Service, store Backend, participants pix.Participants, faults 
 	if faults == nil {
 		faults = &fault.Set{}
 	}
-	return &Control{Svc: svc, Store: store, Participants: participants, Faults: faults, Now: time.Now}
+	return &Control{Svc: svc, Store: store, Participants: participants, Faults: faults, Now: clock.Now}
 }
 
 // Handler returns the routes, all under /mock/.
@@ -68,6 +70,9 @@ func (c *Control) Handler() http.Handler {
 	mux.HandleFunc("POST /mock/inbound/payments", c.inboundPayment)
 	mux.HandleFunc("POST /mock/inbound/returns", c.inboundReturn)
 	mux.HandleFunc("POST /mock/reset", c.reset)
+	mux.HandleFunc("GET /mock/clock", clock.Handler)
+	mux.HandleFunc("POST /mock/clock", clock.Handler)
+	mux.HandleFunc("DELETE /mock/clock", clock.Handler)
 	mux.HandleFunc("GET /mock/faults", c.listFaults)
 	mux.HandleFunc("POST /mock/faults", c.addFault)
 	mux.HandleFunc("DELETE /mock/faults", c.clearFaults)
@@ -258,6 +263,7 @@ func (c *Control) messages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Control) reset(w http.ResponseWriter, r *http.Request) {
+	clock.Set(0)
 	if err := c.Store.Reset(r.Context()); err != nil {
 		internal(w, err)
 		return

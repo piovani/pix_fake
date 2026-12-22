@@ -3,6 +3,7 @@ package spi
 import (
 	"context"
 	"fmt"
+	"pixfake/mock/spi/internal/clock"
 	"strconv"
 	"sync"
 	"time"
@@ -31,7 +32,7 @@ type Service struct {
 // NewService creates the service. pollWait is how long a read waits for a message
 // before answering that there is none (long polling).
 func NewService(store Store, pollWait time.Duration) *Service {
-	return &Service{store: store, pollWait: pollWait, notify: newNotifier(), now: time.Now}
+	return &Service{store: store, pollWait: pollWait, notify: newNotifier(), now: clock.Now}
 }
 
 // SetHandler sets what processes the received messages. Call it before serving requests.

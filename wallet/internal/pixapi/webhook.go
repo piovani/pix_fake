@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"pixfake/wallet/internal/payment"
+	"pixfake/wallet/internal/platform/clock"
 	"pixfake/wallet/internal/webhook"
 )
 
@@ -104,7 +105,7 @@ func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request, accountID 
 		q.Set("inicio", time.Unix(0, 0).UTC().Format(time.RFC3339))
 	}
 	if q.Get("fim") == "" {
-		q.Set("fim", time.Now().Add(time.Minute).UTC().Format(time.RFC3339))
+		q.Set("fim", clock.Now().Add(time.Minute).UTC().Format(time.RFC3339))
 	}
 	p, ok := parseRange(w, q, "WebhookConsultaInvalida")
 	if !ok {

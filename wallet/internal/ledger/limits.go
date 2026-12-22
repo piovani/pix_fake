@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"pixfake/wallet/internal/platform/audit"
+	"pixfake/wallet/internal/platform/clock"
 	"pixfake/wallet/internal/platform/db"
 )
 
@@ -79,7 +80,7 @@ func (l *Ledger) clock() time.Time {
 	if l.now != nil {
 		return l.now()
 	}
-	return time.Now()
+	return clock.Now()
 }
 
 // Spend marks a reservation or a transfer as money the holder sends, which the limits apply to. Returns and refunds are

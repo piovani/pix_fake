@@ -17,6 +17,7 @@ import (
 	_ "time/tzdata" // the dates of the Pix are days in Brasília
 
 	"pixfake/mock/spi/internal/charge"
+	"pixfake/mock/spi/internal/clock"
 	"pixfake/mock/spi/internal/iso"
 	"pixfake/mock/spi/internal/pix"
 	"pixfake/mock/spi/internal/spi"
@@ -146,7 +147,7 @@ func New(svc *spi.Service, store Store, accounts pix.AccountStore, participants 
 	if err != nil {
 		panic(err) // embedded by time/tzdata
 	}
-	return &Service{svc: svc, store: store, accounts: accounts, participants: participants, log: log, loc: loc, now: time.Now}
+	return &Service{svc: svc, store: store, accounts: accounts, participants: participants, log: log, loc: loc, now: clock.Now}
 }
 
 // SetClock replaces the clock, for tests.

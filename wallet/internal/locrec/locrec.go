@@ -16,6 +16,7 @@ import (
 	"pixfake/wallet/internal/brcode"
 	"pixfake/wallet/internal/cob"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/clock"
 )
 
 var (
@@ -71,7 +72,7 @@ type Service struct {
 }
 
 func New(store Store, recs Recurrences, charges Charges, signer Signer, host, city, ispb string) *Service {
-	return &Service{store: store, recs: recs, charges: charges, signer: signer, host: host, city: city, ispb: ispb, now: time.Now}
+	return &Service{store: store, recs: recs, charges: charges, signer: signer, host: host, city: city, ispb: ispb, now: clock.Now}
 }
 
 // URL is the address of a location as a BR Code takes it, without the protocol.

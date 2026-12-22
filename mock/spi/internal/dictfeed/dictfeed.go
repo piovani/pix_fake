@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"pixfake/mock/spi/internal/clock"
 	"pixfake/mock/spi/internal/pix"
 )
 
@@ -48,7 +49,7 @@ type Feed struct {
 func New(dictURL string, store pix.NotificationStore, log *slog.Logger) *Feed {
 	return &Feed{
 		url: strings.TrimRight(dictURL, "/") + "/mock/transactions", store: store,
-		client: &http.Client{Timeout: 10 * time.Second}, log: log, now: time.Now,
+		client: &http.Client{Timeout: 10 * time.Second}, log: log, now: clock.Now,
 	}
 }
 

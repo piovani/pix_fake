@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"pixfake/mock/spi/internal/clock"
 	"pixfake/mock/spi/internal/pix"
 )
 
@@ -125,7 +126,7 @@ type Service struct {
 // scheme, as the manual asks.
 func New(store Store, accounts pix.AccountStore, participants pix.Participants, base string) *Service {
 	return &Service{
-		store: store, accounts: accounts, participants: participants, base: strings.TrimSuffix(base, "/"), now: time.Now,
+		store: store, accounts: accounts, participants: participants, base: strings.TrimSuffix(base, "/"), now: clock.Now,
 		keys: map[string]*signer{},
 	}
 }

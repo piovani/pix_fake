@@ -85,6 +85,8 @@ type Config struct {
 	MaxContacts        int                // per account
 	Limits             ledger.LimitPolicy // what an account that chose nothing may send
 	Risk               risk.Policy
+	ClockControl       bool   // development only: the clock can be moved
+	ClockOffset        string // where it starts
 	ScheduleEvery      time.Duration
 	ScheduleRunAt      string
 	ScheduleAllowToday bool
@@ -153,7 +155,9 @@ func Load() Config {
 		PayerMunicipality: env("WALLET_PAYER_MUNICIPALITY", "3550308"),
 		CobVAllowPastDue:  os.Getenv("WALLET_COBV_ALLOW_PAST_DUE") == "true",
 
-		MaxContacts: count("WALLET_MAX_CONTACTS", 200),
+		MaxContacts:  count("WALLET_MAX_CONTACTS", 200),
+		ClockControl: os.Getenv("WALLET_CLOCK_CONTROL") == "true",
+		ClockOffset:  os.Getenv("WALLET_CLOCK_OFFSET"),
 		Risk: risk.Policy{
 			FraudMarkers: count("WALLET_RISK_FRAUD_MARKERS", 1), Reporters: count("WALLET_RISK_REPORTERS", 3),
 			NewKeyAge:        duration("WALLET_RISK_NEW_KEY_AGE", 7*24*time.Hour),

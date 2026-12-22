@@ -42,6 +42,8 @@ fi
 
 # webhooks may point at a receiver on this machine
 export WALLET_WEBHOOK_ALLOW_HTTP=true WALLET_WEBHOOK_ALLOW_PRIVATE=true
+# scenarios move the clock to make deadlines come
+export WALLET_CLOCK_CONTROL=true
 
 (cd "$ROOT/wallet" && go build -o "$BIN/api" ./cmd/api && go build -o "$BIN/worker" ./cmd/worker)
 (cd "$ROOT/simulator" && go build -o "$BIN/simulator" .)

@@ -20,6 +20,7 @@ import (
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/clock"
 	"pixfake/wallet/internal/schedule"
 )
 
@@ -194,7 +195,7 @@ func New(accounts Accounts, schedules Schedules, payments Payments, bank Bank, s
 	}
 	return &Service{
 		accounts: accounts, schedules: schedules, payments: payments, bank: bank, store: store, ispb: ispb,
-		city: pix.DefaultMunicipality, retries: DefaultRetries, retryEvery: DefaultRetryEvery, loc: loc, now: time.Now,
+		city: pix.DefaultMunicipality, retries: DefaultRetries, retryEvery: DefaultRetryEvery, loc: loc, now: clock.Now,
 	}
 }
 

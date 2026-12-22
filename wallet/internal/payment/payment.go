@@ -10,6 +10,7 @@ import (
 
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/clock"
 	"pixfake/wallet/internal/risk"
 )
 
@@ -244,7 +245,7 @@ type Service struct {
 func New(accounts Accounts, keys Keys, dict Directory, bank Bank, store Store, ispb string) *Service {
 	return &Service{
 		accounts: accounts, keys: keys, dict: dict, bank: bank, store: store, ispb: ispb, city: DefaultCity,
-		codMun: pix.DefaultMunicipality, now: time.Now, withdrawalDay: DefaultWithdrawalDayLimit,
+		codMun: pix.DefaultMunicipality, now: clock.Now, withdrawalDay: DefaultWithdrawalDayLimit,
 		withdrawalNight: DefaultWithdrawalNightLimit,
 	}
 }

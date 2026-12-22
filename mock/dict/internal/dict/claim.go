@@ -3,6 +3,7 @@ package dict
 import (
 	"context"
 	"errors"
+	"pixfake/mock/dict/internal/clock"
 	"slices"
 	"time"
 )
@@ -118,7 +119,7 @@ type ClaimService struct {
 
 func NewClaimService(repo ClaimRepository) *ClaimService {
 	return &ClaimService{repo: repo, resolution: DefaultResolutionPeriod, completion: DefaultCompletionPeriod,
-		now: time.Now, newID: NewEVP}
+		now: clock.Now, newID: NewEVP}
 }
 
 // WithPeriods shortens or stretches the deadlines; zero keeps the default.
