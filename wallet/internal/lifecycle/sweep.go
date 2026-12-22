@@ -47,7 +47,8 @@ type step struct {
 var steps = []step{
 	{table: "contacts", short: true, sql: `DELETE FROM contacts WHERE account_id IN ` + closedAccounts("$1")},
 	{table: "webhooks", short: true, sql: `DELETE FROM webhooks WHERE account_id IN ` + closedAccounts("$1")},
-	{table: "notification_outbox", short: true, sql: `DELETE FROM notification_outbox WHERE created_at < $1`},
+	{table: "notification_outbox", short: true, sql: `DELETE FROM notification_outbox
+		WHERE created_at < $1 AND (sent_at IS NOT NULL OR failed_at IS NOT NULL)`},
 	{table: "openfinance_initiations", sql: `UPDATE openfinance_initiations SET creditor = '{}', payer_tax_id = '', key = '', description = ''
 		WHERE created_at < $1 AND (creditor <> '{}' OR payer_tax_id <> '' OR key <> '' OR description <> '')`},
 	{table: "pix_keys", sql: `DELETE FROM pix_keys WHERE account_id IN ` + closedAccounts("$1")},
