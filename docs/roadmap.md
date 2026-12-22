@@ -67,12 +67,12 @@ flowchart LR
 | 24 | Payer risk signals: fraud markers, statistics, velocity | Planned |
 | 25 | Time control and a scenario library | Planned |
 | 26 | API Pix conformance to the official OpenAPI, and a client kit | Planned |
-| 27 | Customers and accounts model (before phase 8) | Planned |
+| 27 | Customers and accounts model (before phase 8) | Done |
 | 28 | Back office: MED queue and operations | Planned |
 | 29 | Data lifecycle (LGPD): retention, export, anonymization | Planned |
 | 30 | Performance baseline | Planned |
 | 31 | Release engineering: images, versions, SBOM | Planned |
-| 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | Planned |
+| 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | In progress (32.1 to 32.6 and 32.9 done) |
 
 Phase 17 is the notification mock; the numbers 18 and up were chosen to not collide with it. Phases 18 to 32 are independent of each other and of phases 7 to 16, with these
 exceptions: 21 after 20, 24 after 18, 26 after 10, 28 and 29 after 22. Phase 32 comes **before phase 8** and takes over
@@ -517,7 +517,7 @@ the wallet against it. After phase 10, so webhooks and devolutions are in the ch
   with `curl` and `grpcurl` for each flow of the integration guide), kept running by a CI job that runs them against
   `make up`. Done when: the job is green and a broken example fails it.
 
-## Phase 27: Customers and accounts model (planned)
+## Phase 27: Customers and accounts model (done)
 
 The wallet has accounts that carry the holder (`holder_name`, `tax_id` in `accounts`). There is no customer, so no one
 person with two accounts, no joint account and no company with people allowed to act for it. Phase 8 needs this to say
@@ -604,7 +604,7 @@ published. This matters when other teams run the mocks as their own test environ
 - [ ] **31.4 Consumer guide.** In the integration guide, how another project runs only the mocks from the published
   images with the seed and the control API. Done when: the commands in it were run from an empty folder.
 
-## Phase 32: Simulated PKI, production-like certificates (planned)
+## Phase 32: Simulated PKI, production-like certificates (in progress)
 
 Production Pix is secured in three layers: **mTLS** over the RSFN, **XMLDSig** on the SPI and DICT messages, and
 **ICP-Brasil certificates in the SPB standard, one per purpose**. This project does none of it: the caller is a header or
