@@ -262,6 +262,7 @@ account (or another branch) is `AC03`, a holder document that differs from the a
 | Wallet `99000001` | `00123456` `CACC`, `00234567` `SVGS`, `00345678` `CACC` | Ana Souza, Bruno Lima, Padaria Pão Quente | the wallet decides |
 | Banco Alfa `99000002` | `00456789` `CACC` | Carlos Mendes | accepts |
 | Banco Beta `99000003` | `00567890` `TRAN`, `00678901` `CACC` | Daniela Rocha, Mercadinho do Zé | accepts |
+| Banco Gama `99000004` (indirect) | `00789012` `CACC` | Paula Gomes | accepts |
 | Banco Alfa | `00900001` `CACC` | Eduardo Teixeira | `AC07` (closed) |
 | Banco Alfa | `00900002` `SVGS` | Fernanda Alves | `AC06` (blocked) |
 | Banco Beta | `00900003` `TRAN` | Gustavo Pires | never answers: `AB03` after the timeout |
@@ -312,6 +313,14 @@ hits them as well. `/mock/` and `/healthz` are never affected.
   `MsgId` repeats aren't checked.
 - PI accounts: no liquidity transfers from the STR, no remuneration, no minimum operating balance, no statement of
   entries (`camt.052`, `camt.054`).
+
+## Direct and indirect participants (phase 14)
+
+`GET /mock/pi-accounts` lists the direct ones: the wallet (`99000001`), Banco Alfa (`99000002`) and Banco Beta
+(`99000003`). Banco Gama (`99000004`) is indirect and settles through Banco Alfa, as in the flows of the manual
+(Fluxos, 3.2 to 3.4): it has no PI account and no connection to the SPI. Banco Alfa sends its orders and returns and
+receives its statuses, and the money moves in Banco Alfa's account. Between an indirect participant and the one that
+settles for it, nothing moves and no funds are needed. Pix Automático with an indirect participant is not simulated.
 
 ## PI accounts (Conta PI, phase 13)
 

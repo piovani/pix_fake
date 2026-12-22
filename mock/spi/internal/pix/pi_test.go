@@ -2,6 +2,8 @@ package pix_test
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,14 +30,14 @@ func balanceRequest(owner, day string) []byte {
 
 func (e *env) setBalance(ispb string, cents int64) {
 	e.t.Helper()
-	if err := e.store.SetPIBalance(context.Background(), ispb, cents); err != nil {
+	if err := e.store.SetPIBalance(context.Background(), ispb, pix.DefaultParticipants().Members(ispb), cents); err != nil {
 		e.t.Fatal(err)
 	}
 }
 
 func (e *env) position(ispb string) pix.PIPosition {
 	e.t.Helper()
-	p, err := e.store.PIPosition(context.Background(), ispb, time.Time{})
+	p, err := e.store.PIPosition(context.Background(), ispb, pix.DefaultParticipants().Members(ispb), time.Time{})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -131,5 +133,54 @@ func TestBalanceRequestsRefused(t *testing.T) {
 	e.send(wallet, balanceRequest(wallet, e.clock.AddDate(0, 0, -1).Format(time.DateOnly)))
 	if got := e.read(wallet); len(got) != 1 {
 		t.Fatalf("a past day: %d messages", len(got))
+	}
+}
+
+// An indirect participant has no account and no connection: its direct one sends and answers for it, and settles.
+func TestIndirectParticipantSettlesThroughItsDirectOne(t *testing.T) {
+	e := newEnv(t, nil)
+	const gama = "99000004"
+	// Banco Alfa as a real participant here, so that it has a queue and answers for itself
+	ps := pix.DefaultParticipants()
+	ps[alfa] = pix.Participant{ISPB: alfa, Name: "Banco Alfa"}
+	e.proc = pix.NewProcessor(e.svc, e.store, ps, pix.AccountResponder{Accounts: e.store}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	e.proc.SetClock(func() time.Time { return e.clock })
+	e.svc.SetHandler(e.proc)
+	e.setBalance(wallet, 5000)
+
+	// the wallet pays the indirect one: the order reaches the direct participant's queue, never the indirect's
+	e.sendOrder(order{sender: wallet, payee: gama, e2e: e2eA, amount: "10.00"})
+	if got := e.read(gama); len(got) != 0 {
+		t.Fatalf("an indirect participant got %d messages", len(got))
+	}
+	if got := e.read(alfa); len(got) != 1 {
+		t.Fatalf("the direct participant got %d messages", len(got))
+	}
+	// only the direct participant answers for it
+	e.send(beta, statusFrom(t, beta, e2eA, iso.StatusAcceptedByReceiver, ""))
+	if p := e.payment(e2eA); p.Status != pix.StatusPending {
+		t.Fatalf("another participant answered: %+v", p)
+	}
+	before := e.position(alfa).Total()
+	e.send(alfa, statusFrom(t, alfa, e2eA, iso.StatusAcceptedByReceiver, ""))
+	if p := e.payment(e2eA); p.Status != pix.StatusSettled || p.PayeeISPB != gama {
+		t.Fatalf("payment = %+v", p)
+	}
+	if got := e.position(alfa).Total() - before; got != 1000 {
+		t.Fatalf("the direct participant's account moved %d", got)
+	}
+}
+
+// What goes between two that settle in the same account needs no funds and moves nothing.
+func TestSameDirectParticipant(t *testing.T) {
+	e := newEnv(t, nil)
+	const gama = "99000004"
+	e.setBalance(alfa, 0)
+	e.sendOrder(order{sender: alfa, payer: gama, payee: alfa, e2e: "E99000004202611141200AAAAAAAAAAA", amount: "10.00"})
+	if p := e.position(alfa); p.Total() != 0 || p.BlockedCents != 0 {
+		t.Fatalf("position = %+v", p)
+	}
+	if got := e.read(alfa); len(got) == 0 {
+		t.Fatal("the order did not go on")
 	}
 }

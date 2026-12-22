@@ -115,7 +115,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		}
 	})
 	faults := &fault.Set{}
-	api := httpapi.New(svc, log, pool.Ping).WithParticipants(participants.Known).WithFaults(faults).WithSites(auto.Public(charges.Public()))
+	api := httpapi.New(svc, log, pool.Ping).WithParticipants(participants.Connected).WithFaults(faults).WithSites(auto.Public(charges.Public()))
 	if cfg.Control {
 		ctl := control.New(svc, repo, participants, faults)
 		ctl.Charges = charges.Control()

@@ -16,6 +16,7 @@ const (
 	WalletISPB = "99000001" // the project's wallet
 	AlfaISPB   = "99000002" // Banco Alfa (another bank)
 	BetaISPB   = "99000003" // Banco Beta (another bank)
+	GamaISPB   = "99000004" // Banco Gama (indirect participant of the SPI)
 )
 
 // Test accounts of the SPI payment scenarios. The SPI mock seed uses the same numbers.
@@ -56,6 +57,7 @@ func Entries() []dict.Entry {
 	bruno := natural(WalletISPB, "00234567", dict.AccountSavings, "11144477735", "Bruno Lima")
 	// No trade name: the wallet registers its keys without one, and the CIDs of both sides must match.
 	padaria := legal(WalletISPB, "00345678", dict.AccountChecking, "11222333000181", "Padaria Pão Quente Ltda", "")
+	paula := natural(GamaISPB, "00789012", dict.AccountChecking, "71428793860", "Paula Gomes")
 	carlos := natural(AlfaISPB, "00456789", dict.AccountChecking, "39053344705", "Carlos Mendes")
 	daniela := natural(BetaISPB, "00567890", dict.AccountTransact, "16899535009", "Daniela Rocha")
 	mercadinho := legal(BetaISPB, "00678901", dict.AccountChecking, "45678912000155", "Mercadinho do Zé ME", "Mercadinho do Ze")
@@ -91,6 +93,8 @@ func Entries() []dict.Entry {
 		carlos.key(dict.KeyCPF, "39053344705"),
 		carlos.key(dict.KeyPhone, "+5521999990003"),
 		carlos.key(dict.KeyEVP, "2b9d4e17-a3c8-4f65-8d02-7e1c6a0b5d93"),
+		// Banco Gama
+		paula.key(dict.KeyEmail, "paula.gomes@example.com"),
 		// Banco Beta
 		daniela.key(dict.KeyCPF, "16899535009"),
 		daniela.key(dict.KeyEmail, "daniela.rocha@example.com"),

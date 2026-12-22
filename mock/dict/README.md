@@ -73,6 +73,7 @@ Fixed keys from [`internal/seed/data.go`](internal/seed/data.go): fictional ISPB
 | Banco Alfa `99000002` | Carlos Mendes | `0001` / `00456789`, `CACC` | `39053344705`, `+5521999990003`, `2b9d4e17-a3c8-4f65-8d02-7e1c6a0b5d93` |
 | Banco Beta `99000003` | Daniela Rocha | `0001` / `00567890`, `TRAN` | `16899535009`, `daniela.rocha@example.com` |
 | Banco Beta `99000003` | Mercadinho do Zé ME | `0001` / `00678901`, `CACC` | `45678912000155`, `+5531999990004` |
+| Banco Gama `99000004` | Paula Gomes | `0001` / `00789012`, `CACC` | `paula.gomes@example.com` |
 | Banco Alfa `99000002` | Eduardo Teixeira | `0001` / `00900001`, `CACC` | `24681357928`, `+5521999990005` |
 | Banco Alfa `99000002` | Fernanda Alves | `0001` / `00900002`, `SVGS` | `13579246828`, `+5521999990006` |
 | Banco Beta `99000003` | Gustavo Pires | `0001` / `00900003`, `TRAN` | `86420975310`, `+5531999990007` |

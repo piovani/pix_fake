@@ -161,7 +161,7 @@ func (p *Processor) handlePacs008(ctx context.Context, sender string, m spi.Mess
 			continue
 		}
 		pay.Priority = msg.Group().PmtTpInf.SvcLvl.Proprietary
-		body, err := iso.NewPacs008(SPIISPB, pay.PayeeISPB, newMsgID(), iso.FormatTime(p.now()), msg.Group().PmtTpInf.Priority,
+		body, err := iso.NewPacs008(SPIISPB, p.participants.Direct(pay.PayeeISPB), newMsgID(), iso.FormatTime(p.now()), msg.Group().PmtTpInf.Priority,
 			pay.Priority, tx).Marshal()
 		if err != nil {
 			p.log.ErrorContext(ctx, "encode pacs.008", "end_to_end_id", e2e, "error", err)
@@ -215,7 +215,7 @@ func (p *Processor) forward(ctx context.Context, pay Payment, body []byte) {
 		}
 		return
 	}
-	if _, err := p.svc.Deliver(ctx, pay.PayeeISPB, body); err != nil {
+	if _, err := p.svc.Deliver(ctx, p.participants.Direct(pay.PayeeISPB), body); err != nil {
 		p.log.ErrorContext(ctx, "deliver order", "id", pay.ID, "error", err)
 	}
 }
@@ -246,7 +246,7 @@ func (p *Processor) handlePacs002(ctx context.Context, sender string, m spi.Mess
 			p.log.WarnContext(ctx, "ignore status: unknown payment", "sender", sender, "id", id)
 			continue
 		}
-		if pay.PayeeISPB != sender {
+		if p.participants.Direct(pay.PayeeISPB) != sender {
 			p.log.WarnContext(ctx, "ignore status: not from the receiver", "sender", sender, "id", id)
 			continue
 		}
@@ -403,6 +403,7 @@ func (p *Processor) resendOutcome(ctx context.Context, pay Payment) {
 }
 
 func (p *Processor) sendStatus(ctx context.Context, to string, st iso.TxStatus) {
+	to = p.participants.Direct(to) // an indirect participant reads nothing from the SPI
 	now := iso.FormatTime(p.now())
 	body, err := iso.NewPacs002(SPIISPB, to, newMsgID(), now, st).Marshal()
 	if err != nil {
