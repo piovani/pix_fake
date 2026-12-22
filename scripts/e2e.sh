@@ -45,6 +45,7 @@ SPI_API="$SPI_SCHEME://localhost:$SPI_PORT"
 WORK="$(mktemp -d)"
 pids=()
 cleanup() {
+  if [ -x "$WORK/wallet-ctl" ]; then "$WORK/wallet-ctl" stop api; "$WORK/wallet-ctl" stop worker; fi
   for pid in "${pids[@]:-}"; do kill "$pid" 2>/dev/null || true; done
   # a covered binary writes its counters when it exits, so wait for it
   for pid in "${pids[@]:-}"; do wait "$pid" 2>/dev/null || true; done
@@ -166,29 +167,46 @@ if [ "$rc" -eq 0 ]; then
   export WALLET_SERVER_MTLS=on WALLET_SERVER_CERT="$PKI/wallet-api-server-chain.pem" WALLET_SERVER_KEY="$PKI/keys/wallet-api-server.key" \
     WALLET_TLS_ROOTS="$PKI/root.pem" WALLET_QR_ADDR=":$WALLET_QR_PORT"
   "$WORK/wallet-seed"
-  WALLET_GRPC_ADDR=":$WALLET_PORT" WALLET_HTTP_ADDR=":$WALLET_HTTP_PORT" WALLET_PUBLIC_HOST="$QR_HOST" \
-    WALLET_QR_LOCATION_SCHEME=http DICT_BASE_URL="$DICT_API/api/v2" SPI_BASE_URL="$SPI_API/api/v1" \
-    "$WORK/wallet-api" >"$WORK/wallet.log" 2>&1 &
-  pids+=("$!")
-  for _ in $(seq 1 50); do
-    if (exec 3<>"/dev/tcp/localhost/$WALLET_PORT") 2>/dev/null; then break; fi
-    sleep 0.2
-  done
-  for port in "$WALLET_HTTP_PORT" "$WALLET_QR_PORT"; do
-    for _ in $(seq 1 50); do
-      if (exec 3<>"/dev/tcp/localhost/$port") 2>/dev/null; then break; fi
-      sleep 0.2
-    done
-  done
+  export WALLET_GRPC_ADDR=":$WALLET_PORT" WALLET_HTTP_ADDR=":$WALLET_HTTP_PORT" WALLET_PUBLIC_HOST="$QR_HOST" \
+    WALLET_QR_LOCATION_SCHEME=http DICT_BASE_URL="$DICT_API/api/v2" SPI_BASE_URL="$SPI_API/api/v1"
+  # wallet-ctl starts and kills the wallet's two processes, here and in the chaos tests
+  cat >"$WORK/wallet-ctl" <<CTL
+#!/usr/bin/env bash
+# usage: wallet-ctl start|kill|stop api|worker
+pidfile="$WORK/\$2.pid"
+log="$WORK/wallet.log"
+[ "\$2" = worker ] && log="$WORK/wallet-worker.log"
+# a covered binary only writes its counters when it is asked to stop
+hard=-9
+[ -n "${WALLET_COVERDIR:-}" ] && hard=-TERM
+case "\$1" in
+  start)
+    "$WORK/wallet-\$2" >>"\$log" 2>&1 </dev/null &
+    echo \$! >"\$pidfile"
+    if [ "\$2" = api ]; then
+      for port in $WALLET_PORT $WALLET_HTTP_PORT $WALLET_QR_PORT; do
+        for _ in \$(seq 1 50); do (exec 3<>"/dev/tcp/localhost/\$port") 2>/dev/null && break; sleep 0.2; done
+      done
+    fi ;;
+  kill | stop)
+    [ -f "\$pidfile" ] || exit 0
+    pid="\$(cat "\$pidfile")"
+    sig=-TERM
+    [ "\$1" = kill ] && sig=\$hard
+    kill \$sig "\$pid" 2>/dev/null
+    for _ in \$(seq 1 100); do kill -0 "\$pid" 2>/dev/null || break; sleep 0.1; done
+    rm -f "\$pidfile" ;;
+esac
+CTL
+  chmod +x "$WORK/wallet-ctl"
+  "$WORK/wallet-ctl" start api
   # the API has applied the migrations by now; the worker settles the payments
-  DICT_BASE_URL="$DICT_API/api/v2" SPI_BASE_URL="$SPI_API/api/v1" \
-    "$WORK/wallet-worker" >"$WORK/wallet-worker.log" 2>&1 &
-  pids+=("$!")
+  "$WORK/wallet-ctl" start worker
 
   echo "==> running the wallet end-to-end tests"
   (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="$QR_SCHEME://$QR_HOST" \
     WALLET_E2E_CERT_DIR="$PKI" WALLET_E2E_TLS_SERVER_NAME=wallet-h WALLET_E2E_DICT_URL="$DICT_API/api/v2" \
-    WALLET_E2E_SPI_URL="$SPI_API/api/v1" WALLET_E2E_DICT_ADMIN_URL="$DICT_ADMIN_URL" WALLET_E2E_SPI_ADMIN_URL="$SPI_ADMIN_URL" WALLET_E2E_BIN="$WORK" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
+    WALLET_E2E_SPI_URL="$SPI_API/api/v1" WALLET_E2E_DICT_ADMIN_URL="$DICT_ADMIN_URL" WALLET_E2E_SPI_ADMIN_URL="$SPI_ADMIN_URL" WALLET_E2E_BIN="$WORK" WALLET_E2E_CTL="$WORK/wallet-ctl" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
     go test -count=1 -v ./e2e) || rc=$?
 fi
 

@@ -65,6 +65,9 @@ func TestClaimPortabilityIn(t *testing.T) {
 	if c.GetIncoming() || c.GetStatus() != walletv1.ClaimStatus_CLAIM_STATUS_OPEN {
 		t.Fatalf("claim = %v", c)
 	}
+	if again := e.claim(t, seed.AnaID, walletv1.ClaimType_CLAIM_TYPE_PORTABILITY, walletv1.KeyType_KEY_TYPE_EMAIL, key); again.GetId() != c.GetId() {
+		t.Fatalf("claiming again = %v", again)
+	}
 	if _, err := e.bank.AcknowledgeClaim(ctx(t), c.GetId()); err != nil {
 		t.Fatal(err)
 	}

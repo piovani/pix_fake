@@ -21,7 +21,7 @@ flowchart LR
     P15 --> P16["16. Open Finance / Internacional<br/>Later"]
     P3 --> P17["17. Notification mock<br/>Later"]
     P4 --> P18["18. Payer limits<br/>Done"]
-    P4 --> P19["19. Idempotency and resilience<br/>Planned"]
+    P4 --> P19["19. Idempotency and resilience<br/>Done"]
     P4 --> P20["20. Statement, receipts, export<br/>Planned"]
     P20 --> P21["21. Contacts<br/>Planned"]
     P4 --> P22["22. Privacy and audit<br/>Planned"]
@@ -59,7 +59,7 @@ flowchart LR
 | 16 | Open Finance (PISP) and Pix Internacional | Later |
 | 17 | Notification mock: the service the wallet notifies its users through | Later |
 | 18 | Payer-side limits: night, per transaction, daily | Done |
-| 19 | Idempotency of every state-changing call and chaos tests | Planned |
+| 19 | Idempotency of every state-changing call and chaos tests | Done |
 | 20 | Statement filters, receipts and export | Planned |
 | 21 | Contacts (saved keys) | Planned |
 | 22 | Privacy (masked logs) and audit trail | Planned |
@@ -353,32 +353,36 @@ values. Nothing limits a payment today.
   and an end-to-end test `wallet/e2e/limits_test.go` for: paying above the limit fails, paying at night fails, raising
   the limit waits, lowering it is immediate.
 
-## Phase 19: Idempotency and resilience (planned)
+## Phase 19: Idempotency and resilience (done)
 
 `CreatePayment` is idempotent through the resolution (`resolution_id`, which carries the `EndToEndId`). Other
 state-changing calls may not be: a client that retries after a timeout could create two of them. And no test shows what
 happens to the money when a process dies halfway.
 
-- [ ] **19.1 [judgment] Audit.** List every RPC in `wallet/api/proto/wallet/v1/*.proto` that changes state
+- [x] **19.1 [judgment] Audit.** List every RPC in `wallet/api/proto/wallet/v1/*.proto` that changes state
   (`CreatePayment`, `ReturnPayment`, `SchedulePayment`, `ContestPayment`, `RegisterKey`, `RemoveKey`, the QR code
   creations, the schedules...) and, for each, what a repeated call does today: same result, an error, or a duplicate.
   Put the table in `wallet/README.md`. Done when: every state-changing RPC has a row, and each duplicate is a proven
   one (point to the test or write one that shows it, marked as failing until 19.2).
-- [ ] **19.2 Idempotency keys.** For the RPCs the audit marked as duplicating: an optional `idempotency_key` field in
+- [x] **19.2 Idempotency keys.** For the RPCs the audit marked as duplicating: an optional `idempotency_key` field in
   the request, and a table `idempotency_keys` (account, key, rpc, request hash, response, created) unique on
   (account, key, rpc). Same key and same request returns the stored response; same key and a different request is
   `ALREADY_EXISTS`; no key behaves as today. The worker purges rows older than a configurable TTL (default 24 h). One
   helper in `wallet/internal/platform`, used by the handlers. Done when: a test per marked RPC (repeat = same response,
   one effect), a test for the mismatch, a test for the purge.
-- [ ] **19.3 [judgment] Chaos tests.** `wallet/e2e/chaos_test.go`, on the faults the mocks already have (control API,
+- [x] **19.3 [judgment] Chaos tests.** `wallet/e2e/chaos_test.go`, on the faults the mocks already have (control API,
   see the mock READMEs) and by stopping the wallet processes. Scenarios: the SPI is down when a payment is sent; the SPI
   answers after the wallet restarted; the DICT is down while a key is resolved and while a key is registered; the API
   process is killed after the balance is reserved and before the message goes out. Each scenario ends with the same
   question: did the worker settle or release the reservation, and was the customer debited exactly once. Done when:
   every scenario passes or has a bug item in `docs/reviews/` with the reproduction.
-- [ ] **19.4 Balance invariant.** A `reports balance-check` command (in `wallet/cmd/reports`) that fails when any
+- [x] **19.4 Balance invariant.** A `reports balance-check` command (in `wallet/cmd/reports`) that fails when any
   account has negative available, a reservation without an open payment, or a payment settled without a debit. The chaos
   tests call it at the end. Done when: tests with a deliberately broken row show each of the three findings.
+
+Found by the audit: no call duplicates its effect when repeated, so 19.2 added no `idempotency_keys` table; the one
+gap, a claim opened but not noted by the wallet, is closed in `ClaimKey`. The chaos tests kill the processes around the
+message, not between the reservation and the payment row, which the orphan sweep's own tests cover.
 
 ## Phase 20: Statement filters, receipts and export (planned)
 
