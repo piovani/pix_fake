@@ -23,8 +23,11 @@ neither. `NOTIFICATION_CONTROL=off` removes the `/mock` endpoints.
 ## What the wallet sends
 
 With `WALLET_NOTIFICATION_URL` set (`make sim` and the `wallet` compose profile set it), the worker sends, on the `push`
-channel: `pix.received`, `pix.sent`, `pix.failed`, `pix.returned`, `contest.updated` and `money.blocked` (MED). The
+channel: `pix.received`, `pix.sent`, `pix.failed`, `pix.returned`, `contest.updated`, `money.blocked` (MED) and `pix.schedule_failed`
+(a scheduled Pix or Pix Automático debit that failed before any payment was created; `data` has `scheduleId`, `occurrenceId`, `amountCents`
+and `reason`, such as `INSUFFICIENT_FUNDS`). The
 database writes them to `notification_outbox` in the transaction of the event, so none is lost while the service is down;
 a send is retried with a delay that doubles up to one hour, and the id keeps it from arriving twice.
 
-The outbox is filled even without the URL: setting it later sends what is still there, up to 90 days of it.
+The outbox is filled even without the URL: setting it later sends what is still there. The retention
+sweep removes, after 90 days, only what was already sent or given up on.

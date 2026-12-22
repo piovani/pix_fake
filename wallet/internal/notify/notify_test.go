@@ -131,3 +131,33 @@ func TestSweepSurvivesTheServiceBeingDown(t *testing.T) {
 		t.Fatalf("a refused one was sent again")
 	}
 }
+
+func TestScheduleThatFailsWithoutAPaymentIsTold(t *testing.T) {
+	pool := seed(t)
+	const series, occurrence = "a0000000-0000-4000-8000-0000000000c1", "a0000000-0000-4000-8000-0000000000d1"
+	exec(t, pool, `INSERT INTO scheduled_payments (id, account_id, kind, amount_cents, frequency, created_at)
+		VALUES ($1, $2, 'KEY', 700, 'MONTHLY', now())`, series, account)
+	exec(t, pool, `INSERT INTO scheduled_occurrences (id, schedule_id, seq, due_date, amount_cents, status, updated_at)
+		VALUES ($1, $2, 1, now(), 700, 'SCHEDULED', now()),
+		(gen_random_uuid(), $2, 2, now(), 700, 'SCHEDULED', now())`, occurrence, series)
+	// postponed: still to be tried
+	exec(t, pool, `UPDATE scheduled_occurrences SET status = 'SCHEDULED', failure_reason = 'INSUFFICIENT_FUNDS' WHERE seq = 1`)
+	// failed after its payment was created: the payment tells it
+	exec(t, pool, `UPDATE scheduled_occurrences SET status = 'FAILED', payment_id = gen_random_uuid() WHERE seq = 2`)
+	if got := events(t, pool); len(got) != 0 {
+		t.Fatalf("outbox = %q", got)
+	}
+	for range 2 {
+		exec(t, pool, `UPDATE scheduled_occurrences SET status = 'FAILED' WHERE id = $1`, occurrence)
+	}
+	if got := events(t, pool); !slices.Equal(got, []string{"pix.schedule_failed FAILED"}) {
+		t.Fatalf("outbox = %q", got)
+	}
+	var told bool
+	err := pool.QueryRow(context.Background(), `SELECT account_id = $1 AND ref_id = $2 AND data = jsonb_build_object(
+		'scheduleId', $3::text, 'occurrenceId', $2::text, 'amountCents', 700, 'reason', 'INSUFFICIENT_FUNDS')
+		FROM notification_outbox`, account, occurrence, series).Scan(&told)
+	if err != nil || !told {
+		t.Fatalf("event: %v %v", told, err)
+	}
+}
