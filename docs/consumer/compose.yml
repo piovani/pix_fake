@@ -1,0 +1,65 @@
+# Only the mocks, from the published images, for another project's test environment. Copy this file to an empty folder:
+#   docker compose up -d --wait
+# Without certificates (PKI_MODE=off): the signatures and mTLS need the simulated PKI, which is made from the repository.
+name: pix-mocks
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: mock
+      POSTGRES_PASSWORD: mock
+    configs:
+      - source: databases
+        target: /docker-entrypoint-initdb.d/databases.sql
+    healthcheck:
+      # over TCP: the server that runs the init script listens only on the socket
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U mock -d spi"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  dict:
+    image: ghcr.io/piovani/pix_fake/dict:${PIX_DICT_VERSION:-latest}
+    environment:
+      DICT_DATABASE_URL: postgres://mock:mock@postgres:5432/dict?sslmode=disable
+      DICT_CONTROL: "on"
+      DICT_ADMIN_ADDR: ":9080"
+      PKI_MODE: "off"
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9080:9080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9080/healthz >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  spi:
+    image: ghcr.io/piovani/pix_fake/spi:${PIX_SPI_VERSION:-latest}
+    environment:
+      SPI_DATABASE_URL: postgres://mock:mock@postgres:5432/spi?sslmode=disable
+      SPI_CONTROL: "on"
+      SPI_ADMIN_ADDR: ":9081"
+      SPI_DICT_URL: http://dict:9080
+      PKI_MODE: "off"
+    ports:
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:9081:9081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9081/healthz >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+configs:
+  databases:
+    content: |
+      CREATE DATABASE dict;
+      CREATE DATABASE spi;
