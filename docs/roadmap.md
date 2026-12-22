@@ -751,7 +751,7 @@ as any participant does, to send its certificates and to read the Bacen's.
   when: tests sign and verify the manual's example `pacs.008`; reject it after any one changed byte, a removed
   reference, a swapped digest, a wrong signer and a wrong algorithm URI; and a fuzz test on the verifier. Then, in
   **separate commits, copy** the package into `mock/dict` and `wallet` (copy, not import), each with its own tests.
-- [ ] **32.7 SPI messages.** *Built in two parts (spec `docs/superpowers/specs/2026-12-22-spi-signatures-design.md`). Still open: the signed payment as an automated end-to-end test, which needs the PKI mode of the e2e run (32.13); it was checked by hand against the running mocks.* The wallet signs what it sends through the ICOM with its `CERTPIA` (the SPI's `Sgntr` is
+- [x] **32.7 SPI messages.** *Built (spec `docs/superpowers/specs/2026-12-22-spi-signatures-design.md`).* The wallet signs what it sends through the ICOM with its `CERTPIA` (the SPI's `Sgntr` is
   no longer empty) and verifies what it receives; `mock/spi` verifies the sender's signature and signs what it delivers
   with the simulated Bacen's signing certificate, and so do its simulated banks, each with its own key. As the Bacen
   does, the **ingress accepts the message first**; a failed signature or syntax produces an `admi.002` for the sender
@@ -766,8 +766,8 @@ as any participant does, to send its certificates and to read the Bacen's.
   certificate out gradually (a percentage of messages signed with it, raised by the control API). Participants keep
   verifying with every active Bacen certificate they know. Done when: tests for the notice, the percentage, a participant
   that has not refreshed its base failing on the new certificate, and one that has, passing on both.
-- [ ] **32.8 DICT messages.** *Built. Still open: the e2e flows with signatures on, which need the PKI mode of the e2e run
-  (32.13). As the DICT OpenAPI says, only requests that include or alter data are signed: queries are not.* The same for
+- [x] **32.8 DICT messages.** *Built. As the DICT OpenAPI says, only requests that include or alter data are signed:
+  queries are not.* The same for
   the DICT in its layout: the wallet's DICT client signs every request except queries, `mock/dict` verifies them and **signs every response**, and the wallet verifies the responses. Includes
   the MED and the reconciliation calls. Done when: the failure tests of 32.7 and the e2e flows (keys, MED,
   reconciliation) green with signatures on, and a test that a query without a signature is accepted while a
@@ -791,7 +791,8 @@ as any participant does, to send its certificates and to read the Bacen's.
 - [ ] **32.12 Failure injection.** Faults in both mocks' control APIs for: the signature removed, a digest altered, the
   content changed after signing, the wrong signer, an expired signer; and a test client in `e2e/` that sends such
   messages. Done when: each fault gets the answer 32.1 recorded and shows in the metrics.
-- [ ] **32.13 Docs, simulator and CI.** Remove the "no mTLS / no signatures" lines (`docs/architecture.md`,
+- [ ] **32.13 Docs, simulator and CI.** *CI and `make e2e` run in both modes. Still open: the default of `make up`, the
+  docs and the simulator.* Remove the "no mTLS / no signatures" lines (`docs/architecture.md`,
   `docs/integration-guide.md`, `mock/dict/README.md`, `mock/spi/README.md`, `wallet/README.md`) and replace them with how
   the simulation works and how to turn it off. The simulator shows each participant's certificates and their state, and
   can send the deactivation proposals. The "Principles" section of this file stops saying that security is simplified

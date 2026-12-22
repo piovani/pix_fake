@@ -141,6 +141,29 @@ jobs:
           path: ${{ runner.temp }}/e2e-logs/
           if-no-files-found: ignore
 
+  e2e-without-pki:
+    name: end to end with PKI_MODE=off
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache-dependency-path: "**/go.sum"
+      - run: make e2e
+        env:
+          PKI_MODE: "off"
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-logs-without-pki
+          path: ${{ runner.temp }}/e2e-logs/
+          if-no-files-found: ignore
+
   containers:
     name: containers and compose
     if: github.event_name != 'schedule'

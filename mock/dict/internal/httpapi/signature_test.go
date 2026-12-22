@@ -98,3 +98,16 @@ func TestAnAnswerThatCannotBeSignedIsNotSent(t *testing.T) {
 		t.Fatalf("%d %s", status, body)
 	}
 }
+
+func TestTheCIDFileIsAnnouncedOnTheSchemeItIsServedOn(t *testing.T) {
+	file := dict.CIDFile{ID: 7, Status: dict.FileAvailable}
+	plain := httptest.NewRequest(http.MethodGet, "http://dict/x", nil)
+	secure := httptest.NewRequest(http.MethodGet, "https://dict/x", nil)
+
+	if got := cidFileToXML(plain, file).URL; got != "http://dict/files/cids/7" {
+		t.Errorf("plain: %s", got)
+	}
+	if got := cidFileToXML(secure, file).URL; got != "https://dict/files/cids/7" {
+		t.Errorf("TLS: %s", got)
+	}
+}

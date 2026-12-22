@@ -101,6 +101,11 @@ func TestExploitD1_ForgedPacs008FromAnotherParticipantCreditsTheWallet(t *testin
 
 	status := e.postAs(t, bankAlfa, xml)
 
+	if pkiOn() {
+		// the copied signature no longer covers the content
+		e.assertUntouched(t, before)
+		return
+	}
 	if status != http.StatusCreated {
 		t.Fatalf("the SPI answered %d to a pacs.008 sent with no credential as %s", status, bankAlfa)
 	}
@@ -116,6 +121,9 @@ func TestExploitD1_ForgedPacs008FromAnotherParticipantCreditsTheWallet(t *testin
 func TestADefense_ReplayedPacs008CreditsOnce(t *testing.T) {
 	e := needSPI(t)
 	xml, forged := e.forgedPacs008(t, "2.22")
+	if pkiOn() {
+		xml = unsigned(xml) // signed again by the sender itself
+	}
 	before := e.balance(t)
 	if status := e.postAs(t, bankAlfa, xml); status != http.StatusCreated {
 		t.Fatalf("first send: %d", status)
@@ -253,12 +261,29 @@ func TestExploitD2_ForgedPacs004ReturnsAPaymentTheBankNeverReturned(t *testing.T
 
 	status := e.postAs(t, bankAlfa, xml)
 
+	if pkiOn() {
+		e.assertUntouched(t, before)
+		e.waitReturnedCents(t, kept.Id, 0)
+		return
+	}
 	if status != http.StatusCreated {
 		t.Fatalf("the SPI answered %d to a forged pacs.004", status)
 	}
 	e.waitReturnedCents(t, kept.Id, 1)
 	e.eventuallyBalance(t, before.AvailableCents+1)
 }
+
+func (e env) assertUntouched(t *testing.T, before *walletv1.GetBalanceResponse) {
+	t.Helper()
+	time.Sleep(3 * time.Second)
+	if got := e.balance(t); got.AvailableCents != before.AvailableCents {
+		t.Fatalf("a message with a broken signature moved money: %v -> %v", before, got)
+	}
+}
+
+var signatureElement = regexp.MustCompile(`(?s)<Sgntr>.*</Sgntr>`)
+
+func unsigned(xml string) string { return signatureElement.ReplaceAllString(xml, "<Sgntr></Sgntr>") }
 
 func (e env) waitReturnedCents(t *testing.T, paymentID string, want int64) {
 	t.Helper()
