@@ -12,6 +12,7 @@ import (
 
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/identity"
+	"pixfake/wallet/internal/platform/audit"
 )
 
 const ActorHeader = "x-customer-id"
@@ -127,6 +128,7 @@ func AuthorizationInterceptor(a Authorizer, owners Owners, require bool) grpc.Un
 			return next(ctx, req)
 		}
 		actor, operator, certified := actorOf(ctx)
+		ctx = audit.WithActor(ctx, actor)
 		if operator {
 			// An operator is allowed everywhere (phase 8); the call is logged with who made it.
 			slog.InfoContext(ctx, "operator call", "method", info.FullMethod, "operator", actor)

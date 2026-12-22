@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/audit"
 	"pixfake/wallet/internal/platform/db"
 )
 
@@ -164,16 +165,25 @@ func (p *Postgres) Insert(ctx context.Context, in Payment) (Payment, bool, error
 	if err != nil {
 		return Payment{}, false, err
 	}
-	stored, err := scan(p.pool.QueryRow(ctx, `
+	var stored Payment
+	err = db.InTx(ctx, p.pool, func(tx pgx.Tx) (err error) {
+		if stored, err = scan(tx.QueryRow(ctx, `
 		INSERT INTO payments (account_id, direction, type, status, amount_cents, end_to_end_id, resolution_id, reservation_id,
 			counterparty, message, created_at, finished_at, original_payment_id, return_reason, initiation, tx_id, received_key,
 			withdrawal)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT DO NOTHING
 		RETURNING `+columns,
-		in.AccountID, string(in.Direction), string(in.Type), string(in.Status), in.AmountCents, in.EndToEndID,
-		nullable(in.ResolutionID), nullable(in.ReservationID), cp, in.Message, in.CreatedAt, nullTime(in.FinishedAt),
-		nullable(in.OriginalPaymentID), in.ReturnReason, in.Initiation, in.TxID, in.ReceivedKey, withdrawal))
+			in.AccountID, string(in.Direction), string(in.Type), string(in.Status), in.AmountCents, in.EndToEndID,
+			nullable(in.ResolutionID), nullable(in.ReservationID), cp, in.Message, in.CreatedAt, nullTime(in.FinishedAt),
+			nullable(in.OriginalPaymentID), in.ReturnReason, in.Initiation, in.TxID, in.ReceivedKey, withdrawal)); err != nil {
+			return err
+		}
+		if stored.Direction != Outbound {
+			return nil
+		}
+		return auditCreated(ctx, tx, stored)
+	})
 	if errors.Is(err, pgx.ErrNoRows) { // the resolution already made a payment, or the EndToEndId already has one in this direction
 		existing, found, err := p.existingOf(ctx, in)
 		if err == nil && !found {
@@ -201,8 +211,17 @@ func nullTime(t time.Time) *time.Time {
 }
 
 func (p *Postgres) Discard(ctx context.Context, id string) error {
-	_, err := p.pool.Exec(ctx, `DELETE FROM payments WHERE id = $1 AND status = 'PENDING'`, id)
-	return err
+	return db.InTx(ctx, p.pool, func(tx pgx.Tx) error {
+		var accountID string
+		err := tx.QueryRow(ctx, `DELETE FROM payments WHERE id = $1 AND status = 'PENDING' RETURNING account_id::text`, id).Scan(&accountID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, accountID, audit.PaymentDiscarded, id, nil)
+	})
 }
 
 func (p *Postgres) one(ctx context.Context, where string, args ...any) (Payment, bool, error) {
@@ -294,8 +313,11 @@ func (p *Postgres) InsertReturn(ctx context.Context, in Payment) (Payment, bool,
 			RETURNING `+columns,
 			in.AccountID, string(in.Direction), string(in.Type), string(in.Status), in.AmountCents, in.EndToEndID,
 			nullable(in.ReservationID), cp, in.OriginalPaymentID, in.RequestID, in.ReturnReason, in.CreatedAt, in.Message, nullable(in.ClientID)))
-		created = err == nil
-		return err
+		if err != nil {
+			return err
+		}
+		created = true
+		return auditCreated(ctx, tx, stored)
 	})
 	return stored, created, err
 }
@@ -431,4 +453,9 @@ func (p *Postgres) Received(ctx context.Context, q ReceivedQuery) ([]Payment, in
 
 func (p *Postgres) ReturnsOf(ctx context.Context, originalIDs []string) ([]Payment, error) {
 	return p.many(ctx, `SELECT `+columns+` FROM payments WHERE original_payment_id = ANY($1) ORDER BY created_at, id`, originalIDs)
+}
+
+func auditCreated(ctx context.Context, tx pgx.Tx, p Payment) error {
+	return audit.Record(ctx, tx, p.AccountID, audit.PaymentCreated, p.ID,
+		map[string]any{"type": string(p.Type), "amount_cents": p.AmountCents, "end_to_end_id": p.EndToEndID})
 }

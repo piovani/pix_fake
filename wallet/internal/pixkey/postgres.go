@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/audit"
 )
 
 // Postgres is the Store in the wallet's database.
@@ -62,8 +63,18 @@ func (p *Postgres) Page(ctx context.Context, after string, limit int) ([]Key, er
 }
 
 func (p *Postgres) Delete(ctx context.Context, key string) error {
-	_, err := p.pool.Exec(ctx, `DELETE FROM pix_keys WHERE key = $1`, key)
-	return err
+	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		var accountID, keyType, requestID string
+		err := tx.QueryRow(ctx, `DELETE FROM pix_keys WHERE key = $1 RETURNING account_id::text, key_type, request_id::text`, key).
+			Scan(&accountID, &keyType, &requestID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, accountID, audit.KeyRemoved, requestID, map[string]any{"type": keyType})
+	})
 }
 
 func (p *Postgres) one(ctx context.Context, query string, arg any) (Key, bool, error) {
@@ -75,9 +86,16 @@ func (p *Postgres) one(ctx context.Context, query string, arg any) (Key, bool, e
 }
 
 func (p *Postgres) Insert(ctx context.Context, k Key) (Key, error) {
-	stored, err := scan(p.pool.QueryRow(ctx, `
+	var stored Key
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) (err error) {
+		stored, err = scan(tx.QueryRow(ctx, `
 		INSERT INTO pix_keys (key, key_type, account_id, request_id) VALUES ($1, $2, $3, $4)
 		RETURNING `+columns, k.Key, string(k.Type), k.AccountID, k.RequestID))
+		if err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, k.AccountID, audit.KeyRegistered, k.RequestID, map[string]any{"type": string(k.Type)})
+	})
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" {
 		// the same request arrived twice at once, or the key belongs to another request

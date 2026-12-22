@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"pixfake/wallet/internal/platform/audit"
 	"pixfake/wallet/internal/platform/db"
 )
 
@@ -206,13 +207,18 @@ func (l *Ledger) SetLimit(ctx context.Context, accountID string, kind LimitKind,
 				ON CONFLICT (account_id, kind) WHERE applied_at IS NULL DO UPDATE SET cents = $3,
 					effective_at = CASE WHEN limit_changes.cents = $3 THEN limit_changes.effective_at ELSE $4 END`,
 				accountID, kind, cents, l.clock().Add(l.policy.IncreaseDelay))
-			return err
+			if err != nil {
+				return err
+			}
+			return auditLimit(ctx, tx, accountID, kind, cents, true)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM limit_changes WHERE account_id = $1 AND kind = $2 AND applied_at IS NULL`, accountID, kind); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE accounts SET `+column+` = $2 WHERE id = $1`, accountID, cents)
-		return err
+		if _, err = tx.Exec(ctx, `UPDATE accounts SET `+column+` = $2 WHERE id = $1`, accountID, cents); err != nil {
+			return err
+		}
+		return auditLimit(ctx, tx, accountID, kind, cents, false)
 	})
 }
 
@@ -234,4 +240,8 @@ func (l *Ledger) ApplyLimits(ctx context.Context) (applied int, _ error) {
 		return nil
 	})
 	return applied, err
+}
+
+func auditLimit(ctx context.Context, tx pgx.Tx, accountID string, kind LimitKind, cents int64, waits bool) error {
+	return audit.Record(ctx, tx, accountID, audit.LimitChanged, string(kind), map[string]any{"cents": cents, "waits": waits})
 }

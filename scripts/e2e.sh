@@ -210,6 +210,17 @@ CTL
     go test -count=1 -v ./e2e) || rc=$?
 fi
 
+# no log may carry a tax id of the seeds in full
+ids="$(cat "$ROOT"/wallet/internal/seed/*.go "$ROOT"/mock/dict/internal/seed/*.go | grep -ohE '"([0-9]{11}|[0-9]{14})"' | tr -d '"' | sort -u)"
+if [ -z "$ids" ]; then
+  echo "no tax id found in the seeds" >&2
+  rc=1
+elif leaked="$(grep -HnwF "$ids" "$WORK"/*.log | head -5)" && [ -n "$leaked" ]; then
+  echo "==> a log has a seeded tax id in full:" >&2
+  echo "$leaked" >&2
+  rc=1
+fi
+
 if [ "$rc" -ne 0 ]; then
   echo "==> a test failed; the logs:" >&2
   tail -n 30 "$WORK/dict.log" "$WORK/spi.log" "$WORK/sta.log" "$WORK/wallet.log" "$WORK/wallet-worker.log" >&2 2>/dev/null || true
