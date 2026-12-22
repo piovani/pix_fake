@@ -209,7 +209,9 @@ and the block example has a status (`BLOCKING`) the enumeration no longer has.
 
 ## Simplifications
 
-- No XML signatures (mTLS only with `PKI_MODE=on`), no rate limiting of its own, no claims. Check digits are not verified.
+- mTLS and XML signatures only with `PKI_MODE=on`: requests that include or alter data must be signed
+  (`RequestSignatureInvalid`) and every XML answer is signed with the Bacen's certificate (`PKI_SIGN_CERT`,
+  `PKI_SIGN_KEY`). No rate limiting of its own, no claims. Check digits are not verified.
 - A key already registered is `409 ResourceConflict`; an unexpected error is `503` with `Retry-After` (the spec has no
   `500`). Deleting removes the row, so its `RequestId` can be reused.
 - MED: no `EffectiveRefundedAmount`, `RefundAccount` or `MonitorAccount`; an accepted refund is not checked against the

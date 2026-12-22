@@ -6,6 +6,7 @@ import (
 
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/platform/config"
+	"pixfake/wallet/internal/xmldsig"
 )
 
 type Clients struct {
@@ -37,7 +38,11 @@ func Setup(cfg config.Config) (Clients, error) {
 	if cfg.PIACertFile == "" || cfg.PIAKeyFile == "" {
 		return Clients{}, fmt.Errorf("channel: WALLET_PIA_CERT and WALLET_PIA_KEY are required with WALLET_PKI_MODE=on")
 	}
-	sign, err := NewSigner(cfg.PIACertFile, cfg.PIAKeyFile)
+	sign, err := NewSigner(cfg.PIACertFile, cfg.PIAKeyFile, xmldsig.SPI)
+	if err != nil {
+		return Clients{}, err
+	}
+	signDict, err := NewSigner(cfg.PIACertFile, cfg.PIAKeyFile, xmldsig.DICT)
 	if err != nil {
 		return Clients{}, err
 	}
@@ -48,7 +53,8 @@ func Setup(cfg config.Config) (Clients, error) {
 		return Clients{}, err
 	}
 	return Clients{
-		Dict:    []pix.DictOption{pix.WithTLSConfig(ch.TLSConfig(hosts["DICT_BASE_URL"]))},
+		Dict: []pix.DictOption{pix.WithTLSConfig(ch.TLSConfig(hosts["DICT_BASE_URL"])), pix.WithDictSigner(signDict),
+			pix.WithDictVerifier(bacen.VerifyDictMessage)},
 		SPI:     []pix.SPIOption{pix.WithSPITLSConfig(ch.TLSConfig(hosts["SPI_BASE_URL"])), pix.WithSPISigner(sign), pix.WithSPIVerifier(bacen.VerifyMessage)},
 		Channel: ch,
 		Bacen:   bacen,

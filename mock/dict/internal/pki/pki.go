@@ -44,10 +44,13 @@ type Config struct {
 	STAURL       string
 	STAToken     string
 	Env          string
-	Refresh      time.Duration
-	MinRefresh   time.Duration
-	Now          func() time.Time
-	Client       *http.Client
+	// SignCert and SignKey are the pair of the Bacen that signs the answers.
+	SignCert   string
+	SignKey    string
+	Refresh    time.Duration
+	MinRefresh time.Duration
+	Now        func() time.Time
+	Client     *http.Client
 }
 
 type Guard struct {
@@ -61,6 +64,7 @@ type Guard struct {
 	active  snapshot[map[string]bool]
 	mu      sync.Mutex
 	ips     map[string]*snapshot[[]netip.Prefix]
+	certs   map[string]*snapshot[[]*x509.Certificate]
 }
 
 func New(cfg Config) (*Guard, error) {
@@ -71,7 +75,8 @@ func New(cfg Config) (*Guard, error) {
 		return nil, errors.New("pki: the STA URL is required")
 	}
 	g := &Guard{cfg: cfg, roots: x509.NewCertPool(), inters: x509.NewCertPool(), now: cfg.Now, client: cfg.Client,
-		ips: map[string]*snapshot[[]netip.Prefix]{}}
+		ips:   map[string]*snapshot[[]netip.Prefix]{},
+		certs: map[string]*snapshot[[]*x509.Certificate]{}}
 	if g.now == nil {
 		g.now = time.Now
 	}
@@ -92,6 +97,9 @@ func New(cfg Config) (*Guard, error) {
 	var err error
 	if g.server, err = tls.LoadX509KeyPair(cfg.ServerCert, cfg.ServerKey); err != nil {
 		return nil, fmt.Errorf("pki: server certificate: %w", err)
+	}
+	if _, _, err := g.signingPair(); err != nil {
+		return nil, err
 	}
 	g.active.fetch = g.fetchActive
 	return g, nil

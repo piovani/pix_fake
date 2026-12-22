@@ -1,7 +1,9 @@
 package channel
 
 import (
+	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"path/filepath"
@@ -18,7 +20,7 @@ func signedByBacen(t *testing.T) (doc, bacenPEM []byte) {
 	dir := t.TempDir()
 	certFile, keyFile := filepath.Join(dir, "bc.pem"), filepath.Join(dir, "bc.key")
 	cert := writeSigningPair(t, certFile, keyFile)
-	sign, err := NewSigner(certFile, keyFile)
+	sign, err := NewSigner(certFile, keyFile, xmldsig.SPI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,5 +146,29 @@ func TestBacenRefusesChangedContentAndAChannelCertificate(t *testing.T) {
 	_, channelCert := w.ca.leaf(t, leafOptions{host: "dict"})
 	if signsMessages(channelCert) {
 		t.Fatal("a channel certificate is taken as a signer")
+	}
+}
+
+func TestVerifyDictMessage(t *testing.T) {
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "bc.pem"), filepath.Join(dir, "bc.key")
+	cert := writeSigningPair(t, certFile, keyFile)
+	sign, err := NewSigner(certFile, keyFile, xmldsig.DICT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := sign([]byte("<GetEntryResponse><Key>a</Key></GetEntryResponse>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := NewBacen("http://unused", nil, time.Hour, nil)
+	b.signing, b.fetched = []*x509.Certificate{cert}, time.Now()
+
+	if err := b.VerifyDictMessage(context.Background(), doc); err != nil {
+		t.Fatal(err)
+	}
+	forged := bytes.Replace(doc, []byte("<Key>a</Key>"), []byte("<Key>b</Key>"), 1)
+	if err := b.VerifyDictMessage(context.Background(), forged); !errors.Is(err, xmldsig.ErrDigest) {
+		t.Fatalf("forged answer: %v", err)
 	}
 }

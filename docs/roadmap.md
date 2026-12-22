@@ -766,11 +766,12 @@ as any participant does, to send its certificates and to read the Bacen's.
   certificate out gradually (a percentage of messages signed with it, raised by the control API). Participants keep
   verifying with every active Bacen certificate they know. Done when: tests for the notice, the percentage, a participant
   that has not refreshed its base failing on the new certificate, and one that has, passing on both.
-- [ ] **32.8 DICT messages.** The same for the DICT in its layout: the wallet's DICT client signs every request except
-  key lookups, `mock/dict` verifies them and **signs every response**, and the wallet verifies the responses. Includes
+- [ ] **32.8 DICT messages.** *Built. Still open: the e2e flows with signatures on, which need the PKI mode of the e2e run
+  (32.13). As the DICT OpenAPI says, only requests that include or alter data are signed: queries are not.* The same for
+  the DICT in its layout: the wallet's DICT client signs every request except queries, `mock/dict` verifies them and **signs every response**, and the wallet verifies the responses. Includes
   the MED and the reconciliation calls. Done when: the failure tests of 32.7 and the e2e flows (keys, MED,
-  reconciliation) green with signatures on, and a test that a key lookup without a signature is accepted while any
-  other request without one is refused.
+  reconciliation) green with signatures on, and a test that a query without a signature is accepted while a
+  request that changes data without one is refused.
 - [x] **32.9 The wallet's client side.** The HTTP clients of the wallet present its `CERTPIC` and check the server as
   the manual says: the chain, the expected host name from config, not expired, accepting **more than one** active Bacen
   certificate. Keys and certificates come from files (paths in config) and are reloaded without a restart when a file

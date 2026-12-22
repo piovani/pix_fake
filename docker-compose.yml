@@ -61,6 +61,8 @@ services:
       PKI_INTERMEDIATE: /pki/intermediate.pem
       PKI_SERVER_CERT: /pki/dict-server-chain.pem
       PKI_SERVER_KEY: /pki/keys/dict-server.key
+      PKI_SIGN_CERT: /pki/certs/bc-sign.pem
+      PKI_SIGN_KEY: /pki/keys/bc-sign.key
       STA_URL: http://sta:8082
       STA_TOKEN: dev-proponent
       STA_ENV: ${STA_ENV:-t}

@@ -10,9 +10,9 @@ import (
 	"pixfake/wallet/internal/xmldsig"
 )
 
-// NewSigner signs SPI messages with the wallet's CERTPIA. The files are read at each signature, so a renewed pair
+// NewSigner signs SPI or DICT messages, according to the layout, with the wallet's CERTPIA. The files are read at each signature, so a renewed pair
 // takes effect without a restart.
-func NewSigner(certFile, keyFile string) (func([]byte) ([]byte, error), error) {
+func NewSigner(certFile, keyFile string, layout xmldsig.Layout) (func([]byte) ([]byte, error), error) {
 	load := func() (*rsa.PrivateKey, *x509.Certificate, error) {
 		pair, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
@@ -33,6 +33,6 @@ func NewSigner(certFile, keyFile string) (func([]byte) ([]byte, error), error) {
 		if err != nil {
 			return nil, err
 		}
-		return xmldsig.Sign(doc, xmldsig.SPI, key, cert)
+		return xmldsig.Sign(doc, layout, key, cert)
 	}, nil
 }

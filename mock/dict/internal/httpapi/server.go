@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -33,6 +34,7 @@ type Server struct {
 	faults *fault.Set
 	extra  http.Handler // the control API, mounted under /mock/
 	auth   Authenticator
+	sig    Signatures
 }
 
 type Authenticator interface {
@@ -41,6 +43,17 @@ type Authenticator interface {
 
 func (s *Server) WithAuth(a Authenticator) *Server {
 	s.auth = a
+	return s
+}
+
+// Signatures checks what a participant signed and signs what the DICT answers.
+type Signatures interface {
+	VerifyMessage(ispb string, doc []byte) error
+	SignResponse(doc []byte) ([]byte, error)
+}
+
+func (s *Server) WithSignatures(sig Signatures) *Server {
+	s.sig = sig
 	return s
 }
 
@@ -176,6 +189,12 @@ func (s *Server) api(fn handlerFunc) http.Handler {
 			})
 			return
 		}
+		if s.sig != nil && changesData(r) {
+			if err := s.verifySignature(r, caller); err != nil {
+				s.writeError(w, r, &dict.Error{Kind: dict.KindSignatureInvalid, Detail: "Request signature not accepted: " + err.Error()})
+				return
+			}
+		}
 		status, body, err := fn(r, caller)
 		if err != nil {
 			s.writeError(w, r, err)
@@ -183,6 +202,21 @@ func (s *Server) api(fn handlerFunc) http.Handler {
 		}
 		s.writeXML(w, status, "application/xml", body)
 	})
+}
+
+// changesData tells a request that includes or alters data, which must be signed, from a query, which need not be. The
+// key check is a query sent as a POST.
+func changesData(r *http.Request) bool {
+	return r.Method != http.MethodGet && r.Method != http.MethodHead && r.URL.Path != BasePath+"/keys/check"
+}
+
+func (s *Server) verifySignature(r *http.Request, caller string) error {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+	if err != nil {
+		return err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	return s.sig.VerifyMessage(caller, raw)
 }
 
 func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
@@ -203,11 +237,18 @@ func (s *Server) writeXML(w http.ResponseWriter, status int, contentType string,
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	doc := append([]byte(xml.Header), out...)
+	if s.sig != nil {
+		if doc, err = s.sig.SignResponse(doc); err != nil {
+			s.log.Error("sign response", "error", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, xml.Header)
-	_, _ = w.Write(out)
+	_, _ = w.Write(doc)
 }
 
 func decodeXML(r *http.Request, v any) error {

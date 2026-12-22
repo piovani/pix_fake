@@ -48,7 +48,7 @@ func TestSignerUsesThePairThatIsOnDiskNow(t *testing.T) {
 	dir := t.TempDir()
 	certFile, keyFile := filepath.Join(dir, "pia.pem"), filepath.Join(dir, "pia.key")
 	writeSigningPair(t, certFile, keyFile)
-	sign, err := NewSigner(certFile, keyFile)
+	sign, err := NewSigner(certFile, keyFile, xmldsig.SPI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestSignerRefusesToStartWithoutAUsablePair(t *testing.T) {
 		"not RSA":  {w.certFile, w.keyFile},
 		"no paths": {"", ""},
 	} {
-		if _, err := NewSigner(files[0], files[1]); err == nil {
+		if _, err := NewSigner(files[0], files[1], xmldsig.SPI); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
