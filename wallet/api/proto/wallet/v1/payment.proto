@@ -39,6 +39,9 @@ service PaymentService {
 
   rpc GetPayment(GetPaymentRequest) returns (GetPaymentResponse);
 
+  // GetReceipt describes a payment of the account, with the tax ids of persons shown only in part.
+  rpc GetReceipt(GetReceiptRequest) returns (GetReceiptResponse);
+
   // ListPayments lists payments sent and received, newest first.
   rpc ListPayments(ListPaymentsRequest) returns (ListPaymentsResponse);
 
@@ -247,4 +250,22 @@ enum PaymentStatus {
   PAYMENT_STATUS_PENDING = 1;  // the amount is reserved
   PAYMENT_STATUS_SETTLED = 2;
   PAYMENT_STATUS_REJECTED = 3; // including timeout; the reserved amount went back
+}
+
+message GetReceiptRequest {
+  string payment_id = 1;
+}
+
+message Party {
+  string name = 1;
+  string tax_id = 2;
+  // ISPB.
+  string participant = 3;
+}
+
+message GetReceiptResponse {
+  // Status, amount, message, timestamps, EndToEndId and what was returned or why it failed.
+  Payment payment = 1;
+  Party payer = 2;
+  Party payee = 3;
 }

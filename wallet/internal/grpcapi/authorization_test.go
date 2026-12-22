@@ -274,6 +274,7 @@ var objectRequests = map[string][2]any{
 	"/wallet.v1.ContestService/CancelContest":  {&walletv1.CancelContestRequest{ContestId: "con-1"}, &walletv1.CancelContestRequest{ContestId: "con-2"}},
 	"/wallet.v1.PaymentService/CreatePayment": {
 		&walletv1.CreatePaymentRequest{ResolutionId: "res-1", AmountCents: 100}, &walletv1.CreatePaymentRequest{ResolutionId: "res-2", AmountCents: 100}},
+	"/wallet.v1.PaymentService/GetReceipt":    {&walletv1.GetReceiptRequest{PaymentId: "pay-1"}, &walletv1.GetReceiptRequest{PaymentId: "pay-2"}},
 	"/wallet.v1.PaymentService/GetPayment":    {&walletv1.GetPaymentRequest{PaymentId: "pay-1"}, &walletv1.GetPaymentRequest{PaymentId: "pay-2"}},
 	"/wallet.v1.PaymentService/ReturnPayment": {&walletv1.ReturnPaymentRequest{PaymentId: "pay-1", AmountCents: 100}, &walletv1.ReturnPaymentRequest{PaymentId: "pay-2", AmountCents: 100}},
 	"/wallet.v1.ScheduleService/GetScheduledPayment": {

@@ -27,6 +27,67 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type EntryKind int32
+
+const (
+	EntryKind_ENTRY_KIND_UNSPECIFIED EntryKind = 0
+	EntryKind_ENTRY_KIND_PIX         EntryKind = 1
+	// Between accounts of the wallet.
+	EntryKind_ENTRY_KIND_TRANSFER EntryKind = 2
+	EntryKind_ENTRY_KIND_RETURN   EntryKind = 3
+	// The payment of a dynamic QR code.
+	EntryKind_ENTRY_KIND_CHARGE EntryKind = 4
+	// No payment explains it, such as a deposit.
+	EntryKind_ENTRY_KIND_OTHER EntryKind = 5
+)
+
+// Enum value maps for EntryKind.
+var (
+	EntryKind_name = map[int32]string{
+		0: "ENTRY_KIND_UNSPECIFIED",
+		1: "ENTRY_KIND_PIX",
+		2: "ENTRY_KIND_TRANSFER",
+		3: "ENTRY_KIND_RETURN",
+		4: "ENTRY_KIND_CHARGE",
+		5: "ENTRY_KIND_OTHER",
+	}
+	EntryKind_value = map[string]int32{
+		"ENTRY_KIND_UNSPECIFIED": 0,
+		"ENTRY_KIND_PIX":         1,
+		"ENTRY_KIND_TRANSFER":    2,
+		"ENTRY_KIND_RETURN":      3,
+		"ENTRY_KIND_CHARGE":      4,
+		"ENTRY_KIND_OTHER":       5,
+	}
+)
+
+func (x EntryKind) Enum() *EntryKind {
+	p := new(EntryKind)
+	*p = x
+	return p
+}
+
+func (x EntryKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EntryKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_wallet_v1_account_proto_enumTypes[0].Descriptor()
+}
+
+func (EntryKind) Type() protoreflect.EnumType {
+	return &file_wallet_v1_account_proto_enumTypes[0]
+}
+
+func (x EntryKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EntryKind.Descriptor instead.
+func (EntryKind) EnumDescriptor() ([]byte, []int) {
+	return file_wallet_v1_account_proto_rawDescGZIP(), []int{0}
+}
+
 type EntryType int32
 
 const (
@@ -60,11 +121,11 @@ func (x EntryType) String() string {
 }
 
 func (EntryType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wallet_v1_account_proto_enumTypes[0].Descriptor()
+	return file_wallet_v1_account_proto_enumTypes[1].Descriptor()
 }
 
 func (EntryType) Type() protoreflect.EnumType {
-	return &file_wallet_v1_account_proto_enumTypes[0]
+	return &file_wallet_v1_account_proto_enumTypes[1]
 }
 
 func (x EntryType) Number() protoreflect.EnumNumber {
@@ -73,7 +134,7 @@ func (x EntryType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EntryType.Descriptor instead.
 func (EntryType) EnumDescriptor() ([]byte, []int) {
-	return file_wallet_v1_account_proto_rawDescGZIP(), []int{0}
+	return file_wallet_v1_account_proto_rawDescGZIP(), []int{1}
 }
 
 type GetBalanceRequest struct {
@@ -177,8 +238,13 @@ type GetStatementRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	// At most 100; 0 means 50.
-	PageSize      int32  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageSize  int32  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Filters; a page_token is only good with the filters of the call that gave it. from is included, to is not.
+	From          *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=from,proto3" json:"from,omitempty"`
+	To            *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=to,proto3" json:"to,omitempty"`
+	Direction     EntryType              `protobuf:"varint,6,opt,name=direction,proto3,enum=wallet.v1.EntryType" json:"direction,omitempty"`
+	Kind          EntryKind              `protobuf:"varint,7,opt,name=kind,proto3,enum=wallet.v1.EntryKind" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -232,6 +298,34 @@ func (x *GetStatementRequest) GetPageToken() string {
 		return x.PageToken
 	}
 	return ""
+}
+
+func (x *GetStatementRequest) GetFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.From
+	}
+	return nil
+}
+
+func (x *GetStatementRequest) GetTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *GetStatementRequest) GetDirection() EntryType {
+	if x != nil {
+		return x.Direction
+	}
+	return EntryType_ENTRY_TYPE_UNSPECIFIED
+}
+
+func (x *GetStatementRequest) GetKind() EntryKind {
+	if x != nil {
+		return x.Kind
+	}
+	return EntryKind_ENTRY_KIND_UNSPECIFIED
 }
 
 type GetStatementResponse struct {
@@ -295,6 +389,7 @@ type StatementEntry struct {
 	PaymentId        string                 `protobuf:"bytes,4,opt,name=payment_id,json=paymentId,proto3" json:"payment_id,omitempty"`
 	CounterpartyName string                 `protobuf:"bytes,5,opt,name=counterparty_name,json=counterpartyName,proto3" json:"counterparty_name,omitempty"`
 	CreatedAt        *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Kind             EntryKind              `protobuf:"varint,7,opt,name=kind,proto3,enum=wallet.v1.EntryKind" json:"kind,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -369,6 +464,13 @@ func (x *StatementEntry) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *StatementEntry) GetKind() EntryKind {
+	if x != nil {
+		return x.Kind
+	}
+	return EntryKind_ENTRY_KIND_UNSPECIFIED
 }
 
 type GetLimitsRequest struct {
@@ -667,16 +769,20 @@ const file_wallet_v1_account_proto_rawDesc = "" +
 	"account_id\x18\x01 \x01(\tR\taccountId\"d\n" +
 	"\x12GetBalanceResponse\x12'\n" +
 	"\x0favailable_cents\x18\x01 \x01(\x03R\x0eavailableCents\x12%\n" +
-	"\x0ereserved_cents\x18\x02 \x01(\x03R\rreservedCents\"p\n" +
+	"\x0ereserved_cents\x18\x02 \x01(\x03R\rreservedCents\"\xaa\x02\n" +
 	"\x13GetStatementRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\"s\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x12.\n" +
+	"\x04from\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
+	"\x02to\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x122\n" +
+	"\tdirection\x18\x06 \x01(\x0e2\x14.wallet.v1.EntryTypeR\tdirection\x12(\n" +
+	"\x04kind\x18\a \x01(\x0e2\x14.wallet.v1.EntryKindR\x04kind\"s\n" +
 	"\x14GetStatementResponse\x123\n" +
 	"\aentries\x18\x01 \x03(\v2\x19.wallet.v1.StatementEntryR\aentries\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xf4\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x9e\x02\n" +
 	"\x0eStatementEntry\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12(\n" +
 	"\x04type\x18\x02 \x01(\x0e2\x14.wallet.v1.EntryTypeR\x04type\x12!\n" +
@@ -685,7 +791,8 @@ const file_wallet_v1_account_proto_rawDesc = "" +
 	"payment_id\x18\x04 \x01(\tR\tpaymentId\x12+\n" +
 	"\x11counterparty_name\x18\x05 \x01(\tR\x10counterpartyName\x129\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"1\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12(\n" +
+	"\x04kind\x18\a \x01(\x0e2\x14.wallet.v1.EntryKindR\x04kind\"1\n" +
 	"\x10GetLimitsRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\"~\n" +
@@ -712,7 +819,14 @@ const file_wallet_v1_account_proto_rawDesc = "" +
 	"nightCents\x88\x01\x01B\x18\n" +
 	"\x16_per_transaction_centsB\x0e\n" +
 	"\f_daily_centsB\x0e\n" +
-	"\f_night_cents*T\n" +
+	"\f_night_cents*\x98\x01\n" +
+	"\tEntryKind\x12\x1a\n" +
+	"\x16ENTRY_KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
+	"\x0eENTRY_KIND_PIX\x10\x01\x12\x17\n" +
+	"\x13ENTRY_KIND_TRANSFER\x10\x02\x12\x15\n" +
+	"\x11ENTRY_KIND_RETURN\x10\x03\x12\x15\n" +
+	"\x11ENTRY_KIND_CHARGE\x10\x04\x12\x14\n" +
+	"\x10ENTRY_KIND_OTHER\x10\x05*T\n" +
 	"\tEntryType\x12\x1a\n" +
 	"\x16ENTRY_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11ENTRY_TYPE_CREDIT\x10\x01\x12\x14\n" +
@@ -736,42 +850,48 @@ func file_wallet_v1_account_proto_rawDescGZIP() []byte {
 	return file_wallet_v1_account_proto_rawDescData
 }
 
-var file_wallet_v1_account_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_wallet_v1_account_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_wallet_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_wallet_v1_account_proto_goTypes = []any{
-	(EntryType)(0),                // 0: wallet.v1.EntryType
-	(*GetBalanceRequest)(nil),     // 1: wallet.v1.GetBalanceRequest
-	(*GetBalanceResponse)(nil),    // 2: wallet.v1.GetBalanceResponse
-	(*GetStatementRequest)(nil),   // 3: wallet.v1.GetStatementRequest
-	(*GetStatementResponse)(nil),  // 4: wallet.v1.GetStatementResponse
-	(*StatementEntry)(nil),        // 5: wallet.v1.StatementEntry
-	(*GetLimitsRequest)(nil),      // 6: wallet.v1.GetLimitsRequest
-	(*Limits)(nil),                // 7: wallet.v1.Limits
-	(*PendingLimit)(nil),          // 8: wallet.v1.PendingLimit
-	(*GetLimitsResponse)(nil),     // 9: wallet.v1.GetLimitsResponse
-	(*SetLimitsRequest)(nil),      // 10: wallet.v1.SetLimitsRequest
-	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
+	(EntryKind)(0),                // 0: wallet.v1.EntryKind
+	(EntryType)(0),                // 1: wallet.v1.EntryType
+	(*GetBalanceRequest)(nil),     // 2: wallet.v1.GetBalanceRequest
+	(*GetBalanceResponse)(nil),    // 3: wallet.v1.GetBalanceResponse
+	(*GetStatementRequest)(nil),   // 4: wallet.v1.GetStatementRequest
+	(*GetStatementResponse)(nil),  // 5: wallet.v1.GetStatementResponse
+	(*StatementEntry)(nil),        // 6: wallet.v1.StatementEntry
+	(*GetLimitsRequest)(nil),      // 7: wallet.v1.GetLimitsRequest
+	(*Limits)(nil),                // 8: wallet.v1.Limits
+	(*PendingLimit)(nil),          // 9: wallet.v1.PendingLimit
+	(*GetLimitsResponse)(nil),     // 10: wallet.v1.GetLimitsResponse
+	(*SetLimitsRequest)(nil),      // 11: wallet.v1.SetLimitsRequest
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_wallet_v1_account_proto_depIdxs = []int32{
-	5,  // 0: wallet.v1.GetStatementResponse.entries:type_name -> wallet.v1.StatementEntry
-	0,  // 1: wallet.v1.StatementEntry.type:type_name -> wallet.v1.EntryType
-	11, // 2: wallet.v1.StatementEntry.created_at:type_name -> google.protobuf.Timestamp
-	11, // 3: wallet.v1.PendingLimit.effective_at:type_name -> google.protobuf.Timestamp
-	7,  // 4: wallet.v1.GetLimitsResponse.limits:type_name -> wallet.v1.Limits
-	8,  // 5: wallet.v1.GetLimitsResponse.pending:type_name -> wallet.v1.PendingLimit
-	1,  // 6: wallet.v1.AccountService.GetBalance:input_type -> wallet.v1.GetBalanceRequest
-	3,  // 7: wallet.v1.AccountService.GetStatement:input_type -> wallet.v1.GetStatementRequest
-	6,  // 8: wallet.v1.AccountService.GetLimits:input_type -> wallet.v1.GetLimitsRequest
-	10, // 9: wallet.v1.AccountService.SetLimits:input_type -> wallet.v1.SetLimitsRequest
-	2,  // 10: wallet.v1.AccountService.GetBalance:output_type -> wallet.v1.GetBalanceResponse
-	4,  // 11: wallet.v1.AccountService.GetStatement:output_type -> wallet.v1.GetStatementResponse
-	9,  // 12: wallet.v1.AccountService.GetLimits:output_type -> wallet.v1.GetLimitsResponse
-	9,  // 13: wallet.v1.AccountService.SetLimits:output_type -> wallet.v1.GetLimitsResponse
-	10, // [10:14] is the sub-list for method output_type
-	6,  // [6:10] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	12, // 0: wallet.v1.GetStatementRequest.from:type_name -> google.protobuf.Timestamp
+	12, // 1: wallet.v1.GetStatementRequest.to:type_name -> google.protobuf.Timestamp
+	1,  // 2: wallet.v1.GetStatementRequest.direction:type_name -> wallet.v1.EntryType
+	0,  // 3: wallet.v1.GetStatementRequest.kind:type_name -> wallet.v1.EntryKind
+	6,  // 4: wallet.v1.GetStatementResponse.entries:type_name -> wallet.v1.StatementEntry
+	1,  // 5: wallet.v1.StatementEntry.type:type_name -> wallet.v1.EntryType
+	12, // 6: wallet.v1.StatementEntry.created_at:type_name -> google.protobuf.Timestamp
+	0,  // 7: wallet.v1.StatementEntry.kind:type_name -> wallet.v1.EntryKind
+	12, // 8: wallet.v1.PendingLimit.effective_at:type_name -> google.protobuf.Timestamp
+	8,  // 9: wallet.v1.GetLimitsResponse.limits:type_name -> wallet.v1.Limits
+	9,  // 10: wallet.v1.GetLimitsResponse.pending:type_name -> wallet.v1.PendingLimit
+	2,  // 11: wallet.v1.AccountService.GetBalance:input_type -> wallet.v1.GetBalanceRequest
+	4,  // 12: wallet.v1.AccountService.GetStatement:input_type -> wallet.v1.GetStatementRequest
+	7,  // 13: wallet.v1.AccountService.GetLimits:input_type -> wallet.v1.GetLimitsRequest
+	11, // 14: wallet.v1.AccountService.SetLimits:input_type -> wallet.v1.SetLimitsRequest
+	3,  // 15: wallet.v1.AccountService.GetBalance:output_type -> wallet.v1.GetBalanceResponse
+	5,  // 16: wallet.v1.AccountService.GetStatement:output_type -> wallet.v1.GetStatementResponse
+	10, // 17: wallet.v1.AccountService.GetLimits:output_type -> wallet.v1.GetLimitsResponse
+	10, // 18: wallet.v1.AccountService.SetLimits:output_type -> wallet.v1.GetLimitsResponse
+	15, // [15:19] is the sub-list for method output_type
+	11, // [11:15] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_wallet_v1_account_proto_init() }
@@ -785,7 +905,7 @@ func file_wallet_v1_account_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wallet_v1_account_proto_rawDesc), len(file_wallet_v1_account_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,

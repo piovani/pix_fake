@@ -4,6 +4,7 @@ package grpcapi
 import (
 	"context"
 	"errors"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -28,12 +29,34 @@ type accountService struct {
 	payments Payments
 }
 
+var entryDirections = map[walletv1.EntryType]ledger.MovementKind{
+	walletv1.EntryType_ENTRY_TYPE_CREDIT: ledger.Credited,
+	walletv1.EntryType_ENTRY_TYPE_DEBIT:  ledger.Debited,
+}
+
+var entryKinds = map[walletv1.EntryKind]payment.EntryKind{
+	walletv1.EntryKind_ENTRY_KIND_PIX:      payment.KindPix,
+	walletv1.EntryKind_ENTRY_KIND_TRANSFER: payment.KindTransfer,
+	walletv1.EntryKind_ENTRY_KIND_RETURN:   payment.KindReturn,
+	walletv1.EntryKind_ENTRY_KIND_CHARGE:   payment.KindCharge,
+	walletv1.EntryKind_ENTRY_KIND_OTHER:    payment.KindOther,
+}
+
+// instant keeps an absent time zero.
+func instant(t *timestamppb.Timestamp) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return t.AsTime()
+}
+
 func (s *accountService) GetStatement(ctx context.Context, req *walletv1.GetStatementRequest) (*walletv1.GetStatementResponse, error) {
 	if s.payments == nil {
 		return nil, status.Error(codes.Unimplemented, "method GetStatement not implemented")
 	}
 	st, err := s.payments.Statement(ctx, payment.StatementInput{
 		AccountID: req.GetAccountId(), PageSize: int(req.GetPageSize()), PageToken: req.GetPageToken(),
+		From: instant(req.GetFrom()), To: instant(req.GetTo()), Direction: entryDirections[req.GetDirection()], Kind: entryKinds[req.GetKind()],
 	})
 	if err != nil {
 		return nil, paymentError("get statement", err)
@@ -46,7 +69,7 @@ func (s *accountService) GetStatement(ctx context.Context, req *walletv1.GetStat
 		}
 		res.Entries = append(res.Entries, &walletv1.StatementEntry{
 			Id: e.ID, Type: kind, AmountCents: e.AmountCents, PaymentId: e.PaymentID, CounterpartyName: e.CounterpartyName,
-			CreatedAt: timestamppb.New(e.CreatedAt),
+			CreatedAt: timestamppb.New(e.CreatedAt), Kind: walletv1.EntryKind(walletv1.EntryKind_value["ENTRY_KIND_"+string(e.Kind)]),
 		})
 	}
 	return res, nil

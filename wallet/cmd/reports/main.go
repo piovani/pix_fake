@@ -4,14 +4,18 @@
 //	reports list
 //	reports resend <payment-id>
 //	reports balance-check   fails when the money does not add up
+//	reports statement <account-id> [--from 2026-12-01] [--to 2027-01-01]   the statement as CSV
 package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"slices"
+	"time"
 
 	"pixfake/wallet/internal/channel"
 	"pixfake/wallet/internal/customer"
@@ -24,8 +28,8 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] == "resend" && len(os.Args) != 3) || !slices.Contains([]string{"list", "resend", "balance-check"}, os.Args[1]) {
-		fmt.Fprintln(os.Stderr, "usage: reports list | reports resend <payment-id> | reports balance-check")
+	if len(os.Args) < 2 || (os.Args[1] == "resend" && len(os.Args) != 3) || (os.Args[1] == "statement" && len(os.Args) < 3) || !slices.Contains([]string{"list", "resend", "balance-check", "statement"}, os.Args[1]) {
+		fmt.Fprintln(os.Stderr, "usage: reports list | reports resend <payment-id> | reports balance-check | reports statement <account-id> [--from date] [--to date]")
 		os.Exit(2)
 	}
 	cfg := config.Load()
@@ -63,6 +67,22 @@ func main() {
 	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...), payment.NewPostgres(pool), cfg.ISPB)
 
 	switch os.Args[1] {
+	case "statement":
+		in := payment.StatementInput{AccountID: os.Args[2]}
+		flags := flag.NewFlagSet("statement", flag.ExitOnError)
+		from, to := flags.String("from", "", "first day, or instant, included"), flags.String("to", "", "day, or instant, not included")
+		_ = flags.Parse(os.Args[3:])
+		var ferr, terr error
+		in.From, ferr = parseDate(*from)
+		in.To, terr = parseDate(*to)
+		if err := errors.Join(ferr, terr); err != nil {
+			slog.Error("statement", "err", err)
+			os.Exit(2)
+		}
+		if err := payments.ExportStatement(ctx, os.Stdout, in); err != nil {
+			slog.Error("statement", "err", err)
+			os.Exit(1)
+		}
 	case "list":
 		refused, err := payments.RejectedReports(ctx)
 		if err != nil {
@@ -84,4 +104,19 @@ func main() {
 		}
 		fmt.Println("the worker will send it again")
 	}
+}
+
+// parseDate reads a day of Brasília or an RFC 3339 instant; empty is no bound.
+func parseDate(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	brasilia, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.ParseInLocation(time.DateOnly, s, brasilia)
 }

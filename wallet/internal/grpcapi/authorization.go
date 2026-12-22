@@ -89,6 +89,9 @@ var methodObjects = map[string]struct {
 	"/wallet.v1.PaymentService/GetPayment": {customer.Read, func(r any) (ObjectKind, string) {
 		return PaymentObject, r.(interface{ GetPaymentId() string }).GetPaymentId()
 	}},
+	"/wallet.v1.PaymentService/GetReceipt": {customer.Read, func(r any) (ObjectKind, string) {
+		return PaymentObject, r.(interface{ GetPaymentId() string }).GetPaymentId()
+	}},
 	"/wallet.v1.PaymentService/ReturnPayment": {customer.Pay, func(r any) (ObjectKind, string) {
 		return PaymentObject, r.(interface{ GetPaymentId() string }).GetPaymentId()
 	}},

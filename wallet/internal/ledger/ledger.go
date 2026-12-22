@@ -218,11 +218,42 @@ type Movement struct {
 }
 
 // beforeID 0 means the newest.
-func (l *Ledger) Movements(ctx context.Context, accountID string, beforeID int64, limit int) ([]Movement, error) {
-	rows, err := l.pool.Query(ctx, `
-		SELECT id, kind, amount_cents, reference, created_at FROM ledger_entries
-		WHERE account_id = $1 AND kind IN ('CREDIT', 'DEBIT', 'SETTLE') AND ($2 = 0 OR id < $2)
-		ORDER BY id DESC LIMIT $3`, strings.ToLower(accountID), beforeID, limit)
+// MovementFilter narrows the movements; a zero field does not.
+type MovementFilter struct {
+	From, To time.Time // From included, To not
+	Kind     MovementKind
+}
+
+const movementsQuery = `
+	SELECT id, kind, amount_cents, reference, created_at FROM ledger_entries
+	WHERE account_id = $1 AND kind = ANY($4) AND ($2 = 0 OR id < $2)
+		AND created_at >= $5 AND created_at < $6
+	ORDER BY id DESC LIMIT $3`
+
+// movementsArgs keeps the date bounds always present, so that the index on them serves the query.
+func movementsArgs(accountID string, beforeID int64, limit int, filters []MovementFilter) []any {
+	var f MovementFilter
+	if len(filters) > 0 {
+		f = filters[0]
+	}
+	kinds := []string{string(kindCredit), "DEBIT", string(kindSettle)}
+	switch f.Kind {
+	case Credited:
+		kinds = kinds[:1]
+	case Debited:
+		kinds = kinds[1:]
+	}
+	if f.From.IsZero() {
+		f.From = time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	if f.To.IsZero() {
+		f.To = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return []any{strings.ToLower(accountID), beforeID, limit, kinds, f.From, f.To}
+}
+
+func (l *Ledger) Movements(ctx context.Context, accountID string, beforeID int64, limit int, filter ...MovementFilter) ([]Movement, error) {
+	rows, err := l.pool.Query(ctx, movementsQuery, movementsArgs(accountID, beforeID, limit, filter)...)
 	if err != nil {
 		return nil, mapAccountErr(err)
 	}

@@ -65,6 +65,10 @@ func (f *fakePayments) Statement(_ context.Context, in payment.StatementInput) (
 
 func (f *fakePayments) Get(context.Context, string) (payment.Payment, error) { return f.payment, f.err }
 
+func (f *fakePayments) Receipt(context.Context, string) (payment.Receipt, error) {
+	return payment.Receipt{Payment: f.payment}, f.err
+}
+
 func (f *fakePayments) List(_ context.Context, in payment.ListInput) (payment.Page, error) {
 	f.listed = in
 	return f.page, f.err
