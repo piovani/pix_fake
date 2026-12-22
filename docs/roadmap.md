@@ -163,23 +163,22 @@ published yet (checked 2026-11-23), so this phase waits for one.
 
 The wallet as the receiver of Pix Automático is in phase 10.
 
-## Phase 7: Security testing (planned)
+## Phase 7: Security testing (done)
 
 An authorized penetration test of the wallet and the mocks, run locally and in isolation, using
 [The-Art-of-Hacking/h4cker](https://github.com/The-Art-of-Hacking/h4cker) as the methodology reference
 (its `web-application-testing` API-security domains plus the application-logic and SSRF/SQLi material).
 The full plan is in [`security/2026-12-05-plano-de-ataque.md`](security/2026-12-05-plano-de-ataque.md):
 12 chapters (A–L) mapped to the nine API-security domains plus business logic, each anchored to a
-file and line, with hypothesis, steps, tools, success criteria and expected mitigation. Nothing is
-executed yet. Given the simplified security (no mTLS, no XML signatures), the point is not to rediscover
+file and line, with hypothesis, steps, tools, success criteria and expected mitigation. Given the simplified security (no mTLS, no XML signatures), the point is not to rediscover
 that, but to check that object-level authorization, the JWS/`jku` verification, the SSRF hardening, the
 withdrawal limits and the charge-settlement races hold up.
 
-- [x] Wave 1 (high): BOLA/IDOR (gRPC and API Pix), QR forgery via JWS (`jku`), SSRF, participant spoofing (SPI/DICT); one step (a forged `pacs.002`) is left for a later wave
+- [x] Wave 1 (high): BOLA/IDOR (gRPC and API Pix), QR forgery via JWS (`jku`), SSRF, participant spoofing (SPI/DICT); the step left out then, a forged `pacs.002`, was run on 2026-12-22 and held
 - [x] Wave 2 (high/medium): settlement races, withdrawal/change limits, double-spend, Pix Automático and Scheduled; findings in `docs/reviews/2026-12-14-phase-7-wave-2.md`
 - [x] Wave 3 (medium): input validation and fuzzing, DoS/rate limiting, information disclosure, MED abuse; findings in `docs/reviews/2026-12-14-phase-7-wave-3.md`
 - [x] Wave 4 (low/verify): SQLi (queries are parameterized — confirm), CORS and security headers; findings in `docs/reviews/2026-12-15-phase-7-wave-4.md`
-- [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done for waves 1 to 4
+- [x] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done
 
 ## Phase 8: Real security (done)
 
