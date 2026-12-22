@@ -38,6 +38,11 @@ message GetStatementRequest {
   // At most 100; 0 means 50.
   int32 page_size = 2;
   string page_token = 3;
+  // Filters; a page_token is only good with the filters of the call that gave it. from is included, to is not.
+  google.protobuf.Timestamp from = 4;
+  google.protobuf.Timestamp to = 5;
+  EntryType direction = 6;
+  EntryKind kind = 7;
 }
 
 message GetStatementResponse {
@@ -53,6 +58,19 @@ message StatementEntry {
   string payment_id = 4;
   string counterparty_name = 5;
   google.protobuf.Timestamp created_at = 6;
+  EntryKind kind = 7;
+}
+
+enum EntryKind {
+  ENTRY_KIND_UNSPECIFIED = 0;
+  ENTRY_KIND_PIX = 1;
+  // Between accounts of the wallet.
+  ENTRY_KIND_TRANSFER = 2;
+  ENTRY_KIND_RETURN = 3;
+  // The payment of a dynamic QR code.
+  ENTRY_KIND_CHARGE = 4;
+  // No payment explains it, such as a deposit.
+  ENTRY_KIND_OTHER = 5;
 }
 
 enum EntryType {

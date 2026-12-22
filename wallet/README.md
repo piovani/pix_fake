@@ -57,7 +57,7 @@ turns it off.
 |---------|-------|
 | `AccountService` | `GetBalance`, `GetStatement`, `GetLimits`, `SetLimits` |
 | `KeyService` | `RegisterKey`, `ListKeys`, `RemoveKey`, `ClaimKey`, `ListClaims`, `ConfirmClaim`, `CancelClaim`, `CompleteClaim` |
-| `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `ListPayments`, `ReturnPayment` |
+| `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `GetReceipt`, `ListPayments`, `ReturnPayment` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
 | `ScheduleService` | `SchedulePayment`, `ListScheduledPayments`, `GetScheduledPayment`, `CancelScheduledPayment` |
 | `AutomaticService` | `ListAuthorizations`, `GetAuthorization`, `AcceptAuthorization`, `RejectAuthorization`, `CancelAuthorization` |
@@ -128,6 +128,13 @@ A client that did not get an answer can repeat any call that changes something; 
 
 `go run ./cmd/reports balance-check` fails when an account is negative, money is held with no payment in progress or a
 payment settled without a debit.
+
+## Statement, receipts and export
+
+`GetStatement` filters by period, direction and kind; a page token is only good with the same filters. `GetReceipt`
+describes a payment, with CPFs shown as `***.123.456-**` (the payee of a transfer inside the wallet has a statement
+entry but no receipt of its own). `go run ./cmd/reports statement <account> --from 2026-12-01 --to 2027-01-01` writes the
+statement as CSV, in reais, with cells that a spreadsheet would run escaped.
 
 ## API Pix
 

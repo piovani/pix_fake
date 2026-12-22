@@ -25,6 +25,7 @@ type Payments interface {
 	StaticQRCode(ctx context.Context, in payment.StaticQRInput) (string, error)
 	Pay(ctx context.Context, in payment.PayInput) (payment.Payment, error)
 	Get(ctx context.Context, id string) (payment.Payment, error)
+	Receipt(ctx context.Context, paymentID string) (payment.Receipt, error)
 	List(ctx context.Context, in payment.ListInput) (payment.Page, error)
 	Return(ctx context.Context, in payment.ReturnInput) (payment.Payment, error)
 	Statement(ctx context.Context, in payment.StatementInput) (payment.Statement, error)
@@ -233,6 +234,21 @@ func fromProtoStatus(s walletv1.PaymentStatus) payment.Status {
 		}
 	}
 	return "" // matches nothing
+}
+
+func (s *paymentService) GetReceipt(ctx context.Context, req *walletv1.GetReceiptRequest) (*walletv1.GetReceiptResponse, error) {
+	r, err := s.payments.Receipt(ctx, req.GetPaymentId())
+	if err != nil {
+		return nil, paymentError("get receipt", err)
+	}
+	party := func(p payment.Party) *walletv1.Party {
+		return &walletv1.Party{Name: p.Name, TaxId: p.TaxID, Participant: p.Participant}
+	}
+	shown := toProtoPayment(r.Payment)
+	if shown.GetCounterparty() != nil {
+		shown.Counterparty.TaxId = ""
+	}
+	return &walletv1.GetReceiptResponse{Payment: shown, Payer: party(r.Payer), Payee: party(r.Payee)}, nil
 }
 
 func toProtoPayment(p payment.Payment) *walletv1.Payment {

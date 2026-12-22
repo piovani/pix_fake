@@ -22,7 +22,7 @@ flowchart LR
     P3 --> P17["17. Notification mock<br/>Later"]
     P4 --> P18["18. Payer limits<br/>Done"]
     P4 --> P19["19. Idempotency and resilience<br/>Done"]
-    P4 --> P20["20. Statement, receipts, export<br/>Planned"]
+    P4 --> P20["20. Statement, receipts, export<br/>Done"]
     P20 --> P21["21. Contacts<br/>Planned"]
     P4 --> P22["22. Privacy and audit<br/>Planned"]
     P4 --> P23["23. Contract and test hardening<br/>Planned"]
@@ -60,7 +60,7 @@ flowchart LR
 | 17 | Notification mock: the service the wallet notifies its users through | Later |
 | 18 | Payer-side limits: night, per transaction, daily | Done |
 | 19 | Idempotency of every state-changing call and chaos tests | Done |
-| 20 | Statement filters, receipts and export | Planned |
+| 20 | Statement filters, receipts and export | Done |
 | 21 | Contacts (saved keys) | Planned |
 | 22 | Privacy (masked logs) and audit trail | Planned |
 | 23 | Contract and test hardening: fuzzing, spec drift | Planned |
@@ -384,20 +384,20 @@ Found by the audit: no call duplicates its effect when repeated, so 19.2 added n
 gap, a claim opened but not noted by the wallet, is closed in `ClaimKey`. The chaos tests kill the processes around the
 message, not between the reservation and the payment row, which the orphan sweep's own tests cover.
 
-## Phase 20: Statement filters, receipts and export (planned)
+## Phase 20: Statement filters, receipts and export (done)
 
 `GetStatement` already paginates (`page_size`, `page_token`). It cannot filter, there is no receipt for a payment, and
 nothing leaves the wallet as a file.
 
-- [ ] **20.1 Filters.** `from`, `to`, direction (in or out) and kind (Pix, transfer, return, charge) in
+- [x] **20.1 Filters.** `from`, `to`, direction (in or out) and kind (Pix, transfer, return, charge) in
   `GetStatementRequest`, applied in `wallet/internal/payment/statement.go`, with the index the query needs (migration)
   and a page token that stays valid with the filters. Done when: tests for each filter alone and combined, the page
   token across a filter change is refused, and an `EXPLAIN` in the PostgreSQL test shows the index is used for the date range.
-- [ ] **20.2 [judgment] Receipt.** `GetReceipt(payment_id)`: a structured message with the `EndToEndId`, payer and
+- [x] **20.2 [judgment] Receipt.** `GetReceipt(payment_id)`: a structured message with the `EndToEndId`, payer and
   payee names, tax ids partially masked as the Bacen shows them (`***.123.456-**`), amount, message, timestamps and
   final status. A PDF is not part of this step. Only the payer or the payee account can read it. Done when: tests for a
   sent, a received, a returned and a failed payment, and a cross-account test that is refused.
-- [ ] **20.3 Export.** A CSV of the statement with the same filters, as a `reports statement <account> --from --to`
+- [x] **20.3 Export.** A CSV of the statement with the same filters, as a `reports statement <account> --from --to`
   command (look at how `reports list` is built in `wallet/cmd/reports/main.go`). Amounts in decimal reais with two
   places, dates in RFC 3339. Done when: a golden-file test, and a test that a cell starting with `=`, `+`, `-` or `@`
   is escaped (spreadsheet injection).

@@ -101,7 +101,7 @@ func TestStatementValidation(t *testing.T) {
 		"page too big":  {AccountID: anaID, PageSize: 101},
 		"negative page": {AccountID: anaID, PageSize: -1},
 		"garbage token": {AccountID: anaID, PageToken: "garbage"},
-		"zero in token": {AccountID: anaID, PageToken: encodeStatementToken(0)},
+		"zero in token": {AccountID: anaID, PageToken: encodeStatementToken(0, "")},
 		"text in token": {AccountID: anaID, PageToken: "YWJj"},
 	} {
 		if _, err := f.svc.Statement(ctx, in); !errors.Is(err, ErrInvalid) {

@@ -135,7 +135,7 @@ type Accounts interface {
 	Transfer(ctx context.Context, fromAccountID, toAccountID string, cents int64, reference string, spend ...ledger.Spend) error
 	Credit(ctx context.Context, accountID string, cents int64, reference string) error
 	AccountByNumber(ctx context.Context, branch, number string) (ledger.Account, error)
-	Movements(ctx context.Context, accountID string, beforeID int64, limit int) ([]ledger.Movement, error)
+	Movements(ctx context.Context, accountID string, beforeID int64, limit int, filter ...ledger.MovementFilter) ([]ledger.Movement, error)
 	HeldBefore(ctx context.Context, before time.Time, limit int) ([]ledger.Reservation, error)
 }
 
