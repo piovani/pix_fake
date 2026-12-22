@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"pixfake/wallet/internal/pixapi"
+	"pixfake/wallet/internal/webhook"
 	"sync"
 	"syscall"
 	"time"
@@ -94,12 +96,44 @@ func main() {
 	payments.WithMessages(auto).WithRecurringCharges(recurrences)
 	scheduled.Handle(automatic.Kind, auto)
 
+	hookOptions, err := channel.WebhookOptions(cfg)
+	if err != nil {
+		slog.Error("webhook certificates", "err", err)
+		os.Exit(1)
+	}
+	hooks := webhook.New(webhook.NewPostgres(pool), keys, hookOptions).WithRender(func(ctx context.Context, id string) ([]byte, error) {
+		p, err := payments.Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		returns, err := payments.ReturnsOf(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return pixapi.CallbackBody(p, returns)
+	})
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	slog.Info("worker started", "spi", cfg.SPIBaseURL, "ispb", cfg.ISPB)
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(5)
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if err := hooks.Sweep(ctx); err != nil && ctx.Err() == nil {
+					slog.Warn("job failed", "job", "webhooks", "err", err)
+				}
+			}
+		}
+	}()
 	go func() {
 		defer wg.Done()
 		if err := payments.Consume(ctx, spi); err != nil {

@@ -77,6 +77,7 @@ type Server struct {
 	payments    Payments
 	accounts    Accounts
 	recurrences Recurrences
+	webhooks    Webhooks
 	jwks        []byte
 }
 
@@ -139,6 +140,12 @@ func (s *Server) Handler() http.Handler {
 	s.handle(mux, "GET /api/v2/pix/{e2eid}", "pix.read", s.getPix)
 	s.handle(mux, "GET /api/v2/pix/{e2eid}/devolucao/{id}", "pix.read", s.getDevolucao)
 	s.handle(mux, "PUT /api/v2/pix/{e2eid}/devolucao/{id}", "pix.write", s.putDevolucao)
+	if s.webhooks != nil {
+		s.handle(mux, "PUT /api/v2/webhook/{chave}", "webhook.write", s.putWebhook)
+		s.handle(mux, "GET /api/v2/webhook/{chave}", "webhook.read", s.getWebhook)
+		s.handle(mux, "DELETE /api/v2/webhook/{chave}", "webhook.write", s.deleteWebhook)
+		s.handle(mux, "GET /api/v2/webhook", "webhook.read", s.listWebhooks)
+	}
 	s.recurrenceRoutes(mux)
 	mux.HandleFunc("GET /qr/v2/cob/{token}", s.location)
 	mux.HandleFunc("GET /qr/v2/cobv/{token}", s.dueLocation)

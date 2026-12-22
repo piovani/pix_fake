@@ -206,7 +206,7 @@ func TestEveryRouteAsksForTheScopeTheOpenAPIGivesIt(t *testing.T) {
 			spec[method+" "+path] = m[1]
 		}
 	}
-	s := New(nil, nil, nil).WithRecurrences(&fakeRecurrences{}) // registering needs no recurrence behind it
+	s := New(nil, nil, nil).WithRecurrences(&fakeRecurrences{}).WithWebhooks(noWebhooks{}) // registering needs nothing behind them
 	s.Handler()
 	if len(s.routes) < 26 {
 		t.Fatalf("only %d routes registered", len(s.routes))
@@ -223,3 +223,5 @@ func TestEveryRouteAsksForTheScopeTheOpenAPIGivesIt(t *testing.T) {
 		}
 	}
 }
+
+type noWebhooks struct{ Webhooks }
