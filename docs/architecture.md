@@ -405,3 +405,19 @@ really recorded. A forward jump ages everything at once: sweeps of stale reserva
 `make scenario NAME=...` with `make sim` up) and `make e2e` runs every one through the same code. Each starts and ends on
 the real time, one at a time. What one creates keeps the dates of the moved clock, so on a database that stays it lists
 as the newest until that date passes. The certificates of the simulated PKI keep real time, so their lifecycle tests still wait.
+
+## Back office (phase 28)
+
+`internal/backoffice` is the operators' HTTP API, served by `cmd/api` on its own port (`WALLET_BACKOFFICE_ADDR`, the
+loopback by default) and only when `WALLET_BACKOFFICE_OPERATORS` lists operators. It is plain HTTP with a bearer token
+per operator, enough for a machine-local tool; anything else needs TLS in front and the identity of phase 8.
+
+| Action | Role |
+|--------|------|
+| Read the queues, disagree with a report, resend a refused book-transfer report | analyst |
+| Agree with a report (the money goes back to the payer) | supervisor |
+
+The API, `cmd/med` and `cmd/reports` call the same services, and the audit row is written by the store in the
+transaction of the change, with `operator:<name>` or `cli` as the actor. The deadline of a report is 7 days after the
+wallet learned of it; the gauge `wallet.med.reports.due` counts those with 2 days or less and those past it.
+

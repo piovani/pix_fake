@@ -152,6 +152,17 @@ func (l *Ledger) Account(ctx context.Context, accountID string) (Account, error)
 	return l.withHolder(ctx, a)
 }
 
+// NotActive lists the accounts that are blocked or closed, without their holders.
+func (l *Ledger) NotActive(ctx context.Context) ([]Account, error) {
+	rows, err := l.pool.Query(ctx, `SELECT id::text, branch, number, status FROM accounts WHERE status <> $1 ORDER BY branch, number`, Active)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (a Account, err error) {
+		return a, row.Scan(&a.ID, &a.Branch, &a.Number, &a.Status)
+	})
+}
+
 func (l *Ledger) SetStatus(ctx context.Context, accountID string, status AccountStatus) error {
 	tag, err := l.pool.Exec(ctx, `UPDATE accounts SET status = $2 WHERE id = $1`, strings.ToLower(accountID), status)
 	if isCode(err, "22P02") || (err == nil && tag.RowsAffected() == 0) {

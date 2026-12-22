@@ -33,19 +33,24 @@ type config struct {
 	TLSCert, TLSKey, TLSRoots, TLSServerName string
 	// With the mocks in PKI mode (phase 32): DICT and SPI are the admin ports, and a call to the DICT API goes to DICTAPI
 	// with the certificates of PKIDir. STA and its operators are for the certificates page.
+	// The wallet's operator API and the token of the operator the page acts as.
+	Backoffice, BackofficeToken                                      string
 	PKIDir, DICTAPI, DICTServerName, STA, STAProponent, STAConfirmer string
 }
 
 func load() config {
 	return config{
-		Addr:      env("SIM_ADDR", ":8090"),
-		Wallet:    env("SIM_WALLET_ADDR", "localhost:9090"),
-		PixAPI:    env("SIM_WALLET_PIX_URL", "http://localhost:9091"),
-		DICT:      env("SIM_DICT_URL", "http://localhost:8080"),
-		SPI:       env("SIM_SPI_URL", "http://localhost:8081"),
-		Grafana:   env("SIM_GRAFANA_URL", "http://localhost:3000"),
-		WalletDir: env("SIM_WALLET_DIR", "../wallet"),
-		OTLP:      env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
+		Addr: env("SIM_ADDR", ":8090"),
+
+		Backoffice:      env("SIM_BACKOFFICE_URL", "http://127.0.0.1:9093"),
+		BackofficeToken: env("SIM_BACKOFFICE_TOKEN", "dev-supervisor-token"),
+		Wallet:          env("SIM_WALLET_ADDR", "localhost:9090"),
+		PixAPI:          env("SIM_WALLET_PIX_URL", "http://localhost:9091"),
+		DICT:            env("SIM_DICT_URL", "http://localhost:8080"),
+		SPI:             env("SIM_SPI_URL", "http://localhost:8081"),
+		Grafana:         env("SIM_GRAFANA_URL", "http://localhost:3000"),
+		WalletDir:       env("SIM_WALLET_DIR", "../wallet"),
+		OTLP:            env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
 
 		TLSCert:       os.Getenv("SIM_WALLET_TLS_CERT"),
 		TLSKey:        os.Getenv("SIM_WALLET_TLS_KEY"),

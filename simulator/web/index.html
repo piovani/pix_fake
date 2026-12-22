@@ -226,6 +226,24 @@
   </div>
 </section>
 
+<section class="tab" data-tab="backoffice" data-title="Back office">
+  <div class="card">
+    <h2>Reports to analyse</h2>
+    <p class="hint">MED reports with the money blocked. Agreeing is a supervisor's action; disagreeing gives the money back to the customer.</p>
+    <div class="row"><button class="btn ghost" onclick="loadBackoffice()">Refresh</button></div>
+    <table><thead><tr><th>Report</th><th>Situation</th><th>Amount</th><th>Blocked</th><th>Due</th><th></th></tr></thead><tbody id="bo-reports"></tbody></table>
+    <div class="err" id="bo-err"></div>
+  </div>
+  <div class="card">
+    <h2>Refused book-transfer reports</h2>
+    <table><thead><tr><th>Payment</th><th>Reason</th><th>Amount</th><th></th></tr></thead><tbody id="bo-book"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>Blocked and closed accounts</h2>
+    <table><thead><tr><th>Branch</th><th>Number</th><th>Status</th></tr></thead><tbody id="bo-blocked"></tbody></table>
+  </div>
+</section>
+
 <section class="tab" data-tab="ops" data-title="Accounts &amp; ops">
   <div class="card">
     <h2>Wallet account status and limit</h2>
@@ -686,6 +704,33 @@ async function addFault(btn) {
   });
 }
 async function clearFaults(btn) { await busy(btn, async () => { const { trace } = await api("POST", "/api/faults/clear"); event("ok", "Faults cleared", "", trace); loadFaults(); }); }
+async function loadBackoffice() {
+  $("bo-err").textContent = "";
+  const rows = async (id, path, cols, row) => {
+    try {
+      const { data } = await api("GET", path);
+      $(id).innerHTML = data.map(row).join("") || `<tr><td colspan="${cols}" class="hint">nothing waiting</td></tr>`;
+    } catch (e) { $("bo-err").textContent = e.message; }
+  };
+  await rows("bo-reports", "/api/ops/reports", 6, (r) => `<tr><td class="mono">${esc(r.id)}<br>${esc(r.transactionId)}</td><td>${esc(r.situation)}</td>
+    <td>${money(r.amountCents)}</td><td>${money(r.blockedCents)}</td><td>${esc(new Date(r.deadline).toLocaleString())}</td>
+    <td><button class="btn small" data-id="${esc(r.id)}" onclick="analyse(this, 'agree')">Agree</button>
+    <button class="btn small ghost" data-id="${esc(r.id)}" onclick="analyse(this, 'disagree')">Disagree</button></td></tr>`);
+  await rows("bo-book", "/api/ops/book-reports", 4, (p) => `<tr><td class="mono">${esc(p.paymentId)}</td><td>${esc(p.reason)}</td><td>${money(p.amountCents)}</td>
+    <td><button class="btn small" data-id="${esc(p.paymentId)}" onclick="resendBook(this)">Resend</button></td></tr>`);
+  await rows("bo-blocked", "/api/ops/accounts/blocked", 3, (a) => `<tr><td>${esc(a.branch)}</td><td>${esc(a.number)}</td><td>${esc(a.status)}</td></tr>`);
+}
+async function opsAction(btn, path, body, title) {
+  await busy(btn, async () => {
+    try { const { trace } = await api("POST", path, body); event("ok", title, "", trace); await loadBackoffice(); }
+    catch (e) { $("bo-err").textContent = e.message; }
+  });
+}
+function analyse(btn, verdict) {
+  const body = verdict === "agree" ? { fraudType: "SCAMMER_ACCOUNT", details: "back office" } : { details: "back office" };
+  opsAction(btn, `/api/ops/reports/${encodeURIComponent(btn.dataset.id)}/${verdict}`, body, `Report: ${verdict}`);
+}
+function resendBook(btn) { opsAction(btn, `/api/ops/book-reports/${encodeURIComponent(btn.dataset.id)}/resend`, undefined, "Report back in line"); }
 async function loadScenarios() {
   try {
     const { data } = await api("GET", "/api/scenarios");
@@ -773,6 +818,7 @@ function tabs() {
     if (t === "ops") loadSpiAccounts();
     if (t === "faults") loadFaults();
     if (t === "scenarios") loadScenarios();
+    if (t === "backoffice") loadBackoffice();
     if (t === "messages") loadMessages();
     if (t === "certs") loadCertificates();
     if (t === "grafana" && !$("dash").src) $("dash").src = CFG.grafana + "/d/pix-overview/pix-overview?kiosk&refresh=10s&from=now-30m&to=now";

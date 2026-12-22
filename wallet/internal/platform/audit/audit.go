@@ -20,6 +20,8 @@ const (
 	ContestOpened     = "CONTEST_OPENED"
 	ScheduleCreated   = "SCHEDULE_CREATED"
 	ScheduleCancelled = "SCHEDULE_CANCELLED"
+	ReportAnalysed    = "REPORT_ANALYSED"
+	ReportResent      = "REPORT_RESENT"
 )
 
 // System is the actor of what nobody asked for in this call, such as the worker's jobs.

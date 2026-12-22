@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"pixfake/wallet/internal/backoffice"
 	"pixfake/wallet/internal/locrec"
 	"pixfake/wallet/internal/webhook"
 	"strings"
@@ -191,6 +192,28 @@ func main() {
 		grpcapi.RegisterClock(srv, func(ctx context.Context, d time.Duration) error { return clock.Save(ctx, pool, d) })
 	}
 
+	var ops *http.Server
+	if cfg.BackofficeOperators != "" {
+		operators, err := backoffice.Operators(cfg.BackofficeOperators)
+		if err != nil {
+			slog.Error("backoffice", "err", err)
+			os.Exit(1)
+		}
+		ops = &http.Server{Addr: cfg.BackofficeAddr, Handler: backoffice.New(contests, payments, accounts, operators).Handler(),
+			ReadHeaderTimeout: 5 * time.Second}
+		opsLis, err := net.Listen("tcp", cfg.BackofficeAddr)
+		if err != nil {
+			slog.Error("listen", "addr", cfg.BackofficeAddr, "api", "backoffice", "err", err)
+			os.Exit(1)
+		}
+		go func() {
+			slog.Info("listening", "addr", cfg.BackofficeAddr, "api", "backoffice")
+			if err := ops.Serve(opsLis); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("serve backoffice", "err", err)
+			}
+		}()
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
@@ -199,6 +222,9 @@ func main() {
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = web.Shutdown(shut)
+		if ops != nil {
+			_ = ops.Shutdown(shut)
+		}
 		if qrWeb != nil {
 			_ = qrWeb.Shutdown(shut)
 		}

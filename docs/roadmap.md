@@ -545,20 +545,20 @@ who is authenticated and what they may do, so it comes first.
   in `wallet/internal/grpcapi`). No authentication yet: the actor still comes from the stand-in. Done when: every
   handler has a test of an actor without access being refused, which phase 8 and the BOLA tests of phase 7 reuse.
 
-## Phase 28: Back office (planned)
+## Phase 28: Back office (done)
 
 The analysis of MED reports is the CLI `cmd/med` (`list`, `agree`, `disagree`), and report resend is `cmd/reports`. An
 operator has no single place to see what needs a decision. After phase 22, so every action is audited.
 
-- [ ] **28.1 Operator API.** HTTP endpoints, separate from the customer's gRPC and on another port, for: the queue of
+- [x] **28.1 Operator API.** HTTP endpoints, separate from the customer's gRPC and on another port, for: the queue of
   reports under analysis with the blocked amount and the deadline, agree and disagree, the book transfers whose report
   the SPI refused and their resend, accounts in a blocked state. Each action writes the audit row of 22.3 with the
   operator. Done when: handler tests, and the CLIs call the same functions (no duplicated logic).
-- [ ] **28.2 Operator identity.** A simple operator list in config with a role each (analyst, supervisor); a refusal
+- [x] **28.2 Operator identity.** A simple operator list in config with a role each (analyst, supervisor); a refusal
   of a supervisor-only action by an analyst. Real authentication stays with phase 8. Done when: tests per role.
-- [ ] **28.3 Screens.** A back-office page in the simulator (or beside it), with the queue and the actions, following
+- [x] **28.3 Screens.** A back-office page in the simulator (or beside it), with the queue and the actions, following
   the existing page's style. Done when: the page drives an end-to-end MED case from report to closed.
-- [ ] **28.4 Deadline alerts.** A metric and a Grafana panel for reports near the MED's response deadline, in the
+- [x] **28.4 Deadline alerts.** A metric and a Grafana panel for reports near the MED's response deadline, in the
   existing `monitoring/dashboards`. Done when: a test of the metric with a fake clock, and the dashboard file lints.
 
 ## Phase 29: Data lifecycle (planned)

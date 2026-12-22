@@ -87,6 +87,10 @@ func main() {
 	// checks the charges of the pacs.008 QRDN the wallet receives; the worker serves no location, so there is no signer
 	payments.WithOwnCharges(cob.New(accounts, keys, payments, cob.NewPostgres(pool), nil, cfg.PublicHost, cfg.QRCity))
 	fraud := med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone})
+	if err := fraud.ObserveDeadlines(); err != nil {
+		slog.Error("med metrics", "err", err)
+		os.Exit(1)
+	}
 	scheduled, err := schedule.New(accounts, schedule.NewPostgres(pool)).WithRunAt(cfg.ScheduleRunAt)
 	if err != nil {
 		slog.Error("WALLET_SCHEDULE_RUN_AT", "err", err)

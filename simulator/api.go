@@ -53,6 +53,8 @@ func (s *sim) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/config", s.config)
 	m.HandleFunc("GET /api/status", s.status)
 	m.HandleFunc("GET /api/scenarios", s.scenarioList)
+	m.HandleFunc("GET /api/ops/", s.ops)
+	m.HandleFunc("POST /api/ops/", s.ops)
 	m.HandleFunc("POST /api/scenarios/{name}", s.scenarioRun)
 
 	m.HandleFunc("GET /api/wallet/accounts", s.walletAccounts)
