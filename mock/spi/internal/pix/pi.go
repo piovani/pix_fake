@@ -2,6 +2,7 @@ package pix
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"pixfake/mock/spi/internal/iso"
@@ -47,13 +48,17 @@ type PIStore interface {
 func (p *Processor) createPayment(ctx context.Context, pay Payment) (existing Payment, created bool, refused *rejection, err error) {
 	p.piMu.Lock()
 	defer p.piMu.Unlock()
+	// A copy of an order already stored must not be judged by the funds its first copy blocked.
+	existing, err = p.payments.GetPayment(ctx, pay.ID)
+	if !errors.Is(err, ErrPaymentNotFound) {
+		return existing, false, nil, err
+	}
 	account := p.participants.Direct(pay.PayerISPB)
 	pos, err := p.payments.PIPosition(ctx, account, p.participants.Members(account), time.Time{})
 	if err != nil {
 		return Payment{}, false, nil, err
 	}
 	if pos.Set && pos.Available() < pay.AmountCents && p.participants.Direct(pay.PayeeISPB) != account {
-		// a repeated order was already answered by its first copy, so this one is new
 		return Payment{}, false, reject("AM04", "insufficient funds in the payer participant's PI account"), nil
 	}
 	existing, created, err = p.payments.CreatePayment(ctx, pay)
