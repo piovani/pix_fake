@@ -259,14 +259,17 @@ Model the settlement the mock skipped.
 The plan had deferred net settlement (LDL), settlement windows and a queue. The SPI has none of them (Resolução BCB 195,
 arts. 1 and 36: real-time gross settlement, always open, immediate and definitive refusal), so they were not built.
 
-## Phase 14: Multiple and indirect participants (later)
+## Phase 14: Multiple and indirect participants (done)
 
 Today there is a single fictional ISPB. Bring back the indirect participants left out on purpose and a real
 directory of institutions.
 
-- [ ] A directory of several direct participants
-- [ ] Indirect participants settling through a direct one
-- [ ] Flows that cross real institution boundaries, not one ISPB
+- [x] A directory of several direct participants
+- [x] Indirect participants settling through a direct one
+- [x] Flows that cross real institution boundaries, not one ISPB
+
+Banco Gama (`99000004`) settles through Banco Alfa (see the [SPI mock](../mock/spi/README.md)). The wallet stays a direct
+participant: making it indirect would need a second institution to relay its messages, outside the SPI.
 
 ## Phase 15: Production readiness and platform (later)
 
@@ -283,171 +286,23 @@ On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
 - [ ] Open Finance payment initiation (PISP), the wallet as initiator
 - [ ] Pix Internacional (cross-border), once a spec is published
 
-
-
-Done in [`mock/notification/`](../mock/notification/README.md) and `wallet/internal/notify`: an outbox filled by database
-triggers, sent on the `push` channel. `sms` and `email` are accepted by the mock; the wallet keeps no user preference to
-choose them.
-
-## Phase 5: Pix Offline (later)
-
-Paying by proximity when the payer has no internet. It is on the Bacen's agenda for 2026 and 2027, but no spec was
-published yet (checked 2026-11-23), so this phase waits for one.
-
-- [ ] Get the spec and keep it in the mock's `docs/`, with version and date
-- [ ] Decide whether it extends `mock/spi` or becomes its own mock
-- [ ] Wallet side
-
-## Phase 6: More Pix products
-
-- [x] Static QR codes (BR Code): the wallet makes and pays them; the SPI mock takes `QRES` and `QRDN` with the `TxId`
-- [x] Dynamic QR codes: the wallet's API Pix (`/cob`, `/loc`, `/pix`) and its locations, signed (JWS); the SPI mock's
-  simulated banks make charges too
-- [x] Pix charges with a due date (`cobv`): fine, interest, rebate and discount; made and paid by the wallet and the
-  simulated banks
-- [x] Scheduled payments (Pix Agendado), single and recurring
-- [x] Pix Saque and Pix Troco, by dynamic QR code (a saque also by static code, `fss`), and their returns (`SL02`): the
-  wallet pays and can be the agent
-- [x] Pix Automático, with the wallet as the payer's participant: authorizations, payment instructions (`pain.009` to
-  `pain.014`), cancellations; the simulated banks are the receivers
-- [x] Pix Automático by composite QR code (journeys 2 to 4), on the payer side
-- [x] Fixes from the review of the QR codes (charge races, JWS checks, persistent signing key, API Pix lists and
-  revisions, QR flows in the simulator)
-
-The wallet as the receiver of Pix Automático is in phase 10.
-
-## Phase 7: Security testing (done)
-
-An authorized penetration test of the wallet and the mocks, run locally and in isolation, using
-[The-Art-of-Hacking/h4cker](https://github.com/The-Art-of-Hacking/h4cker) as the methodology reference
-(its `web-application-testing` API-security domains plus the application-logic and SSRF/SQLi material).
-The full plan is in [`security/2026-12-05-plano-de-ataque.md`](security/2026-12-05-plano-de-ataque.md):
-12 chapters (A–L) mapped to the nine API-security domains plus business logic, each anchored to a
-file and line, with hypothesis, steps, tools, success criteria and expected mitigation. Given the simplified security (no mTLS, no XML signatures), the point is not to rediscover
-that, but to check that object-level authorization, the JWS/`jku` verification, the SSRF hardening, the
-withdrawal limits and the charge-settlement races hold up.
-
-- [x] Wave 1 (high): BOLA/IDOR (gRPC and API Pix), QR forgery via JWS (`jku`), SSRF, participant spoofing (SPI/DICT); the step left out then, a forged `pacs.002`, was run on 2026-12-22 and held
-- [x] Wave 2 (high/medium): settlement races, withdrawal/change limits, double-spend, Pix Automático and Scheduled; findings in `docs/reviews/2026-12-14-phase-7-wave-2.md`
-- [x] Wave 3 (medium): input validation and fuzzing, DoS/rate limiting, information disclosure, MED abuse; findings in `docs/reviews/2026-12-14-phase-7-wave-3.md`
-- [x] Wave 4 (low/verify): SQLi (queries are parameterized — confirm), CORS and security headers; findings in `docs/reviews/2026-12-15-phase-7-wave-4.md`
-- [x] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done
-
-## Phase 8: Real security (done)
-
-Undo the simplifications that are "on purpose" today, so the security layer matches Bacen too and the
-Phase 7 findings are closed. This flips the **"Security is simplified on purpose"** principle, so it keeps
-a local-dev switch that still runs without certificates.
-
-- [ ] mTLS between the wallet and the DICT/SPI (and between participants), replacing the header/path identity: **moved to phase 32**
-- [ ] ICP-Brasil certificate chain validation (the real trust anchor): **moved to phase 32**, with a simulated chain
-- [ ] XML digital signatures (XMLDSig) on the DICT and SPI messages: **moved to phase 32**
-- [x] OAuth 2.0 with scopes on the API Pix (stage 2), as built (spec `docs/superpowers/specs/2026-12-20-wallet-oauth-design.md`, findings in `docs/reviews/2026-12-20-phase-8-oauth.md`): with `WALLET_SERVER_MTLS=on`, `POST /oauth/token` (client credentials, the client being its certificate, RFC 8705) issues a one hour bearer token bound to the certificate, and every `/api/v2` route requires the scope the OpenAPI gives it (a test checks each route against the spec). No token, an expired one or one over another certificate is 401; a missing scope is 403
-- [x] Fixes of the findings that need no identity: H1, H2, G5, K1, J4, C1 and J3; see `docs/reviews/2026-12-15-phase-8-independent-fixes.md`
-- [x] Object-level authorization on the 8 gRPC methods that carry an object id and no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `ContestPayment`, `GetContest`, `CancelContest`, `GetScheduledPayment`, `CancelScheduledPayment`): the object says which account it belongs to (`grpcapi.Owners`), and the same `Authorize` of phase 27 decides. An unknown id is refused like an object of someone else. Every gRPC method is now covered; the actor is still the `x-customer-id` stand-in, so a caller that names no actor still passes until `WALLET_REQUIRE_ACTOR` is the default
-- [x] Real authentication in the wallet, as built (spec `docs/superpowers/specs/2026-12-19-wallet-mtls-identity-design.md`, findings in `docs/reviews/2026-12-19-phase-8-wallet-mtls.md`): with `WALLET_SERVER_MTLS=on` the gRPC API and the API Pix require a client certificate of the simulated PKI (purpose `cli`, principal in a URI SAN), the actor comes from it and the headers decide nothing; an operator certificate is allowed on every account. Planned as: an identity the caller cannot forge (replaces `x-customer-id` and `X-Account-Id`), `WALLET_REQUIRE_ACTOR` on by default with an opt-out for `make up`/`make sim`, and the exploit tests of A1 to A5 and L1 turned into refusal tests (closes the BOLA findings of phase 7)
-- [x] A local-dev switch: `WALLET_SERVER_MTLS` is `off` by default (the header mode, with `WALLET_REQUIRE_ACTOR` as before); `make e2e` and `make sim` turn it on with the certificates of `make pki-wallet`
-
-## Phase 9: Key claims and portability (done)
-
-The DICT claim flow, first left out to keep the mock lean: its own service and repository, one open claim per key (a
-partial unique index), `confirm` and `complete` each in one transaction, visible only to donor and claimer. Nothing moves
-by itself in the DICT; the donor's participant acts by default after the deadlines.
-
-- [x] Ownership claim (a phone registered to another person)
-- [x] Portability claim (moving a key between participants)
-- [x] Claim service and repository, isolated from the other DICT tables
-- [x] Wallet side: open, confirm, cancel and complete a claim; follow the claims on the wallet's keys
-- [x] Closing e2e test
-
-## Phase 10: API Pix completion (done)
-
-Fill the gaps of the wallet's API Pix: today it has `/cob`, `/cobv`, `/loc`, `/pix` (read only) and, for Pix Automático,
-`/rec`, `/solicrec` and `/cobr`. The main missing pieces of the real contract are webhooks, devolutions and `/locrec`.
-
-- [x] Webhooks: `PUT`/`GET`/`DELETE /api/v2/webhook/{chave}`, with delivery and retries
-- [x] Push to the receiver when a `cob`/`cobv` is paid (the notification the webhook carries)
-- [x] Devolutions through the API Pix: `PUT /api/v2/pix/{e2eid}/devolucao/{id}` and its `GET`
-- [x] Pix Automático as the receiver's participant: `/rec`, `/solicrec` and `/cobr` (Jornada 1)
-- [x] Composite QR code of a recurrence generated by the wallet (`/locrec`), for journeys 2 to 4 on the receiver's side
-- [x] Closing e2e test for them
-
-## Phase 11: Simulator / control dashboard refresh (done)
-
-The simulator ([`simulator/`](../simulator)) is the control dashboard built to drive and watch every
-situation in the dev environment. It has fallen behind the products added in phase 6 (and will fall behind
-phases 8-10), so this phase brings it back in sync.
-
-- [x] Audit what is outdated against the current features (dynamic QR, charges, Pix Automático, scheduled payments, Pix Saque/Troco)
-- [x] Add the missing flows so every product can be driven and observed from the simulator
-- [x] Cover the new phase 8-10 flows (auth, claims, webhooks, devolutions) as they land
-- [x] Make "keep the simulator in sync with new products" part of each future phase's definition of done
-
-The "All operations" tab drives every RPC of the gRPC contract, listed from the contract itself, and the API Pix by
-path; `simulator/operations_test.go` fails if a service is not offered. Claims, MED contests, scheduled payments and Pix
-Automático are driven there with a request in JSON, not with a screen of their own.
-
-## Phase 12: Wallet MCP server (done)
-
-Expose the wallet to AI agents through an MCP (Model Context Protocol) server, so an agent can read balances
-and statements and drive Pix operations through well-defined tools.
-
-- [x] **Study how to build it** (design spike): which MCP SDK/transport, which wallet operations become tools, the auth model (tie into phase 8), read-only vs read-write boundaries, and the safety rules for money-moving tools
-- [x] Define the tool surface (e.g. balance, statement, keys, resolve key, create payment, charges)
-- [x] Implement the MCP server against the wallet's gRPC API / modules
-- [x] Guardrails: confirmation and limits for any tool that moves money
-- [x] Tests and an example agent session
-
-Done in [`mcp/`](../mcp/README.md): stdio transport with the official Go SDK, one configured account, payments off by
-default and confirmed by the person through MCP elicitation. Charges are not offered as tools.
-
-## Phase 13: SPI settlement and liquidity realism (later)
-
-Model the settlement the mock skips today ("No real settlement or liquidity"). Big, so it waits until the
-core is solid.
-
-- [ ] PI accounts (Conta PI): a balance per participant
-- [ ] Settlement with liquidity limits (LDL) and settlement windows
-- [ ] End-of-day and reconciliation of the PI accounts
-- [ ] Queue or reject payments that exceed available liquidity
-
-## Phase 14: Multiple and indirect participants (later)
-
-Today there is a single fictional ISPB. Bring back the indirect participants left out on purpose and a real
-directory of institutions.
-
-- [ ] A directory of several direct participants
-- [ ] Indirect participants settling through a direct one
-- [ ] Flows that cross real institution boundaries, not one ISPB
-
-## Phase 15: Production readiness and platform (later)
-
-Today it is docker-compose only. This phase is the operational side, not a Pix product.
-
-- [ ] Kubernetes/Helm, high availability and secrets management
-- [ ] Disaster recovery
-- [ ] Load testing at Pix-scale throughput, plus chaos and resilience testing
-
-## Phase 16: Open Finance (PISP) and Pix Internacional (later)
-
-On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
-
-- [ ] Open Finance payment initiation (PISP), the wallet as initiator
-- [ ] Pix Internacional (cross-border), once a spec is published
-
-## Phase 17: Notification mock (later)
+## Phase 17: Notification mock (done)
 
 A microservice the wallet calls to notify its users: a Pix received, sent or returned, a contest that moved on, money
 blocked by the MED. It is a mock too: it stands in for a real provider (push, SMS, e-mail), keeps what it was asked to
 send, and lets the tests and the simulator read it. It depends only on the wallet, so it can come before the phases that
 are still open.
 
-- [ ] Decide its contract (there is no Bacen spec to follow) and the channels it simulates
-- [ ] `mock/notification`, like the other mocks: Go, `net/http`, PostgreSQL, a control API to read what was sent, and
+- [x] Decide its contract (there is no Bacen spec to follow) and the channels it simulates
+- [x] `mock/notification`, like the other mocks: Go, `net/http`, PostgreSQL, a control API to read what was sent, and
   failure simulation
-- [ ] Wallet side: notify on the events above, through an outbox, so a notification survives the service being down and
+- [x] Wallet side: notify on the events above, through an outbox, so a notification survives the service being down and
   is sent once
-- [ ] End-to-end tests and the simulator
+- [x] End-to-end tests and the simulator
+
+Done in [`mock/notification/`](../mock/notification/README.md) and `wallet/internal/notify`: an outbox filled by database
+triggers, sent on the `push` channel. `sms` and `email` are accepted by the mock; the wallet keeps no user preference to
+choose them.
 
 ## How to run phases 18 to 32 (a guide for a smaller model)
 
@@ -980,7 +835,7 @@ as any participant does, to send its certificates and to read the Bacen's.
 | Real ICP-Brasil certificates, Bacen homologation, RSFN | Paid, regulated or closed; phase 32 simulates the chain and the services around it |
 | Online certificate revocation checks (CRL, OCSP) | The Pix does not do them either (Vol. II 5.6); revocation comes from the registry |
 | Receipts as PDF | The structured receipt (phase 20) is what a front end needs; a PDF is presentation |
-| Indirect participants | Only direct participants exist |
+| Indirect participants | The wallet is direct; one simulated bank is indirect (phase 14) |
 | API Pix `lotecobv` (batches of due-date charges) | Charges are made one at a time; nothing in the wallet needs batches |
 | API Pix `webhookrec` and `webhookcobr` | Pix Automático changes are read by polling the API |
 | API Pix `PATCH /solicrec` and `POST /cobr/{txid}/retentativa` | The wallet cancels on the payer's side over gRPC and schedules the retries itself |
