@@ -21,7 +21,7 @@ func TestGDefense_AHugePayloadIsReadInBoundedTime(t *testing.T) {
 
 			_, err := Parse(payload)
 
-			if elapsed := time.Since(start); elapsed > 2*time.Second {
+			if elapsed := time.Since(start); elapsed > 10*time.Second { // room for -race; a quadratic parse takes far longer
 				t.Fatalf("Parse took %s on %d bytes", elapsed, len(payload))
 			}
 			if err != nil && !errors.Is(err, ErrInvalid) {
