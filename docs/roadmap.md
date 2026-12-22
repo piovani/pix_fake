@@ -783,7 +783,8 @@ as any participant does, to send its certificates and to read the Bacen's.
   carries `x5c` with the whole chain, as Vol. II 4 and 5.1 ask. The wallet's JWS check (today without `x5t`) validates
   the chain and the site against the `certqrc` file of `mock/sta`, not only the key at `jku`. Done when: tests for a
   wrong chain, a wildcard host, a missing `x5c`, a site not in the file, and an end-to-end dynamic QR code payment.
-- [ ] **32.11 Lifecycle scenarios.** End-to-end tests with short validities and a short activation delay in config:
+- [x] **32.11 Lifecycle scenarios.** *Built in `wallet/e2e/lifecycle_test.go`, deactivating the CERTPIA, which is
+  checked on every message (a channel certificate is checked only at the handshake).* End-to-end tests with short validities and a short activation delay in config:
   rotating a participant's certificate with both active at once; a certificate being deactivated 24 hours before
   expiry (a validity just over 24 hours with a short sweep, or a unit test with a fake clock where that is not
   practical); the Bacen activating a new signing or channel certificate gradually while the participant accepts both; a
