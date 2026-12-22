@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"pixfake/mock/dict/internal/dict"
 	"pixfake/mock/dict/internal/fault"
@@ -62,6 +63,13 @@ var operations = []struct{ method, path string }{
 	{"GET", "/funds-recoveries/{FundsRecoveryId}/refunds"},
 	{"POST", "/funds-recoveries/{FundsRecoveryId}/cancel"},
 	{"GET", "/event-notifications"},
+	{"POST", "/claims"},
+	{"GET", "/claims"},
+	{"GET", "/claims/{ClaimId}"},
+	{"POST", "/claims/{ClaimId}/acknowledge"},
+	{"POST", "/claims/{ClaimId}/confirm"},
+	{"POST", "/claims/{ClaimId}/cancel"},
+	{"POST", "/claims/{ClaimId}/complete"},
 }
 
 type server struct {
@@ -71,14 +79,19 @@ type server struct {
 	svc    *dict.Service
 }
 
+// claim deadlines short enough for a test to wait out
+const claimPeriod = 300 * time.Millisecond
+
 func newServer(t *testing.T) *server {
 	t.Helper()
-	svc := dict.NewService(memstore.New())
+	store := memstore.New()
+	claims := dict.NewClaimService(store).WithPeriods(claimPeriod, claimPeriod)
+	svc := dict.NewService(store).WithClaims(claims)
 	if _, err := svc.Seed(context.Background(), seed.Entries()); err != nil {
 		t.Fatal(err)
 	}
 	faults := &fault.Set{}
-	api := httpapi.New(svc, slog.New(slog.NewTextHandler(io.Discard, nil)), nil).WithFaults(faults)
+	api := httpapi.New(svc, slog.New(slog.NewTextHandler(io.Discard, nil)), nil).WithFaults(faults).WithClaims(claims)
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)
 	return &server{t: t, url: srv.URL, faults: faults, svc: svc}

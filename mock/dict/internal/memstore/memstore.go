@@ -18,6 +18,7 @@ type Store struct {
 	files     []dict.CIDFile
 	syncs     int64
 	med       med
+	claims    map[string]dict.Claim
 }
 
 func New() *Store {

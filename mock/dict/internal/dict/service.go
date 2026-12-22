@@ -35,6 +35,7 @@ type Repository interface {
 
 type Service struct {
 	repo   Repository
+	claims *ClaimService
 	now    func() time.Time
 	newEVP func() string
 	newID  func() string // of infraction reports, fraud markers and refunds
@@ -42,6 +43,23 @@ type Service struct {
 
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo, now: time.Now, newEVP: NewEVP, newID: NewEVP}
+}
+
+// WithClaims holds the entry of a claimed key as it is, and keeps others from registering the key meanwhile.
+func (s *Service) WithClaims(c *ClaimService) *Service {
+	s.claims = c
+	return s
+}
+
+func (s *Service) unclaimed(ctx context.Context, key string) error {
+	if s.claims == nil {
+		return nil
+	}
+	locked, err := s.claims.Locked(ctx, key)
+	if err == nil && locked {
+		err = newError(KindEntryLockedByClaim, "The key is under a claim")
+	}
+	return err
 }
 
 type CreateEntryInput struct {
@@ -89,6 +107,8 @@ func (s *Service) CreateEntry(ctx context.Context, caller string, in CreateEntry
 
 	if e.KeyType == KeyEVP {
 		e.Key = s.newEVP()
+	} else if err := s.unclaimed(ctx, e.Key); err != nil {
+		return Entry{}, err
 	}
 	e.CreationDate = s.now().UTC().Truncate(time.Millisecond)
 	e.KeyOwnershipDate = e.CreationDate
@@ -196,6 +216,9 @@ func (s *Service) UpdateEntry(ctx context.Context, caller, key string, in Update
 		return Entry{}, newError(KindForbidden, "Participant is not allowed to access this resource")
 	}
 
+	if err := s.unclaimed(ctx, key); err != nil {
+		return Entry{}, err
+	}
 	if in.Account != nil {
 		if in.Account.Participant != e.Account.Participant {
 			v.add("account.participant", in.Account.Participant, "Participant cannot be changed")
@@ -250,6 +273,9 @@ func (s *Service) DeleteEntry(ctx context.Context, caller, key string, in Delete
 	}
 	if in.Participant != caller || e.Account.Participant != caller {
 		return newError(KindForbidden, "Participant is not allowed to access this resource")
+	}
+	if err := s.unclaimed(ctx, key); err != nil {
+		return err
 	}
 	return mapNotFound(s.repo.Delete(ctx, key))
 }
