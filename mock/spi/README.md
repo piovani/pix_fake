@@ -313,10 +313,10 @@ hits them as well. `/mock/` and `/healthz` are never affected.
 
 ## Specification source
 
-The SPI has no OpenAPI file: it's PDF manuals plus the message catalog (XSD), downloaded from bcb.gov.br on 2026-11-14
-and kept in [`docs/`](docs/): Interfaces 1.12, Fluxos 2.1, Tempos 7.0, and the catalog in
+The SPI has no OpenAPI file: it's PDF manuals plus the message catalog (XSD), downloaded from bcb.gov.br (dates in
+[`docs/specs.md`](../../docs/specs.md)) and kept in [`docs/`](docs/): Interfaces 1.12, Fluxos 2.1, Tempos 7.0, and the catalog in
 [`docs/catalog/`](docs/catalog/README.md). The Manual de Padrões para Iniciação do Pix 2.10.0 (QR codes; Instrução
-Normativa BCB nº 769, of 2026-08-19) was downloaded on 2026-12-04. SHA-256, to notice when Bacen replaces a file:
+Normativa BCB nº 769, of 2026-08-19) too. SHA-256, to notice when Bacen replaces a file:
 
 ```
 913d7f0a8274c1e86aa7b3990021a83fb5a20fb003c85414af71b42ecb779fa9  Manual-das-Interfaces-de-Comunicacao-1.12.pdf

@@ -1,0 +1,35 @@
+# Nightly, not on pull requests: fuzzing finds new inputs at random, and a change should not fail for one it did not make.
+name: fuzz
+
+on:
+  schedule:
+    - cron: "0 7 * * *" # 04:00 in São Paulo
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: time per fuzz test
+        default: 60s
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache-dependency-path: "**/go.sum"
+      - run: make fuzz
+        env:
+          FUZZTIME: ${{ inputs.fuzztime || '60s' }}
+      - name: keep the inputs that failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-corpus
+          path: "**/testdata/fuzz/**"

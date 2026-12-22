@@ -1,6 +1,6 @@
 # Documents behind mock/sta
 
-The mock follows these Bacen documents, read on 2026-12-11. The rules taken from each, with the section they come from,
+The mock follows these Bacen documents (dates read in [`docs/specs.md`](../../../docs/specs.md)). The rules taken from each, with the section they come from,
 are in [`docs/security/pki-profile.md`](../../../docs/security/pki-profile.md), which is the contract of this mock.
 
 | Document | Version | What mock/sta takes from it |

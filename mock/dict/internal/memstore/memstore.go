@@ -96,6 +96,7 @@ func (s *Store) Delete(_ context.Context, key string) error {
 		return dict.ErrNotFound
 	}
 	delete(s.entries, key)
+	delete(s.requestID, rid(old.Account.Participant, old.RequestID)) // as in PostgreSQL, where it goes with the row
 	s.event(old, dict.CIDRemoved)
 	return nil
 }

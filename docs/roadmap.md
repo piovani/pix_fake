@@ -25,7 +25,7 @@ flowchart LR
     P4 --> P20["20. Statement, receipts, export<br/>Done"]
     P20 --> P21["21. Contacts<br/>Done"]
     P4 --> P22["22. Privacy and audit<br/>Done"]
-    P4 --> P23["23. Contract and test hardening<br/>Planned"]
+    P4 --> P23["23. Contract and test hardening<br/>Done"]
     P18 --> P24["24. Payer risk signals<br/>Planned"]
     P4 --> P25["25. Time control and scenarios<br/>Planned"]
     P10 --> P26["26. API Pix conformance and client kit<br/>Planned"]
@@ -63,7 +63,7 @@ flowchart LR
 | 20 | Statement filters, receipts and export | Done |
 | 21 | Contacts (saved keys) | Done |
 | 22 | Privacy (masked logs) and audit trail | Done |
-| 23 | Contract and test hardening: fuzzing, spec drift | Planned |
+| 23 | Contract and test hardening: fuzzing, spec drift | Done |
 | 24 | Payer risk signals: fraud markers, statistics, velocity | Planned |
 | 25 | Time control and a scenario library | Planned |
 | 26 | API Pix conformance to the official OpenAPI, and a client kit | Planned |
@@ -434,25 +434,25 @@ mocks of regulated systems), but a log line should not.
   method exists). An ops command `reports audit <account>` lists it. Done when: a test per action, and a test that a
   rolled-back change leaves no audit row.
 
-## Phase 23: Contract and test hardening (planned)
+## Phase 23: Contract and test hardening (done)
 
 Fuzzing already exists for `brcode`, `jws` and `pixapi`. The XML parsers, which take whatever a participant sends, have
 none, and the Bacen spec versions are re-checked by hand.
 
-- [ ] **23.1 Fuzz the XML parsers.** `Fuzz*` tests with seeds taken from the existing test data for the parsers in
+- [x] **23.1 Fuzz the XML parsers.** `Fuzz*` tests with seeds taken from the existing test data for the parsers in
   `mock/spi/internal/iso` (`ParsePacs002`, `ParsePacs004`, `ParseAdmi002` and the others there), the DICT's XML
   handlers in `mock/dict`, and the wallet's `wallet/internal/pix` readers (`spi_wire.go`, `dict_types.go`). The property
   is: never panics, and when it parses, formatting and parsing again gives the same value. Done when: each parser has a
   fuzz test that ran 60 seconds without a crash, and any crash found is fixed with a regression case in the corpus.
-- [ ] **23.2 `make fuzz` and a nightly job.** A target that runs every fuzz test for a configurable time (default
+- [x] **23.2 `make fuzz` and a nightly job.** A target that runs every fuzz test for a configurable time (default
   20 s each), and a scheduled workflow (not on pull requests) that runs it and uploads any new corpus entry as an
   artifact. Done when: the target works locally and the workflow file passes `actionlint` (or the CI lint already used).
-- [ ] **23.3 Spec register.** `docs/specs.md`: one row per Bacen document the project follows (name, version, date
+- [x] **23.3 Spec register.** `docs/specs.md`: one row per Bacen document the project follows (name, version, date
   checked, URL, which folder uses it), replacing the dates now scattered in the READMEs, which then point to it. A
   monthly scheduled workflow opens an issue "re-check the Bacen specs" listing the file (no scraping: the Bacen site
   blocks automated clients). Done when: the file is complete against the mock READMEs and the workflow runs by hand
   (`workflow_dispatch`).
-- [ ] **23.4 Race detector everywhere.** `make test` runs with `-race`; check that the PostgreSQL tests
+- [x] **23.4 Race detector everywhere.** `make test` runs with `-race`; check that the PostgreSQL tests
   (`test-integration`) and the end-to-end run do too, and add it where it is missing, fixing the races it finds.
   Done when: all three run with `-race` in CI, green.
 

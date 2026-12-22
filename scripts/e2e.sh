@@ -73,14 +73,14 @@ echo "==> starting PostgreSQL"
 (cd "$ROOT/wallet" && docker compose up -d --wait)
 
 echo "==> building"
-(cd "$ROOT/mock/dict" && go build -o "$WORK/dict" ./cmd/dict && go build -o "$WORK/dict-seed" ./cmd/seed)
-(cd "$ROOT/mock/spi" && go build -o "$WORK/spi" ./cmd/spi && go build -o "$WORK/spi-seed" ./cmd/seed)
+(cd "$ROOT/mock/dict" && go build -race -o "$WORK/dict" ./cmd/dict && go build -o "$WORK/dict-seed" ./cmd/seed)
+(cd "$ROOT/mock/spi" && go build -race -o "$WORK/spi" ./cmd/spi && go build -o "$WORK/spi-seed" ./cmd/seed)
 COVER=()
 if [ -n "${WALLET_COVERDIR:-}" ]; then
   mkdir -p "$WALLET_COVERDIR"
   COVER=(-cover "-coverpkg=./internal/...,./cmd/...")
 fi
-(cd "$ROOT/wallet" && for c in api worker seed accounts reports keys med; do go build ${COVER[@]+"${COVER[@]}"} -o "$WORK/wallet-$c" "./cmd/$c" || exit 1; done)
+(cd "$ROOT/wallet" && for c in api worker seed accounts reports keys med; do go build -race ${COVER[@]+"${COVER[@]}"} -o "$WORK/wallet-$c" "./cmd/$c" || exit 1; done)
 
 echo "==> loading the seed data"
 "$WORK/dict-seed"
@@ -89,7 +89,7 @@ echo "==> loading the seed data"
 PKI="$ROOT/.pki"
 if [ "$PKI_MODE" = "on" ]; then
   echo "==> starting the STA and making the certificates"
-  (cd "$ROOT/mock/sta" && docker compose up -d --wait postgres && go build -o "$WORK/sta" ./cmd/sta)
+  (cd "$ROOT/mock/sta" && docker compose up -d --wait postgres && go build -race -o "$WORK/sta" ./cmd/sta)
   (cd "$ROOT" && make -s pki >/dev/null)
   PKI_ROOT="$PKI/root.pem" PKI_INTERMEDIATE="$PKI/intermediate.pem" STA_ADDR=":$STA_PORT" \
     STA_OPERATORS='[{"name":"proponente","role":"proponent","token":"dev-proponent"},{"name":"confirmador","role":"confirmacao","token":"dev-confirmacao"}]' \
@@ -142,7 +142,7 @@ echo "==> running the closing test"
 rc=0
 (cd "$ROOT/e2e" && DICT_URL="$DICT_API" SPI_URL="$SPI_API" DICT_ADMIN_URL="$DICT_ADMIN_URL" SPI_ADMIN_URL="$SPI_ADMIN_URL" \
   PIX_E2E_TIMEOUT="$TIMEOUT" \
-  go test -count=1 -v ./...) || rc=$?
+  go test -race -count=1 -v ./...) || rc=$?
 
 if [ "$rc" -eq 0 ]; then
   echo "==> starting the wallet on a throwaway schema"
@@ -207,7 +207,14 @@ CTL
   (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="$QR_SCHEME://$QR_HOST" \
     WALLET_E2E_CERT_DIR="$PKI" WALLET_E2E_TLS_SERVER_NAME=wallet-h WALLET_E2E_DICT_URL="$DICT_API/api/v2" \
     WALLET_E2E_SPI_URL="$SPI_API/api/v1" WALLET_E2E_DICT_ADMIN_URL="$DICT_ADMIN_URL" WALLET_E2E_SPI_ADMIN_URL="$SPI_ADMIN_URL" WALLET_E2E_BIN="$WORK" WALLET_E2E_CTL="$WORK/wallet-ctl" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
-    go test -count=1 -v ./e2e) || rc=$?
+    go test -race -count=1 -v ./e2e) || rc=$?
+fi
+
+# the servers run with the race detector, which only reports in their logs
+if grep -l 'WARNING: DATA RACE' "$WORK"/*.log >/dev/null 2>&1; then
+  echo "==> a server has a data race:" >&2
+  grep -h -A40 -m3 'WARNING: DATA RACE' "$WORK"/*.log >&2
+  rc=1
 fi
 
 # no log may carry a tax id of the seeds in full
