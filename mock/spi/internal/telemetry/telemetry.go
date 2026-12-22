@@ -22,11 +22,13 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
+	"pixfake/mock/spi/internal/redact"
 )
 
 // Setup returns the logger to use and a shutdown that flushes what is buffered. endpoint is the collector's base URL.
 func Setup(ctx context.Context, service, endpoint string) (*slog.Logger, func(context.Context) error, error) {
-	stderr := slog.NewTextHandler(os.Stderr, nil)
+	stderr := redact.Handler(slog.NewTextHandler(os.Stderr, nil))
 	if endpoint == "" || os.Getenv("OTEL_SDK_DISABLED") == "true" {
 		return slog.New(stderr), func(context.Context) error { return nil }, nil
 	}
@@ -48,7 +50,7 @@ func Setup(ctx context.Context, service, endpoint string) (*slog.Logger, func(co
 		return nil, nil, err
 	}
 
-	tp := sdktrace.NewTracerProvider(sdktrace.WithBatcher(traces), sdktrace.WithResource(res))
+	tp := sdktrace.NewTracerProvider(sdktrace.WithBatcher(redact.Spans(traces)), sdktrace.WithResource(res))
 	mp := sdkmetric.NewMeterProvider(
 		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metrics, sdkmetric.WithInterval(10*time.Second))),
 		sdkmetric.WithResource(res))
@@ -63,7 +65,7 @@ func Setup(ctx context.Context, service, endpoint string) (*slog.Logger, func(co
 		return nil, nil, err
 	}
 
-	log := slog.New(slog.NewMultiHandler(stderr, otelslog.NewHandler(service, otelslog.WithLoggerProvider(lp))))
+	log := slog.New(slog.NewMultiHandler(stderr, redact.Handler(otelslog.NewHandler(service, otelslog.WithLoggerProvider(lp)))))
 	shutdown := func(ctx context.Context) error {
 		return errors.Join(tp.Shutdown(ctx), mp.Shutdown(ctx), lp.Shutdown(ctx))
 	}

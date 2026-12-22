@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"pixfake/wallet/internal/platform/audit"
 )
 
 // Postgres is the Store in the wallet's database.
@@ -81,6 +82,10 @@ func (p *Postgres) Create(ctx context.Context, s Schedule) (Schedule, bool, erro
 			VALUES ($1, $2, $3, $4, $5, $6)`, id, o.Seq, o.Date, o.AmountCents, o.Status, s.CreatedAt); err != nil {
 			return Schedule{}, false, err
 		}
+	}
+	if err := audit.Record(ctx, tx, s.AccountID, audit.ScheduleCreated, id,
+		map[string]any{"kind": string(s.Kind), "frequency": string(s.Frequency), "amount_cents": s.AmountCents}); err != nil {
+		return Schedule{}, false, err
 	}
 	stored, _, err := scheduleBy(ctx, tx, `s.id = $1`, id)
 	if err != nil {
@@ -187,26 +192,31 @@ func (p *Postgres) AddOccurrence(ctx context.Context, o Occurrence, at time.Time
 const notStarted = `o.status = 'SCHEDULED' AND o.progress = '' AND (o.claim_token IS NULL OR o.claimed_until < $2)`
 
 func (p *Postgres) Cancel(ctx context.Context, scheduleID, occurrenceID string, at time.Time) (int, error) {
-	if occurrenceID != "" {
-		tag, err := p.pool.Exec(ctx, `UPDATE scheduled_occurrences o SET status = 'CANCELLED', claim_token = NULL,
-			claimed_until = NULL, updated_at = $2 WHERE o.id = $1 AND `+notStarted, occurrenceID, at)
-		return int(tag.RowsAffected()), err
-	}
-	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `UPDATE scheduled_payments SET cancelled_at = $2 WHERE id = $1 AND cancelled_at IS NULL`,
-		scheduleID, at); err != nil {
-		return 0, err
-	}
-	tag, err := tx.Exec(ctx, `UPDATE scheduled_occurrences o SET status = 'CANCELLED', claim_token = NULL,
-		claimed_until = NULL, updated_at = $2 WHERE o.schedule_id = $1 AND `+notStarted, scheduleID, at)
-	if err != nil {
-		return 0, err
-	}
-	return int(tag.RowsAffected()), tx.Commit(ctx)
+	var cancelled int
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		column, id := "o.schedule_id", scheduleID
+		if occurrenceID != "" {
+			column, id = "o.id", occurrenceID
+		} else if _, err := tx.Exec(ctx, `UPDATE scheduled_payments SET cancelled_at = $2 WHERE id = $1 AND cancelled_at IS NULL`,
+			scheduleID, at); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE scheduled_occurrences o SET status = 'CANCELLED', claim_token = NULL,
+			claimed_until = NULL, updated_at = $2 WHERE `+column+` = $1 AND `+notStarted, id, at)
+		if err != nil {
+			return err
+		}
+		if cancelled = int(tag.RowsAffected()); cancelled == 0 {
+			return nil
+		}
+		var accountID string
+		if err := tx.QueryRow(ctx, `SELECT account_id::text FROM scheduled_payments WHERE id = $1`, scheduleID).Scan(&accountID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, accountID, audit.ScheduleCancelled, scheduleID,
+			map[string]any{"occurrence_id": occurrenceID, "occurrences": cancelled})
+	})
+	return cancelled, err
 }
 
 func (p *Postgres) Claim(ctx context.Context, kinds []Kind, today, now, until time.Time, limit int) ([]Claim, error) {

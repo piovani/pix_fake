@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"pixfake/wallet/internal/platform/audit"
 )
 
 // Postgres is the Store in the wallet's database.
@@ -202,13 +203,20 @@ func (p *Postgres) contestWhere(ctx context.Context, where string, arg any) (Con
 }
 
 func (p *Postgres) InsertContest(ctx context.Context, c Contest) (Contest, bool, error) {
-	stored, err := scanContest(p.pool.QueryRow(ctx, `
+	var stored Contest
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) (err error) {
+		if stored, err = scanContest(tx.QueryRow(ctx, `
 		INSERT INTO med_contests (account_id, payment_id, transaction_id, request_id, situation, details, amount_cents, status, track_funds,
 			created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (request_id) DO NOTHING
 		RETURNING `+contestColumns,
-		c.AccountID, c.PaymentID, c.TransactionID, c.RequestID, c.Situation, c.Details, c.AmountCents, c.Status, c.TrackFunds, c.CreatedAt, c.UpdatedAt))
+			c.AccountID, c.PaymentID, c.TransactionID, c.RequestID, c.Situation, c.Details, c.AmountCents, c.Status, c.TrackFunds, c.CreatedAt, c.UpdatedAt)); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, stored.AccountID, audit.ContestOpened, stored.ID,
+			map[string]any{"payment_id": stored.PaymentID, "amount_cents": stored.AmountCents})
+	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		existing, _, err := p.contestWhere(ctx, `request_id = $1`, c.RequestID)

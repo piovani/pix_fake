@@ -137,6 +137,12 @@ describes a payment, with CPFs shown as `***.123.456-**` (the payee of a transfe
 entry but no receipt of its own). `go run ./cmd/reports statement <account> --from 2026-12-01 --to 2027-01-01` writes the
 statement as CSV, in reais, with cells that a spreadsheet would run escaped.
 
+## Audit trail and logs
+
+Keys registered and removed, payments made, limits changed, contests opened and schedules created or cancelled are
+written to `audit_log` in the same transaction as the change, with who acted: `go run ./cmd/reports audit <account>`.
+Logs and spans are masked ([inventory](../docs/security/pii-inventory.md)).
+
 ## API Pix
 
 The wallet is the receiver's PSP of dynamic QR codes: `cmd/api` serves a subset of the API Pix 2.10.0 on `WALLET_HTTP_ADDR`,

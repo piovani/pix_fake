@@ -24,7 +24,7 @@ flowchart LR
     P4 --> P19["19. Idempotency and resilience<br/>Done"]
     P4 --> P20["20. Statement, receipts, export<br/>Done"]
     P20 --> P21["21. Contacts<br/>Done"]
-    P4 --> P22["22. Privacy and audit<br/>Planned"]
+    P4 --> P22["22. Privacy and audit<br/>Done"]
     P4 --> P23["23. Contract and test hardening<br/>Planned"]
     P18 --> P24["24. Payer risk signals<br/>Planned"]
     P4 --> P25["25. Time control and scenarios<br/>Planned"]
@@ -62,7 +62,7 @@ flowchart LR
 | 19 | Idempotency of every state-changing call and chaos tests | Done |
 | 20 | Statement filters, receipts and export | Done |
 | 21 | Contacts (saved keys) | Done |
-| 22 | Privacy (masked logs) and audit trail | Planned |
+| 22 | Privacy (masked logs) and audit trail | Done |
 | 23 | Contract and test hardening: fuzzing, spec drift | Planned |
 | 24 | Payer risk signals: fraud markers, statistics, velocity | Planned |
 | 25 | Time control and a scenario library | Planned |
@@ -415,20 +415,20 @@ Saved keys, so a customer pays someone again without typing the key. After phase
   test (cannot list or remove another account's contact), and an end-to-end test that adds a contact, resolves it and
   pays.
 
-## Phase 22: Privacy and audit (planned)
+## Phase 22: Privacy and audit (done)
 
 Logs and spans may carry tax ids, key values and names. The wallet and the mocks hold that data on purpose (they are
 mocks of regulated systems), but a log line should not.
 
-- [ ] **22.1 [judgment] Inventory.** Find every `slog` call and every span attribute in `wallet/` and `mock/` that can
+- [x] **22.1 [judgment] Inventory.** Find every `slog` call and every span attribute in `wallet/` and `mock/` that can
   carry a tax id, a key, a name, an e-mail or a phone (`wallet/internal/platform/telemetry` and the `otel.go` files
   are the start). Table in `docs/security/` with: place, field, decision (mask, drop, keep and why). Done when: the table
   covers every logging and tracing call.
-- [ ] **22.2 Masking.** One package with a function per kind (tax id, e-mail, phone, random key, name), used at every
+- [x] **22.2 Masking.** One package with a function per kind (tax id, e-mail, phone, random key, name), used at every
   place the inventory marked. Done when: unit tests per function and edge cases (empty, short, non-ASCII), and an
   end-to-end test that runs the main flows with captured logs and fails if the output has a full CPF (11 digits) or
   CNPJ (14 digits) from the seed.
-- [ ] **22.3 Audit trail.** Append-only `audit_log` (account, actor, action, subject id, time, details without personal
+- [x] **22.3 Audit trail.** Append-only `audit_log` (account, actor, action, subject id, time, details without personal
   data), written **in the same transaction** as the change for: key registered and removed, payment created, limit
   changed, contest opened, schedule created and cancelled. Only inserts are granted in the code (no update or delete
   method exists). An ops command `reports audit <account>` lists it. Done when: a test per action, and a test that a

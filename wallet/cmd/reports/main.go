@@ -4,11 +4,13 @@
 //	reports list
 //	reports resend <payment-id>
 //	reports balance-check   fails when the money does not add up
+//	reports audit <account-id>   what was done to the account, by whom and when
 //	reports statement <account-id> [--from 2026-12-01] [--to 2027-01-01]   the statement as CSV
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,13 +25,14 @@ import (
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixkey"
+	"pixfake/wallet/internal/platform/audit"
 	"pixfake/wallet/internal/platform/config"
 	"pixfake/wallet/internal/platform/db"
 )
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] == "resend" && len(os.Args) != 3) || (os.Args[1] == "statement" && len(os.Args) < 3) || !slices.Contains([]string{"list", "resend", "balance-check", "statement"}, os.Args[1]) {
-		fmt.Fprintln(os.Stderr, "usage: reports list | reports resend <payment-id> | reports balance-check | reports statement <account-id> [--from date] [--to date]")
+	if len(os.Args) < 2 || (os.Args[1] == "resend" && len(os.Args) != 3) || ((os.Args[1] == "statement" || os.Args[1] == "audit") && len(os.Args) < 3) || !slices.Contains([]string{"list", "resend", "balance-check", "statement", "audit"}, os.Args[1]) {
+		fmt.Fprintln(os.Stderr, "usage: reports list | reports resend <payment-id> | reports balance-check | reports audit <account-id> | reports statement <account-id> [--from date] [--to date]")
 		os.Exit(2)
 	}
 	cfg := config.Load()
@@ -45,6 +48,19 @@ func main() {
 		os.Exit(1)
 	}
 	defer pool.Close()
+
+	if os.Args[1] == "audit" {
+		trail, err := audit.Of(ctx, pool, os.Args[2])
+		if err != nil {
+			slog.Error("audit", "err", err)
+			os.Exit(1)
+		}
+		for _, e := range trail {
+			details, _ := json.Marshal(e.Details)
+			fmt.Printf("%s\t%s\t%s\t%s\t%s\n", e.At.UTC().Format(time.RFC3339), e.Actor, e.Action, e.SubjectID, details)
+		}
+		return
+	}
 
 	if os.Args[1] == "balance-check" {
 		findings, err := invariant.Check(ctx, pool)
