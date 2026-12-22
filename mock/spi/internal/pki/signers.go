@@ -12,7 +12,7 @@ import (
 
 // Signers signs for the simulated participants and the Bacen, with keys read from the pki tool's folder.
 // names maps an ISPB to the name its certificate and key have there.
-func Signers(dir string, names map[string]string, rotation *Rotation, bacen string) func(ispb string, doc []byte) ([]byte, error) {
+func Signers(dir string, names map[string]string, rotation *Rotation, faults *Faults, bacen string) func(ispb string, doc []byte) ([]byte, error) {
 	return func(ispb string, doc []byte) ([]byte, error) {
 		name, ok := names[ispb]
 		if !ok {
@@ -32,6 +32,9 @@ func Signers(dir string, names map[string]string, rotation *Rotation, bacen stri
 		cert, err := x509.ParseCertificate(pair.Certificate[0])
 		if err != nil {
 			return nil, err
+		}
+		if ispb == bacen {
+			return faults.Sign(doc, xmldsig.SPI, key, cert)
 		}
 		return xmldsig.Sign(doc, xmldsig.SPI, key, cert)
 	}

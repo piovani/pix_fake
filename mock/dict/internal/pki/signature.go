@@ -43,7 +43,7 @@ func (g *Guard) SignResponse(doc []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return xmldsig.Sign(doc, xmldsig.DICT, key, cert)
+	return g.cfg.Faults.Sign(doc, xmldsig.DICT, key, cert)
 }
 
 func loadPair(certFile, keyFile string) (*rsa.PrivateKey, *x509.Certificate, error) {

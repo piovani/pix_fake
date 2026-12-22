@@ -212,6 +212,9 @@ and the block example has a status (`BLOCKING`) the enumeration no longer has.
 - Changing the Bacen's signing certificate (`PKI_MODE=on`): upload the next one to the STA, announce it
   (`POST /mock/notices` there, `{"serial","message","effectiveAt"}`, at least `STA_NOTICE_LEAD` = 7 days ahead) and,
   once in effect, `PUT /mock/signing {"nextPercent":10}` on the admin port. `mock/spi` has the same control.
+- `POST /mock/signing-faults {"fault":"digest","count":1}` (admin port, `PKI_MODE=on`) makes the next signatures of the
+  mock wrong: `unsigned`, `digest`, `content`, `signer` or `expired`; `DELETE` clears. `mock/spi` has the same control for
+  what the Bacen signs. Metrics: `signature.faults` and `signature.refused`.
 - mTLS and XML signatures only with `PKI_MODE=on`: requests that include or alter data must be signed
   (`RequestSignatureInvalid`) and every XML answer is signed with the Bacen's certificate (`PKI_SIGN_CERT`,
   `PKI_SIGN_KEY`). No rate limiting of its own, no claims. Check digits are not verified.

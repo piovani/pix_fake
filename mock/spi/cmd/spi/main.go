@@ -84,6 +84,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	svc.SetHandler(proc)
 	var guard *pki.Guard
 	var rotation *pki.Rotation
+	signingFaults := &pki.Faults{}
 	if cfg.PKIMode {
 		g, err := pki.New(pki.Config{Root: cfg.PKIRoot, Intermediate: cfg.PKIInter, ServerCert: cfg.PKIServerCert,
 			ServerKey: cfg.PKIServerKey, STAURL: cfg.STAURL, STAToken: cfg.STAToken, Env: cfg.STAEnv,
@@ -96,7 +97,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		// the names scripts/pki-seed.sh gives the certificates
 		charges.WithCertificates(pki.Chains(cfg.PKISimDir, map[string]string{"99000001": "wallet-jws", "99000002": "alfa-jws", "99000003": "beta-jws"}))
 		rotation = &pki.Rotation{STAURL: cfg.STAURL, NextCert: filepath.Join(cfg.PKISimDir, "certs", "bc-sign-next.pem")}
-		svc.Sign = pki.Signers(cfg.PKISimDir, map[string]string{pix.SPIISPB: "bc-sign", "99000002": "alfa-pia", "99000003": "beta-pia"}, rotation, pix.SPIISPB)
+		svc.Sign = pki.Signers(cfg.PKISimDir, map[string]string{pix.SPIISPB: "bc-sign", "99000002": "alfa-pia", "99000003": "beta-pia"}, rotation, signingFaults, pix.SPIISPB)
 		svc.Seal = func(body []byte) ([]byte, error) { return svc.Sign(pix.SPIISPB, body) }
 	}
 	go proc.RunExpiry(ctx, min(time.Second, cfg.Timeout/2))
@@ -123,6 +124,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		if rotation != nil {
 			mux := http.NewServeMux()
 			mux.Handle("/mock/signing", rotation)
+			mux.Handle("/mock/signing-faults", signingFaults)
 			mux.Handle("/mock/", handler)
 			handler = mux
 		}

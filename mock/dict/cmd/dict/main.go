@@ -61,6 +61,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	svc := dict.NewService(repo)
 	faults := &fault.Set{}
 	api := httpapi.New(svc, log, pool.Ping).WithFaults(faults)
+	signingFaults := &pki.Faults{}
 	rotation := &pki.Rotation{STAURL: cfg.STAURL, NextCert: cfg.PKINextCert}
 	if cfg.Control {
 		reseed := func(ctx context.Context) error { _, err := svc.Seed(ctx, seed.Entries()); return err }
@@ -68,6 +69,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		if cfg.PKIMode {
 			mux := http.NewServeMux()
 			mux.Handle("/mock/signing", rotation)
+			mux.Handle("/mock/signing-faults", signingFaults)
 			mux.Handle("/mock/", ctl)
 			ctl = mux
 		}
@@ -87,7 +89,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		guard, err := pki.New(pki.Config{Root: cfg.PKIRoot, Intermediate: cfg.PKIInter, ServerCert: cfg.PKIServerCert,
 			ServerKey: cfg.PKIServerKey, STAURL: cfg.STAURL, STAToken: cfg.STAToken, Env: cfg.STAEnv,
 			SignCert: cfg.PKISignCert, SignKey: cfg.PKISignKey,
-			NextSignCert: cfg.PKINextCert, NextSignKey: cfg.PKINextKey, Rotation: rotation,
+			NextSignCert: cfg.PKINextCert, NextSignKey: cfg.PKINextKey, Rotation: rotation, Faults: signingFaults,
 			Refresh: cfg.PKIRefresh, MinRefresh: cfg.PKIMinRefresh})
 		if err != nil {
 			return err

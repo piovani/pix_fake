@@ -10,9 +10,10 @@ import (
 )
 
 var (
-	meter        = otel.Meter("pixfake/mock/spi/pix")
-	finalized, _ = meter.Int64Counter("spi.payments.finalized", metric.WithDescription("payments and returns that settled or were rejected"))
-	refused, _   = meter.Int64Counter("spi.orders.refused", metric.WithDescription("orders the SPI itself rejected, before any receiver saw them"))
+	meter           = otel.Meter("pixfake/mock/spi/pix")
+	badSignature, _ = meter.Int64Counter("signature.refused", metric.WithDescription("messages refused for their signature"))
+	finalized, _    = meter.Int64Counter("spi.payments.finalized", metric.WithDescription("payments and returns that settled or were rejected"))
+	refused, _      = meter.Int64Counter("spi.orders.refused", metric.WithDescription("orders the SPI itself rejected, before any receiver saw them"))
 )
 
 func countFinalized(ctx context.Context, pay Payment, status, reason string) {

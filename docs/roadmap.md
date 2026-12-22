@@ -789,7 +789,7 @@ as any participant does, to send its certificates and to read the Bacen's.
   practical); the Bacen activating a new signing or channel certificate gradually while the participant accepts both; a
   revoked certificate coming from a CRL; a deactivation proposal approved by a second operator; a certificate uploaded
   with the wrong purpose. Each ends with the wallet paying again after the fix. Done when: one test per scenario.
-- [ ] **32.12 Failure injection.** Faults in both mocks' control APIs for: the signature removed, a digest altered, the
+- [x] **32.12 Failure injection.** *Built.* Faults in both mocks' control APIs for: the signature removed, a digest altered, the
   content changed after signing, the wrong signer, an expired signer; and a test client in `e2e/` that sends such
   messages. Done when: each fault gets the answer 32.1 recorded and shows in the metrics.
 - [ ] **32.13 Docs, simulator and CI.** *CI and `make e2e` run in both modes. Still open: the default of `make up`, the

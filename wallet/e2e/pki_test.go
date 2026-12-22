@@ -172,6 +172,11 @@ func (t *pkiTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	out.URL.Scheme = "https"
+	// a message the test signed itself, maybe wrong on purpose, goes as it is
+	if out.Header.Get("X-E2E-Presigned") != "" {
+		out.Header.Del("X-E2E-Presigned")
+		layout = nil
+	}
 	if layout != nil && r.Body != nil {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
