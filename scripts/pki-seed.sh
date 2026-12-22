@@ -43,6 +43,13 @@ upload() {
   return 1
 }
 
+# the simulated Bacen signs what the SPI delivers
+if [ ! -f "$PKI_DIR/certs/bc-sign.pem" ]; then
+  pki issue --name bc-sign --type bc-sign --ispb 00038166 --env "$STA_ENV" --legal-name "Banco Central"
+fi
+upload CPIA "$PKI_DIR/certs/bc-sign.pem"
+chmod 644 "$PKI_DIR/keys/bc-sign.key"
+
 for entry in $PARTICIPANTS; do
   IFS=: read -r ispb name legal <<<"$entry"
   for pair in "pic:CPIC" "pia:CPIA"; do

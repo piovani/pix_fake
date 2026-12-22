@@ -41,3 +41,22 @@ func TestOriginateReceivesNothingWhenSigningFails(t *testing.T) {
 		t.Fatalf("err %v, handled %q", err, r.bodies)
 	}
 }
+
+func TestDeliverQueuesTheSignedMessage(t *testing.T) {
+	ctx := context.Background()
+	svc := spi.NewService(memstore.New(), 0)
+	svc.Seal = func(body []byte) ([]byte, error) { return append(body, "signed"...), nil }
+	if _, err := svc.Deliver(ctx, "99000001", []byte("<a/>")); err != nil {
+		t.Fatal(err)
+	}
+
+	token, err := svc.StartStream(ctx, "99000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs, _, err := svc.Pull(ctx, "99000001", token, 1)
+
+	if err != nil || len(msgs) != 1 || string(msgs[0].Body) != "<a/>signed" {
+		t.Fatalf("%v, %v", msgs, err)
+	}
+}

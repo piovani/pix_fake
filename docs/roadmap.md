@@ -751,7 +751,7 @@ as any participant does, to send its certificates and to read the Bacen's.
   when: tests sign and verify the manual's example `pacs.008`; reject it after any one changed byte, a removed
   reference, a swapped digest, a wrong signer and a wrong algorithm URI; and a fuzz test on the verifier. Then, in
   **separate commits, copy** the package into `mock/dict` and `wallet` (copy, not import), each with its own tests.
-- [ ] **32.7 SPI messages.** The wallet signs what it sends through the ICOM with its `CERTPIA` (the SPI's `Sgntr` is
+- [ ] **32.7 SPI messages.** *Built in two parts (spec `docs/superpowers/specs/2026-12-22-spi-signatures-design.md`). Still open: the signed payment as an automated end-to-end test, which needs the PKI mode of the e2e run (32.13); it was checked by hand against the running mocks.* The wallet signs what it sends through the ICOM with its `CERTPIA` (the SPI's `Sgntr` is
   no longer empty) and verifies what it receives; `mock/spi` verifies the sender's signature and signs what it delivers
   with the simulated Bacen's signing certificate, and so do its simulated banks, each with its own key. As the Bacen
   does, the **ingress accepts the message first**; a failed signature or syntax produces an `admi.002` for the sender

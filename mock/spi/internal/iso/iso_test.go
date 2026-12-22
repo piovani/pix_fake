@@ -1,6 +1,15 @@
 package iso_test
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
+	"time"
+
+	"pixfake/mock/spi/internal/xmldsig"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -239,12 +248,12 @@ func TestOfficialSamples(t *testing.T) {
 	}
 }
 
-// What the mock writes must be valid against the official XSD. The empty <Sgntr/> is left
-// out of the check: the schema requires an XML signature there, and the mock has none.
+// What the mock writes must be valid against the official XSD, signed or not.
 func TestXSD(t *testing.T) {
 	if _, err := exec.LookPath("xmllint"); err != nil {
 		t.Skip("xmllint not installed")
 	}
+	key, cert := signingPair(t)
 	p008, _ := buildPacs008().Marshal()
 	settled := iso.NewTxStatus("E9900000120261114120000000000001", iso.StatusSettledPayer).
 		WithSettlement("2026-11-14T12:00:05.000Z", "2026-11-14")
@@ -274,21 +283,49 @@ func TestXSD(t *testing.T) {
 		"pacs.002 settled":  {"pacs.002.spi.1.18.xsd", p002ok},
 		"pacs.002 rejected": {"pacs.002.spi.1.18.xsd", p002rj},
 	} {
-		t.Run(name, func(t *testing.T) {
-			file := filepath.Join(t.TempDir(), "msg.xml")
-			if err := os.WriteFile(file, c.body, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			out, _ := exec.Command("xmllint", "--noout", "--schema", filepath.Join(pkg, "xsd", c.xsd), file).CombinedOutput()
-			var problems []string
-			for _, line := range strings.Split(string(out), "\n") {
-				if strings.Contains(line, "Schemas validity error") && !strings.Contains(line, "Sgntr") {
-					problems = append(problems, line)
+		signed, err := xmldsig.Sign(c.body, xmldsig.SPI, key, cert)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// unsigned, the only complaint allowed is the demand for a signature; signed, it is that the catalog brings no
+		// schema for ds:Signature itself
+		allowed := map[string]string{name: "Sgntr", name + " signed": "xmldsig#}Signature': No matching global element"}
+		for variant, body := range map[string][]byte{name: c.body, name + " signed": signed} {
+			t.Run(variant, func(t *testing.T) {
+				file := filepath.Join(t.TempDir(), "msg.xml")
+				if err := os.WriteFile(file, body, 0o600); err != nil {
+					t.Fatal(err)
 				}
-			}
-			if len(problems) > 0 {
-				t.Fatalf("schema errors:\n%s\n\nmessage:\n%s", strings.Join(problems, "\n"), c.body)
-			}
-		})
+				out, _ := exec.Command("xmllint", "--noout", "--schema", filepath.Join(pkg, "xsd", c.xsd), file).CombinedOutput()
+				var problems []string
+				for _, line := range strings.Split(string(out), "\n") {
+					if strings.Contains(line, "Schemas validity error") && !strings.Contains(line, allowed[variant]) {
+						problems = append(problems, line)
+					}
+				}
+				if len(problems) > 0 {
+					t.Fatalf("schema errors:\n%s\n\nmessage:\n%s", strings.Join(problems, "\n"), body)
+				}
+			})
+		}
 	}
+}
+
+func signingPair(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Signer T001"},
+		NotBefore: time.Unix(0, 0), NotAfter: time.Unix(1<<32, 0), KeyUsage: x509.KeyUsageDigitalSignature}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key, cert
 }

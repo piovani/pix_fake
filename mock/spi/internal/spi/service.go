@@ -24,6 +24,8 @@ type Service struct {
 	handler  Handler
 	// Sign, when set, signs what the simulated participants originate.
 	Sign func(ispb string, body []byte) ([]byte, error)
+	// Seal, when set, signs what the SPI delivers.
+	Seal func(body []byte) ([]byte, error)
 }
 
 // NewService creates the service. pollWait is how long a read waits for a message
@@ -72,6 +74,13 @@ func (s *Service) Originate(ctx context.Context, ispb string, body []byte) ([]st
 
 // Deliver queues a message for the participant to read from its output stream.
 func (s *Service) Deliver(ctx context.Context, ispb string, body []byte) (string, error) {
+	if s.Seal != nil {
+		sealed, err := s.Seal(body)
+		if err != nil {
+			return "", fmt.Errorf("sign delivery: %w", err)
+		}
+		body = sealed
+	}
 	m := Message{ResourceID: NewResourceID(), ISPB: ispb, Body: body, CreatedAt: s.now()}
 	if err := s.store.AddOutbound(ctx, m); err != nil {
 		return "", err

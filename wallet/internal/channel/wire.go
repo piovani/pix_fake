@@ -49,7 +49,7 @@ func Setup(cfg config.Config) (Clients, error) {
 	}
 	return Clients{
 		Dict:    []pix.DictOption{pix.WithTLSConfig(ch.TLSConfig(hosts["DICT_BASE_URL"]))},
-		SPI:     []pix.SPIOption{pix.WithSPITLSConfig(ch.TLSConfig(hosts["SPI_BASE_URL"])), pix.WithSPISigner(sign)},
+		SPI:     []pix.SPIOption{pix.WithSPITLSConfig(ch.TLSConfig(hosts["SPI_BASE_URL"])), pix.WithSPISigner(sign), pix.WithSPIVerifier(bacen.VerifyMessage)},
 		Channel: ch,
 		Bacen:   bacen,
 	}, nil

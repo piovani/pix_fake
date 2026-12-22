@@ -25,7 +25,7 @@ func TestSignersSignWhatTheGuardAccepts(t *testing.T) {
 	writePEM(t, filepath.Join(dir, "certs", "alfa-pia.pem"), c.pem())
 	writePEM(t, filepath.Join(dir, "keys", "alfa-pia.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 
-	sign := Signers(dir, map[string]string{"99000002": "alfa"})
+	sign := Signers(dir, map[string]string{"99000002": "alfa-pia"})
 	out, err := sign("99000002", []byte(unsigned))
 	if err != nil {
 		t.Fatal(err)

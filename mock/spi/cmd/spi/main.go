@@ -90,8 +90,9 @@ func run(cfg config.Config, log *slog.Logger) error {
 		}
 		guard = g
 		proc.Verify = guard.VerifyMessage
-		// the names scripts/pki-seed.sh gives the simulated banks
-		svc.Sign = pki.Signers(cfg.PKISimDir, map[string]string{"99000002": "alfa", "99000003": "beta"})
+		// the names scripts/pki-seed.sh gives the certificates
+		svc.Sign = pki.Signers(cfg.PKISimDir, map[string]string{pix.SPIISPB: "bc-sign", "99000002": "alfa-pia", "99000003": "beta-pia"})
+		svc.Seal = func(body []byte) ([]byte, error) { return svc.Sign(pix.SPIISPB, body) }
 	}
 	go proc.RunExpiry(ctx, min(time.Second, cfg.Timeout/2))
 	go auto.RunPayer(ctx, time.Second)
