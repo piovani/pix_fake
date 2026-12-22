@@ -123,8 +123,8 @@ func (l *Ledger) spend(ctx context.Context, tx pgx.Tx, accountID string, cents i
 	// a debit authorised beforehand is not the sign of a taken-over account
 	if l.policy.VelocityMax > 0 && !s.Unattended {
 		var recent int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM limit_usage WHERE account_id = $1 AND spent_at > $2`,
-			accountID, now.Add(-l.policy.VelocityWindow)).Scan(&recent); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM limit_usage WHERE account_id = $1 AND spent_at > $2 AND spent_at <= $3`,
+			accountID, now.Add(-l.policy.VelocityWindow), now.Add(time.Minute)).Scan(&recent); err != nil {
 			return err
 		}
 		if recent >= l.policy.VelocityMax {
@@ -135,8 +135,9 @@ func (l *Ledger) spend(ctx context.Context, tx pgx.Tx, accountID string, cents i
 	err = tx.QueryRow(ctx, `
 		SELECT COALESCE(sum(amount_cents) FILTER (WHERE spent_at >= $2), 0),
 			COALESCE(sum(amount_cents) FILTER (WHERE night AND spent_at >= $3), 0)
-		FROM limit_usage WHERE account_id = $1 AND spent_at >= LEAST($2::timestamptz, $3::timestamptz)`,
-		accountID, daySince, nightSince).Scan(&today, &tonight)
+		FROM limit_usage WHERE account_id = $1 AND spent_at >= LEAST($2::timestamptz, $3::timestamptz) AND spent_at <= $4`,
+		accountID, daySince, nightSince, now.Add(time.Minute)). // not what was spent with the clock ahead
+		Scan(&today, &tonight)
 	if err != nil {
 		return err
 	}

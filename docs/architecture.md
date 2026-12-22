@@ -398,3 +398,10 @@ The wallet's clock can only move with `WALLET_CLOCK_CONTROL=true`, off by defaul
 **Stays real:** certificates, signatures and CRLs, access tokens, request timeouts, how often the worker runs, and the
 `DEFAULT now()` columns (the audit trail, ledger entry dates), so a moved clock does not rewrite when something was
 really recorded. A forward jump ages everything at once: sweeps of stale reservations and unsent payments act sooner.
+
+### Scenarios
+
+`simulator/scenarios` holds named, versioned walks written in Go. The simulator runs them (its Scenarios tab, or
+`make scenario NAME=...` with `make sim` up) and `make e2e` runs every one through the same code. Each starts and ends on
+the real time, one at a time. What one creates keeps the dates of the moved clock, so on a database that stays it lists
+as the newest until that date passes. The certificates of the simulated PKI keep real time, so their lifecycle tests still wait.

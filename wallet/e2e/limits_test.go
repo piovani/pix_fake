@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -15,10 +14,6 @@ import (
 
 // The customer's own limits: over them a payment fails, lowering one is immediate and raising it waits.
 func TestPayerLimits(t *testing.T) {
-	// the run has to set a short WALLET_LIMIT_INCREASE_DELAY, or the account could not be given its limits back
-	if os.Getenv("WALLET_E2E_SHORT_LIMIT_DELAY") == "" {
-		t.Skip("WALLET_E2E_SHORT_LIMIT_DELAY is not set")
-	}
 	e := setup(t)
 	key := uniqueEmail(t)
 	if _, err := e.bank.CreateEntry(ctx(t), pix.Entry{Key: key, KeyType: pix.KeyEmail, Account: alfaAccount, Owner: alfaOwner("39053344705")},
@@ -60,11 +55,10 @@ func TestPayerLimits(t *testing.T) {
 	if err != nil || res.GetLimits().GetPerTransactionCents() != low || len(res.GetPending()) != 1 {
 		t.Fatalf("raising = %v, %v", res, err)
 	}
-	for deadline := time.Now().Add(20 * time.Second); get().GetLimits().GetPerTransactionCents() != before; time.Sleep(200 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the increase was not applied")
-		}
-	}
+	// past any delay the account could be configured with
+	back := moveClock(t, 49*time.Hour)
+	eventually(t, "the increase applying", func() bool { return get().GetLimits().GetPerTransactionCents() == before })
+	back()
 	if err := pay(101); err != nil {
 		t.Fatalf("paying after the increase: %v", err)
 	}

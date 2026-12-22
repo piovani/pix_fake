@@ -152,7 +152,7 @@ if [ "$rc" -eq 0 ]; then
   # a payment can be scheduled for today, and the worker executes it within a second (Pix Agendado)
   export WALLET_WEBHOOK_ALLOW_HTTP=true WALLET_WEBHOOK_ALLOW_PRIVATE=true WALLET_SCHEDULE_ALLOW_TODAY=true WALLET_SCHEDULE_RUN_AT=00:00 WALLET_SCHEDULE_EVERY=1s
   # no night cap, so the run does not depend on the hour; a short delay, so a raised limit can be seen in force
-  export WALLET_LIMIT_NIGHT_CENTS=10000000 WALLET_LIMIT_INCREASE_DELAY=3s WALLET_E2E_SHORT_LIMIT_DELAY=1
+  export WALLET_LIMIT_NIGHT_CENTS=10000000
   # the tests pay from the same accounts far faster than a person; velocity is tested on PostgreSQL
   export WALLET_VELOCITY_MAX=100000 WALLET_CLOCK_CONTROL=true
   # a charge with a due date (cobv) can be made already late, to see its fine and interest (Pix Cobrança)
@@ -210,6 +210,16 @@ CTL
     WALLET_E2E_CERT_DIR="$PKI" WALLET_E2E_TLS_SERVER_NAME=wallet-h WALLET_E2E_DICT_URL="$DICT_API/api/v2" \
     WALLET_E2E_SPI_URL="$SPI_API/api/v1" WALLET_E2E_DICT_ADMIN_URL="$DICT_ADMIN_URL" WALLET_E2E_SPI_ADMIN_URL="$SPI_ADMIN_URL" WALLET_E2E_BIN="$WORK" WALLET_E2E_CTL="$WORK/wallet-ctl" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
     go test -race -count=1 -v ./e2e) || rc=$?
+
+  echo "==> running the scenarios"
+  SCN_TLS=()
+  if [ -n "$PKI" ]; then
+    SCN_TLS=(SIM_WALLET_TLS_CERT="$PKI/operator-simulator-chain.pem" SIM_WALLET_TLS_KEY="$PKI/keys/operator-simulator.key"
+      SIM_WALLET_TLS_ROOTS="$PKI/root.pem" SIM_WALLET_TLS_SERVER_NAME=wallet-h
+      SIM_PKI_DIR="$PKI" SIM_DICT_API_URL="$DICT_API" SIM_DICT_SERVER_NAME=e2e-h)
+  fi
+  (cd "$ROOT/simulator" && env ${SCN_TLS[@]+"${SCN_TLS[@]}"} SIM_WALLET_ADDR="localhost:$WALLET_PORT" SIM_DICT_URL="$DICT_ADMIN_URL" \
+    SIM_SPI_URL="$SPI_ADMIN_URL" go test -race -count=1 -v ./scenarios) || rc=$?
 fi
 
 # the servers run with the race detector, which only reports in their logs
