@@ -94,9 +94,10 @@ the SPI's outcomes and the warnings and errors with their traces.
 
 ## What is simplified
 
-No ICP-Brasil certificates or XML signatures, and no mTLS unless `PKI_MODE=on make setup` (the DICT and SPI mocks then
-require a simulated client certificate, see their READMEs; the default stays `off` until the wallet's client side, phase 32.9): the caller is `X-Participant-ISPB` (DICT) or the `{ispb}` in the
-path (SPI). The wallet's own API takes the actor from a client certificate when `WALLET_SERVER_MTLS=on` (`make e2e` and `make sim` do; see `make pki-wallet`) and from a header otherwise. No real settlement or liquidity. Each mock lists its own simplifications.
+The security of the RSFN is simulated, not real: certificates of a local authority marked `SIMULATED - NOT ICP-BRASIL`,
+mTLS on the DICT and SPI mocks and XML signatures on what changes data. `make setup` and `make e2e` run with it;
+`PKI_MODE=off make setup` turns it off, and then the caller is just `X-Participant-ISPB` (DICT) or the `{ispb}` in the
+path (SPI), which is what plain `curl` and the examples of the integration guide expect. The wallet's own API takes the actor from a client certificate when `WALLET_SERVER_MTLS=on` (`make e2e` and `make sim` do; see `make pki-wallet`) and from a header otherwise. No real settlement or liquidity. Each mock lists its own simplifications.
 
 ## Layout
 

@@ -30,7 +30,10 @@ flowchart LR
 - The **API** handles user calls and sends orders.
 - The **worker** reads everything the SPI sends (results, incoming payments and returns, receipts) and runs the
   periodic jobs, the MED included: the DICT calls no one, so the wallet reads its lists.
-- The caller is `X-Participant-ISPB` in the DICT and the `{ispb}` of the path in the SPI; there is no mTLS.
+- With `PKI_MODE=on` (the default of `make setup`) each participant proves who it is with its client certificate (mTLS),
+  signs what changes data (XMLDSig) and checks what the Bacen signs; the certificates are published by the STA mock
+  ([profile](security/pki-profile.md)). With `off`, the caller is `X-Participant-ISPB` in the DICT and the `{ispb}` of
+  the path in the SPI.
 
 ## Paying a key of another bank
 

@@ -30,7 +30,7 @@ Metrics of its own: `spi.payments.finalized`, `spi.orders.refused`, `spi.dict.no
 
 ## mTLS (`PKI_MODE=on`, phase 32.4)
 
-With `PKI_MODE=off` (the default) nothing changes. With `on` the API listener (`SPI_ADDR`) serves HTTPS, TLS 1.2 or
+With `PKI_MODE=off` (the default of the program; `make setup` turns it on) there is no TLS. With `on` the API listener (`SPI_ADDR`) serves HTTPS, TLS 1.2 or
 later, and **requires a client certificate**; `/healthz`, `/mock` (the control API), the sites move to a plain HTTP listener on
 `SPI_ADMIN_ADDR` (default `:9081`; in compose `8081` for the API and `9081` for the admin, both published).
 `SPI_ADMIN_ADDR` also works with `off`: it adds that listener without removing anything from the API one.
@@ -53,7 +53,7 @@ The caller's ISPB comes **only** from the certificate. A different `{ispb}` in t
 
 | Variable | Default | |
 |---|---|---|
-| `PKI_MODE` | `off` | `on` turns mTLS on (compose: `PKI_MODE=on make setup`; the compose default is `off` until the wallet's client side exists, phase 32.9) |
+| `PKI_MODE` | `off` | `on` turns mTLS on (in compose it is `on` unless `PKI_MODE=off make setup`) |
 | `SPI_ADMIN_ADDR` | empty; `:9081` with `PKI_MODE=on` | the plain listener |
 | `PKI_ROOT`, `PKI_INTERMEDIATE` | `.pki/root.pem`, `.pki/intermediate.pem` | the simulated chain (a bundle in `PKI_ROOT` also works) |
 | `PKI_SERVER_CERT`, `PKI_SERVER_KEY` | `.pki/spi-server-chain.pem`, `.pki/keys/spi-server.key` | this service's certificate followed by the intermediate, and its key |
@@ -303,9 +303,9 @@ hits them as well. `/mock/` and `/healthz` are never affected.
 
 ## Simplifications
 
-- No signatures; without `PKI_MODE=on` the `{ispb}` in the path is the only identification.
-- The QR code locations are served over plain HTTP, with no certificate: their JWS has no `x5t`, and the key comes from
-  the `jku` alone.
+- With `PKI_MODE=off` the `{ispb}` in the path is the only identification and nothing is signed.
+- With `PKI_MODE=off` the QR code locations are plain HTTP and their JWS carries no certificate: the key comes from the
+  `jku` alone.
 - One port and one queue per participant (no primary/secondary split); parallel streams may see the same messages, so
   dedupe by `ResourceId`.
 - Orders are processed inside the sender's `POST`. No Conta PI balances (no `AM04`), no 6-stream limit, no rate limit

@@ -1,6 +1,9 @@
 MODULES := mock/dict mock/spi mock/sta e2e wallet simulator pki
-DICT_URL ?= http://localhost:8080
-SPI_URL  ?= http://localhost:8081
+# The environment has mTLS and signatures unless PKI_MODE=off.
+export PKI_MODE ?= on
+SCHEME := $(if $(filter on,$(PKI_MODE)),https,http)
+DICT_URL ?= $(SCHEME)://localhost:8080
+SPI_URL  ?= $(SCHEME)://localhost:8081
 STA_URL  ?= http://localhost:8082
 DICT_ADMIN_URL ?= http://localhost:9080
 SPI_ADMIN_URL  ?= http://localhost:9081
@@ -50,7 +53,7 @@ e2e: ## the closing test of the mocks and the wallet's end-to-end tests, on thei
 coverage: ## coverage of the wallet: end to end and unit tests, each and merged; report in .coverage/ (needs what e2e needs), see scripts/coverage.sh
 	./scripts/coverage.sh
 
-setup: pki ## build and start PostgreSQL and the three mocks, with the seed data loaded; PKI_MODE=on turns mTLS on (needs Docker)
+setup: pki ## build and start PostgreSQL and the three mocks, with the seed data loaded; PKI_MODE=off runs without mTLS and signatures (needs Docker)
 	docker compose up -d --build --wait sta
 	STA_URL=$(STA_URL) ./scripts/pki-seed.sh
 	$(if $(filter on,$(PKI_MODE)),SPI_PUBLIC_URL=https://spi-h:8443) docker compose up -d --build --wait
@@ -58,7 +61,7 @@ setup: pki ## build and start PostgreSQL and the three mocks, with the seed data
 	@echo "DICT mock  $(DICT_URL)   admin $(DICT_ADMIN_URL)"
 	@echo "SPI mock   $(SPI_URL)   admin $(SPI_ADMIN_URL)"
 	@echo "STA mock   $(STA_URL)"
-	@echo "PKI_MODE=$${PKI_MODE:-off}. Control API at /mock on each (make reset, make check); logs with make logs."
+	@echo "PKI_MODE=$(PKI_MODE). Control API at /mock on each (make reset, make check); logs with make logs."
 
 down: ## stop the environment (the data stays in the Docker volumes)
 	docker compose down
@@ -77,4 +80,5 @@ status: ## show what is running
 	docker compose ps
 
 check: ## run the closing test against the environment started by make setup
-	cd e2e && DICT_URL=$(DICT_URL) SPI_URL=$(SPI_URL) STA_URL=$(STA_URL) go test -count=1 -v ./...
+	cd e2e && DICT_URL=$(DICT_URL) SPI_URL=$(SPI_URL) STA_URL=$(STA_URL) $(if $(filter on,$(PKI_MODE)),E2E_PKI_DIR=$(CURDIR)/.pki \
+		DICT_ADMIN_URL=$(DICT_ADMIN_URL) SPI_ADMIN_URL=$(SPI_ADMIN_URL) E2E_DICT_SERVER_NAME=dict-h E2E_SPI_SERVER_NAME=spi-h) go test -count=1 -v ./...

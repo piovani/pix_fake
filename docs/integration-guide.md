@@ -23,8 +23,9 @@ make down
 | DICT mock | `http://localhost:8080` | `/api/v2` | DICT API v2.13.0, [`openapi.json`](../mock/dict/docs/openapi.json) |
 | SPI mock | `http://localhost:8081` | `/api/v1` | Interfaces manual 1.12 and catalog 5.13, [`mock/spi/docs`](../mock/spi/docs/catalog/README.md) |
 
-No mTLS or signatures: the caller is `X-Participant-ISPB` (plus the spec's `PI-*` headers) in the DICT, and the `{ispb}`
-of the path in the SPI.
+The examples below are plain HTTP, so start with `PKI_MODE=off make setup`: the caller is then `X-Participant-ISPB`
+(plus the spec's `PI-*` headers) in the DICT, and the `{ispb}` of the path in the SPI. By default `make setup` has mTLS
+and XML signatures on; see [Connecting with your own certificate](#connecting-with-your-own-certificate).
 
 | ISPB | Institution | Who answers for it |
 |------|-------------|--------------------|
@@ -424,11 +425,36 @@ make reset                                                      # both mocks bac
 - `inbound/payments` also takes `payer_account`, and `to_tax_id`, `to_branch`, `to_type` for an account outside the
   seed, and `initiation` (`QRES`, `QRDN`) with `tx_id` for a QR code; `422` if the SPI refuses the order. `withdrawal` (`{}`, or with `purchase`, `agent_mode`, `facilitator`) makes it a Pix Saque or Troco. `inbound/returns` takes `reason` `MD06` (default), `SL02`, `FR01` or `BE08`.
 
+## Connecting with your own certificate
+
+With PKI on, the DICT and SPI mocks listen with HTTPS under the homologation names `dict-h` (`:8080`) and `spi-h`
+(`:8081`), and ask for a client certificate of the type CERTPIC. Messages and writes are also signed with a CERTPIA.
+`make setup` already made both for the test participants (`.pki/certs/alfa-pic.pem`, `.pki/keys/alfa-pic.key`, and
+`-pia`). To use a key of your own, keep it, hand over a request, and publish the certificate in the STA mock:
+
+```sh
+mkdir -p .pki/csr .pki/keys
+openssl req -new -newkey rsa:2048 -nodes -subj "/CN=mine" -keyout .pki/keys/mine.key -out .pki/csr/mine.csr
+(cd pki && go run . sign --dir ../.pki --name mine --type pic --ispb 99000002 --sisbacen 1 --env t --legal-name "Banco Alfa")
+curl -sS -X POST --data-binary @.pki/certs/mine.pem http://localhost:8082/api/v1/sta/files/CPIC
+```
+
+The `pki` tool stands for the certificate authority; `go run . issue` makes the key too. Then, a few seconds later:
+
+```sh
+curl --cacert .pki/root.pem --resolve dict-h:8080:127.0.0.1 --cert .pki/certs/mine.pem --key .pki/keys/mine.key \
+  -H "X-Participant-ISPB: 99000002" "https://dict-h:8080/api/v2/refunds?Participant=99000002&ParticipantRole=CONTESTED"
+```
+
+Writes and SPI messages need an XMLDSig signature, which `openssl` alone does not make: sign with your own stack
+following the [profile](security/pki-profile.md), with a CERTPIA (`--type pia`, uploaded as `CPIA`). The mocks' control
+APIs stay on the plain admin ports (`:9080`, `:9081`).
+
 ## Differences from the real thing
 
-- No mTLS or certificates; `Sgntr` is left empty. The QR code locations are signed (JWS, RS256) with no `x5t`: the key
-  comes from the `jku` alone, and locations are plain HTTP locally (`WALLET_QR_LOCATION_SCHEME`, `https` in the real
-  world, where the wallet will not connect to a loopback or private address).
+- Certificates and signatures are simulated: the authority is local, and with `PKI_MODE=off` there is no mTLS, `Sgntr`
+  is left empty and the QR code locations are plain HTTP (`WALLET_QR_LOCATION_SCHEME`; with `https` the wallet will not
+  connect to a loopback or private address unless `WALLET_QR_HOSTS` names it).
 - The wallet's API Pix is a subset of the API Pix 2.10.0: `cob`, `cobv`, `loc` and `pix`, with no `lotecobv`, `rec`,
   webhooks or devolução. Charges with a due date count business days Monday to Friday, less the national bank holidays (state and municipal ones are not counted). It takes the account in the `X-Account-Id` header, not OAuth 2.0 over mTLS.
 - One port for the primary and secondary channels. Scheduled payments, payment

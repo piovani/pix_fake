@@ -66,10 +66,16 @@ func (t *pkiTransport) pair(name string) (tls.Certificate, error) {
 	return tls.LoadX509KeyPair(filepath.Join(t.dir, "certs", name+".pem"), filepath.Join(t.dir, "keys", name+".key"))
 }
 
-func (t *pkiTransport) channel(name string) (*http.Transport, error) {
+// channel keeps one mTLS transport per participant and server name: e2e.sh serves both mocks as e2e-h, the compose
+// environment as dict-h and spi-h.
+func (t *pkiTransport) channel(name, mock string) (*http.Transport, error) {
+	server := os.Getenv("E2E_" + mock + "_SERVER_NAME")
+	if server == "" {
+		server = "e2e-h"
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if tr, ok := t.mtls[name]; ok {
+	if tr, ok := t.mtls[name+" "+server]; ok {
 		return tr, nil
 	}
 	pair, err := t.pair(name + "-pic")
@@ -77,8 +83,8 @@ func (t *pkiTransport) channel(name string) (*http.Transport, error) {
 		return nil, err
 	}
 	tr := t.plain.Clone()
-	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: "e2e-h", RootCAs: t.roots, Certificates: []tls.Certificate{pair}}
-	t.mtls[name] = tr
+	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: server, RootCAs: t.roots, Certificates: []tls.Certificate{pair}}
+	t.mtls[name+" "+server] = tr
 	return tr, nil
 }
 
@@ -158,7 +164,11 @@ func (t *pkiTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if !ok {
 		name = "e2e-" + participant(r)
 	}
-	tr, err := t.channel(name)
+	mock := "DICT"
+	if host == t.spi {
+		mock = "SPI"
+	}
+	tr, err := t.channel(name, mock)
 	if err != nil {
 		return nil, err
 	}
