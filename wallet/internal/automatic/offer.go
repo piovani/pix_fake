@@ -255,7 +255,8 @@ func (s *Service) advance(ctx context.Context, o Offer, first bool) (Acceptance,
 		return Acceptance{Offer: o}, err
 	}
 	if !paid || (p.Status == payment.Pending && !p.Submitted()) {
-		p, err = s.payments.Pay(ctx, payment.PayInput{ResolutionID: o.ResolutionID, AmountCents: o.AmountCents, Message: o.Message})
+		p, err = s.payments.Pay(ctx, payment.PayInput{ResolutionID: o.ResolutionID, AmountCents: o.AmountCents, Message: o.Message,
+			AcknowledgeRisk: true}) // the holder accepted the offer
 		if err != nil {
 			if first {
 				s.reopen(ctx, o)

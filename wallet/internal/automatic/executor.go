@@ -97,6 +97,8 @@ func (s *Service) failure(ctx context.Context, in Instruction, run schedule.Run,
 			return schedule.RetryLater(s.retryEvery, ReasonInsufficientFunds)
 		}
 		return s.fail(ctx, in, ReasonInsufficientFunds)
+	case errors.Is(err, payment.ErrRiskRefused):
+		return s.fail(ctx, in, schedule.ReasonRiskRefused)
 	case errors.Is(err, ledger.ErrLimitExceeded):
 		return s.fail(ctx, in, schedule.ReasonLimitExceeded)
 	case errors.Is(err, ledger.ErrAccountNotActive), errors.Is(err, ledger.ErrAccountNotFound):

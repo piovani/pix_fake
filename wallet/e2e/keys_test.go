@@ -74,6 +74,7 @@ func setup(t *testing.T) env {
 	}
 	e.clearFaults(t)
 	t.Cleanup(func() { e.clearFaults(t) })
+	e.unmark(t)
 	return e
 }
 

@@ -26,7 +26,7 @@ flowchart LR
     P20 --> P21["21. Contacts<br/>Done"]
     P4 --> P22["22. Privacy and audit<br/>Done"]
     P4 --> P23["23. Contract and test hardening<br/>Done"]
-    P18 --> P24["24. Payer risk signals<br/>Planned"]
+    P18 --> P24["24. Payer risk signals<br/>Done"]
     P4 --> P25["25. Time control and scenarios<br/>Planned"]
     P10 --> P26["26. API Pix conformance and client kit<br/>Planned"]
     P3 --> P27["27. Customers and accounts<br/>Planned"]
@@ -64,7 +64,7 @@ flowchart LR
 | 21 | Contacts (saved keys) | Done |
 | 22 | Privacy (masked logs) and audit trail | Done |
 | 23 | Contract and test hardening: fuzzing, spec drift | Done |
-| 24 | Payer risk signals: fraud markers, statistics, velocity | Planned |
+| 24 | Payer risk signals: fraud markers, statistics, velocity | Done |
 | 25 | Time control and a scenario library | Planned |
 | 26 | API Pix conformance to the official OpenAPI, and a client kit | Planned |
 | 27 | Customers and accounts model (before phase 8) | Done |
@@ -456,27 +456,27 @@ none, and the Bacen spec versions are re-checked by hand.
   (`test-integration`) and the end-to-end run do too, and add it where it is missing, fixing the races it finds.
   Done when: all three run with `-race` in CI, green.
 
-## Phase 24: Payer risk signals (planned)
+## Phase 24: Payer risk signals (done)
 
 The DICT mock already keeps fraud markers and statistics (`POST /fraud-markers`, `GET /persons/{TaxIdNumber}/statistics`,
 `GET /entries/{Key}/statistics`, and `getEntry` with `IncludeStatistics=true`), but the wallet never reads them, so a
 customer pays a key with a fraud marker as if nothing was known. After phase 18, so it reuses its payment checks.
 
-- [ ] **24.1 [judgment] Rules.** Decide which signals the wallet acts on and how: a fraud marker on the payee, a key
+- [x] **24.1 [judgment] Rules.** Decide which signals the wallet acts on and how: a fraud marker on the payee, a key
   registered very recently, a high count of rejected or reported payments, an amount far above the payer's usual, and
   many payments in a short window (velocity). For each: warn, ask for confirmation, or refuse. Write the table in
   `wallet/docs/risk.md` with the DICT field each one comes from. Done when: every rule has a source field, a decision
   and a configurable threshold.
-- [ ] **24.2 Read the DICT signals.** `ResolveKey` asks the DICT with `IncludeStatistics=true` (see
+- [x] **24.2 Read the DICT signals.** `ResolveKey` asks the DICT with `IncludeStatistics=true` (see
   `wallet/internal/pix/dict.go`) and keeps the numbers in the resolution; no extra call per payment. The decision is
   not stored in the DICT types: a small `risk` function takes the statistics and the payer's history and returns a
   verdict. Done when: unit tests per rule at the threshold boundary, and the DICT being down gives the documented
   fallback (default: allow and log), tested.
-- [ ] **24.3 API.** `ResolveKeyResponse` gains `risk` (level and reasons), `CreatePayment` takes an explicit
+- [x] **24.3 API.** `ResolveKeyResponse` gains `risk` (level and reasons), `CreatePayment` takes an explicit
   `acknowledge_risk` for the "confirm" level and refuses the "refuse" level. Same for `ResolveQRCode`. Done when: gRPC
   tests for each level and an end-to-end test where the seed has a key with a fraud marker created through the DICT
   control API: the payment is refused, then allowed after the marker is cancelled.
-- [ ] **24.4 Velocity.** Count of payments per account per window in one SQL query (index on account and time),
+- [x] **24.4 Velocity.** Count of payments per account per window in one SQL query (index on account and time),
   checked in the same transaction as the limits of phase 18. Done when: a PostgreSQL test with concurrent payments, as
   in 18.3.
 

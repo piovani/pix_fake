@@ -13,6 +13,7 @@ import (
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/platform/audit"
 	"pixfake/wallet/internal/platform/db"
+	"pixfake/wallet/internal/risk"
 )
 
 // Postgres is the Store in the wallet's database.
@@ -55,10 +56,10 @@ func (p *Postgres) SaveResolution(ctx context.Context, r Resolution) (Resolution
 	}
 	err = p.pool.QueryRow(ctx, `
 		INSERT INTO resolutions (account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id,
-			initiation, tx_id, amount_cents, charge_jws, charge_revision, withdrawal, cash_editable)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			initiation, tx_id, amount_cents, charge_jws, charge_revision, withdrawal, cash_editable, signals)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		RETURNING id`, r.AccountID, r.Key, r.EndToEndID, payee, r.ExpiresAt, r.BookTransfer, nullable(r.PayeeAccountID),
-		r.Initiation, r.TxID, r.AmountCents, r.ChargeJWS, r.ChargeRevision, withdrawal, r.CashEditable).Scan(&r.ID)
+		r.Initiation, r.TxID, r.AmountCents, r.ChargeJWS, r.ChargeRevision, withdrawal, r.CashEditable, r.Signals).Scan(&r.ID)
 	return r, err
 }
 
@@ -68,10 +69,10 @@ func (p *Postgres) Resolution(ctx context.Context, id string) (Resolution, bool,
 	var payeeAccount *string
 	err := p.pool.QueryRow(ctx, `
 		SELECT id, account_id, key, end_to_end_id, payee, expires_at, book_transfer, payee_account_id, initiation, tx_id,
-			amount_cents, charge_jws, charge_revision, withdrawal, cash_editable
+			amount_cents, charge_jws, charge_revision, withdrawal, cash_editable, signals
 		FROM resolutions WHERE id = $1`, id).
 		Scan(&r.ID, &r.AccountID, &r.Key, &r.EndToEndID, &payee, &r.ExpiresAt, &r.BookTransfer, &payeeAccount,
-			&r.Initiation, &r.TxID, &r.AmountCents, &r.ChargeJWS, &r.ChargeRevision, &withdrawal, &r.CashEditable)
+			&r.Initiation, &r.TxID, &r.AmountCents, &r.ChargeJWS, &r.ChargeRevision, &withdrawal, &r.CashEditable, &r.Signals)
 	if errors.Is(err, pgx.ErrNoRows) || isBadInput(err) { // not found, or not a UUID
 		return Resolution{}, false, nil
 	}
@@ -458,4 +459,13 @@ func (p *Postgres) ReturnsOf(ctx context.Context, originalIDs []string) ([]Payme
 func auditCreated(ctx context.Context, tx pgx.Tx, p Payment) error {
 	return audit.Record(ctx, tx, p.AccountID, audit.PaymentCreated, p.ID,
 		map[string]any{"type": string(p.Type), "amount_cents": p.AmountCents, "end_to_end_id": p.EndToEndID})
+}
+
+func (p *Postgres) History(ctx context.Context, accountID string, since time.Time) (risk.History, error) {
+	var h risk.History
+	err := p.pool.QueryRow(ctx, `
+		SELECT count(*), COALESCE(avg(amount_cents), 0)::bigint FROM payments
+		WHERE account_id = $1 AND direction = 'OUTBOUND' AND status = 'SETTLED' AND type <> 'RETURN' AND created_at >= $2`,
+		accountID, since).Scan(&h.Count, &h.AverageCents)
+	return h, err
 }

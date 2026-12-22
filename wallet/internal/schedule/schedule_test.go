@@ -167,7 +167,7 @@ func TestPayKey(t *testing.T) {
 		var cps []string
 		id, err := PayKey(f).Execute(ctx, keyRun("", &cps))
 		if err != nil || id != "pay-res-1" || !slices.Equal(cps, []string{"res-1"}) ||
-			len(f.paid) != 1 || f.paid[0] != (payment.PayInput{ResolutionID: "res-1", AmountCents: 900, Message: "rent"}) {
+			len(f.paid) != 1 || f.paid[0] != (payment.PayInput{ResolutionID: "res-1", AmountCents: 900, Message: "rent", AcknowledgeRisk: true}) {
 			t.Fatalf("got %q, %v, checkpoints %v, paid %v", id, err, cps, f.paid)
 		}
 	})

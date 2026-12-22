@@ -10,6 +10,7 @@ import (
 
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/risk"
 )
 
 var (
@@ -81,6 +82,9 @@ type Resolution struct {
 	// Of a Pix Saque or Troco: what the charge fixes, with CashCents 0 when CashEditable lets the payer choose it.
 	Withdrawal   *pix.Withdrawal
 	CashEditable bool
+	// What the DICT counted of the payee; nil for a key of the wallet's own.
+	Signals *risk.Signals
+	Risk    risk.Verdict // at the time of resolving, not stored
 }
 
 type Payment struct {
@@ -159,6 +163,8 @@ type Store interface {
 	Insert(ctx context.Context, p Payment) (stored Payment, created bool, err error)
 	Discard(ctx context.Context, id string) error
 	ByID(ctx context.Context, id string) (Payment, bool, error)
+	// History is what the account sent and settled since then.
+	History(ctx context.Context, accountID string, since time.Time) (risk.History, error)
 	ByEndToEnd(ctx context.Context, endToEndID string, direction Direction) (Payment, bool, error)
 	ByResolution(ctx context.Context, resolutionID string) (Payment, bool, error)
 	ByResource(ctx context.Context, resourceID string) (Payment, bool, error)
@@ -232,6 +238,7 @@ type Service struct {
 	recurrences Recurrences
 
 	withdrawalDay, withdrawalNight int64 // most cash of a Pix Saque or Troco, in cents
+	risk                           risk.Policy
 }
 
 func New(accounts Accounts, keys Keys, dict Directory, bank Bank, store Store, ispb string) *Service {
@@ -293,10 +300,10 @@ func (s *Service) resolve(ctx context.Context, res Resolution) (Resolution, erro
 		}
 		res.BookTransfer, res.PayeeAccountID = true, payee.ID
 		res.Payee = s.partyOf(payee, key)
-		return s.store.SaveResolution(ctx, res)
+		return s.saveResolved(ctx, res)
 	}
 
-	entry, err := s.dict.GetEntry(ctx, pix.GetEntryParams{Key: key, PayerID: acct.TaxID, EndToEndID: e2e})
+	entry, err := s.dict.GetEntry(ctx, pix.GetEntryParams{Key: key, PayerID: acct.TaxID, EndToEndID: e2e, Statistics: true})
 	switch {
 	case errors.Is(err, pix.ErrNotFound):
 		return Resolution{}, ErrKeyNotFound
@@ -313,7 +320,10 @@ func (s *Service) resolve(ctx context.Context, res Resolution) (Resolution, erro
 		Branch: entry.Account.Branch, AccountNumber: entry.Account.AccountNumber, AccountType: entry.Account.AccountType,
 		Key: entry.Key,
 	}
-	return s.store.SaveResolution(ctx, res)
+	if res.Signals = signalsOf(entry); res.Signals == nil {
+		slog.WarnContext(ctx, "the DICT sent no statistics, the payment is not judged by them", "account", acct.ID)
+	}
+	return s.saveResolved(ctx, res)
 }
 
 func (s *Service) partyOf(a ledger.Account, key string) Payee {
@@ -328,6 +338,8 @@ type PayInput struct {
 	AmountCents  int64
 	Message      string
 	Unattended   bool // a debit the holder authorised beforehand
+	// AcknowledgeRisk is the payer's yes to a payment that asks for confirmation. A refusal stays.
+	AcknowledgeRisk bool
 }
 
 func spendOf(res Resolution, unattended bool) ledger.Spend {
@@ -370,6 +382,9 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (Payment, error) {
 
 	acct, err := s.accounts.Account(ctx, res.AccountID)
 	if err != nil {
+		return Payment{}, err
+	}
+	if err := s.checkRisk(ctx, res, in); err != nil {
 		return Payment{}, err
 	}
 	if res.BookTransfer {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"pixfake/wallet/internal/ledger"
+	"pixfake/wallet/internal/risk"
 )
 
 type Config struct {
@@ -83,6 +84,7 @@ type Config struct {
 	// the worker executes it at its next look.
 	MaxContacts        int                // per account
 	Limits             ledger.LimitPolicy // what an account that chose nothing may send
+	Risk               risk.Policy
 	ScheduleEvery      time.Duration
 	ScheduleRunAt      string
 	ScheduleAllowToday bool
@@ -152,7 +154,14 @@ func Load() Config {
 		CobVAllowPastDue:  os.Getenv("WALLET_COBV_ALLOW_PAST_DUE") == "true",
 
 		MaxContacts: count("WALLET_MAX_CONTACTS", 200),
+		Risk: risk.Policy{
+			FraudMarkers: count("WALLET_RISK_FRAUD_MARKERS", 1), Reporters: count("WALLET_RISK_REPORTERS", 3),
+			NewKeyAge:        duration("WALLET_RISK_NEW_KEY_AGE", 7*24*time.Hour),
+			AmountFactor:     count("WALLET_RISK_AMOUNT_FACTOR", 5),
+			AmountFloorCents: int64(count("WALLET_RISK_AMOUNT_FLOOR_CENTS", 100_000)), AmountHistory: 5,
+		},
 		Limits: ledger.LimitPolicy{
+			VelocityMax: count("WALLET_VELOCITY_MAX", 30), VelocityWindow: duration("WALLET_VELOCITY_WINDOW", 10*time.Minute),
 			Default: ledger.Limits{
 				PerTransaction: int64(count("WALLET_LIMIT_PER_TRANSACTION_CENTS", 10_000_000)),
 				Daily:          int64(count("WALLET_LIMIT_DAILY_CENTS", 10_000_000)),

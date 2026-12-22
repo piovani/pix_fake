@@ -50,6 +50,9 @@ type LimitPolicy struct {
 	Default              Limits
 	NightStart, NightEnd int // hours of the day in Brasília
 	IncreaseDelay        time.Duration
+	// At most VelocityMax payments of an account within VelocityWindow; 0 does not count.
+	VelocityMax    int
+	VelocityWindow time.Duration
 }
 
 var brasilia = func() *time.Location {
@@ -115,6 +118,17 @@ func (l *Ledger) spend(ctx context.Context, tx pgx.Tx, accountID string, cents i
 	night := s.ToPerson && !s.Unattended
 	if cents > limits.PerTransaction {
 		return fmt.Errorf("%w: per transaction", ErrLimitExceeded)
+	}
+	// a debit authorised beforehand is not the sign of a taken-over account
+	if l.policy.VelocityMax > 0 && !s.Unattended {
+		var recent int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM limit_usage WHERE account_id = $1 AND spent_at > $2`,
+			accountID, now.Add(-l.policy.VelocityWindow)).Scan(&recent); err != nil {
+			return err
+		}
+		if recent >= l.policy.VelocityMax {
+			return fmt.Errorf("%w: too many payments in a short time", ErrLimitExceeded)
+		}
 	}
 	var today, tonight int64
 	err = tx.QueryRow(ctx, `

@@ -73,6 +73,21 @@ message ResolveKeyResponse {
   Payee payee = 2;
   // The payee is a customer of the wallet: the payment will not go through the SPI.
   bool book_transfer = 3;
+  // Absent when nothing speaks against the payment.
+  Risk risk = 4;
+}
+
+enum RiskLevel {
+  RISK_LEVEL_UNSPECIFIED = 0;
+  RISK_LEVEL_WARN = 1;    // show the payer
+  RISK_LEVEL_CONFIRM = 2; // CreatePayment needs acknowledge_risk
+  RISK_LEVEL_REFUSE = 3;  // CreatePayment refuses
+}
+
+message Risk {
+  RiskLevel level = 1;
+  // FRAUD_MARKER, REPORTED_PAYEE, NEW_KEY or UNUSUAL_AMOUNT.
+  repeated string reasons = 2;
 }
 
 message ResolveQRCodeRequest {
@@ -107,6 +122,7 @@ message ResolveQRCodeResponse {
   Withdrawal withdrawal = 12;
   // Of a composite code: accept it with AutomaticService.AcceptRecurrenceOffer.
   RecurrenceOffer recurrence = 13;
+  Risk risk = 14;
 }
 
 enum WithdrawalKind {
@@ -165,6 +181,8 @@ message CreatePaymentRequest {
   int64 amount_cents = 2;
   // Up to 140 characters.
   string message = 3;
+  // The payer saw the risk and pays anyway. It does not lift a refusal.
+  bool acknowledge_risk = 4;
 }
 
 message CreatePaymentResponse {
