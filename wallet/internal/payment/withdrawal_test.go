@@ -356,3 +356,39 @@ func TestReturnOfWithdrawalReceived(t *testing.T) {
 		t.Fatalf("answer = %+v", a)
 	}
 }
+
+func TestReturnOfAChangeByNature(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.withOwnCharges("")
+	o := chargeOrder()
+	o.Withdrawal = &pix.Withdrawal{Purpose: pix.PurposeChange, AgentMode: pix.AgentCommerce, Facilitator: walletISPB,
+		CashCents: 50, PurchaseCents: 1000}
+	if err := f.svc.OnPaymentOrder(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.OnStatus(ctx, credited(inboundID)); err != nil {
+		t.Fatal(err)
+	}
+	orig := f.received(t)[0]
+	give := func(nature string, cents int64) (Payment, error) {
+		return f.svc.Return(ctx, ReturnInput{PaymentID: orig.ID, AmountCents: cents, RequestID: requestID(t), Nature: nature})
+	}
+
+	if _, err := give(NatureWithdrawal, 51); !errors.Is(err, ErrReturnTooLarge) {
+		t.Fatalf("more than the change: %v", err)
+	}
+	if p, err := give(NatureWithdrawal, 30); err != nil || p.ReturnReason != pix.ReturnReasonWithdrawal {
+		t.Fatalf("the change: %+v, %v", p, err)
+	}
+	if _, err := give(NatureWithdrawal, 21); !errors.Is(err, ErrReturnTooLarge) {
+		t.Fatalf("more than what is left of the change: %v", err)
+	}
+	if p, err := give(NatureOriginal, 1000); err != nil || p.ReturnReason != pix.ReturnReasonCustomer {
+		t.Fatalf("the purchase: %+v, %v", p, err)
+	}
+	returns, err := f.svc.ReturnsOf(ctx, orig.ID)
+	if err != nil || len(returns) != 2 {
+		t.Fatalf("returns: %d, %v", len(returns), err)
+	}
+}

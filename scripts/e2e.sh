@@ -149,7 +149,7 @@ if [ "$rc" -eq 0 ]; then
   (cd "$ROOT/wallet" && docker compose exec -T postgres psql -q -U wallet -d wallet -c "CREATE SCHEMA $SCHEMA")
   export WALLET_DATABASE_URL="postgres://wallet:wallet@localhost:5434/wallet?sslmode=disable&search_path=$SCHEMA"
   # a payment can be scheduled for today, and the worker executes it within a second (Pix Agendado)
-  export WALLET_SCHEDULE_ALLOW_TODAY=true WALLET_SCHEDULE_RUN_AT=00:00 WALLET_SCHEDULE_EVERY=1s
+  export WALLET_WEBHOOK_ALLOW_HTTP=true WALLET_WEBHOOK_ALLOW_PRIVATE=true WALLET_SCHEDULE_ALLOW_TODAY=true WALLET_SCHEDULE_RUN_AT=00:00 WALLET_SCHEDULE_EVERY=1s
   # a charge with a due date (cobv) can be made already late, to see its fine and interest (Pix Cobrança)
   export WALLET_COBV_ALLOW_PAST_DUE=true
   if [ -n "${WALLET_COVERDIR:-}" ]; then export GOCOVERDIR="$WALLET_COVERDIR"; fi

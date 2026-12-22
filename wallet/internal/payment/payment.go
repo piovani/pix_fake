@@ -96,6 +96,8 @@ type Payment struct {
 	OriginalPaymentID string
 	RequestID         string
 	ReturnReason      string // of a return: MD06, SL02, BE08 or FR01
+	ClientID          string // of a return asked through the API Pix: the id the client gave it
+	NatureLimitCents  int64  // not stored: what the returns of this reason may add up to, when above zero
 	ReturnedCents     int64
 	Initiation        string // MANU, DICT, QRES or QRDN; empty for a return
 	TxID              string
@@ -164,6 +166,8 @@ type Store interface {
 	ByReservation(ctx context.Context, reservationID string) (Payment, bool, error)
 	ByReferences(ctx context.Context, accountID string, refs []string) ([]Payment, error)
 	InsertReturn(ctx context.Context, p Payment) (stored Payment, created bool, err error)
+	// ReturnsOf lists the returns of the payments, the oldest first.
+	ReturnsOf(ctx context.Context, originalIDs []string) ([]Payment, error)
 	MarkSubmitted(ctx context.Context, id, resourceID string, at time.Time) error
 	Close(ctx context.Context, id string, status Status, rejectCode, rejectReason string, at time.Time) (bool, error)
 	Unsent(ctx context.Context, before time.Time, limit int) ([]Payment, error)

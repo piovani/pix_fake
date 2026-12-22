@@ -40,6 +40,9 @@ if [ "$PKI_MODE" = on ]; then
   export SIM_PKI_DIR="$PKI" SIM_DICT_URL="http://localhost:9080" SIM_SPI_URL="http://localhost:9081"
 fi
 
+# webhooks may point at a receiver on this machine
+export WALLET_WEBHOOK_ALLOW_HTTP=true WALLET_WEBHOOK_ALLOW_PRIVATE=true
+
 (cd "$ROOT/wallet" && go build -o "$BIN/api" ./cmd/api && go build -o "$BIN/worker" ./cmd/worker)
 (cd "$ROOT/simulator" && go build -o "$BIN/simulator" .)
 

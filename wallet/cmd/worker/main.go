@@ -13,6 +13,9 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"pixfake/wallet/internal/locrec"
+	"pixfake/wallet/internal/pixapi"
+	"pixfake/wallet/internal/webhook"
 	"sync"
 	"syscall"
 	"time"
@@ -91,15 +94,50 @@ func main() {
 	// ...and as the receiver's PSP: the answers to its customers' recurrences, and the pacs.008 AUTO that pay them
 	recurrences := automatic.NewReceiver(accounts, payments, spi, automatic.NewPostgres(pool), cfg.ISPB)
 	auto.WithReceiver(recurrences)
+	// confirmations with no request: the journeys of a composite QR code of the wallet's customers
+	recurrences.WithJourneys(locrec.New(locrec.NewPostgres(pool), automatic.NewPostgres(pool),
+		cob.New(accounts, keys, payments, cob.NewPostgres(pool), nil, cfg.PublicHost, cfg.QRCity), nil, cfg.PublicHost, cfg.QRCity, cfg.ISPB))
 	payments.WithMessages(auto).WithRecurringCharges(recurrences)
 	scheduled.Handle(automatic.Kind, auto)
+
+	hookOptions, err := channel.WebhookOptions(cfg)
+	if err != nil {
+		slog.Error("webhook certificates", "err", err)
+		os.Exit(1)
+	}
+	hooks := webhook.New(webhook.NewPostgres(pool), keys, hookOptions).WithRender(func(ctx context.Context, id string) ([]byte, error) {
+		p, err := payments.Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		returns, err := payments.ReturnsOf(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return pixapi.CallbackBody(p, returns)
+	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	slog.Info("worker started", "spi", cfg.SPIBaseURL, "ispb", cfg.ISPB)
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(5)
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if err := hooks.Sweep(ctx); err != nil && ctx.Err() == nil {
+					slog.Warn("job failed", "job", "webhooks", "err", err)
+				}
+			}
+		}
+	}()
 	go func() {
 		defer wg.Done()
 		if err := payments.Consume(ctx, spi); err != nil {

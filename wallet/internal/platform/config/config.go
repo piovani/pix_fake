@@ -50,6 +50,9 @@ type Config struct {
 	DICTServerName string
 	SPIServerName  string
 	STAURL         string
+	// Where a webhook may point.
+	WebhookAllowHTTP    bool
+	WebhookAllowPrivate bool
 	// With PKIMode on (phase 32.10): STAEnv picks the list of QR code sites, read again every SitesRefresh; QRHosts
 	// ("name=address,...") says where a host name that only exists in development is; QRCertFile and QRKeyFile are the
 	// CERTQRC of the wallet's own site, and QRSignCertFile (with its chain) and QRSignKeyFile sign the payloads.
@@ -135,9 +138,11 @@ func Load() Config {
 		PKIEnv:           env("WALLET_PKI_ENV", "t"),
 		QRAddr:           os.Getenv("WALLET_QR_ADDR"),
 
-		ScheduleEvery:      duration("WALLET_SCHEDULE_EVERY", time.Minute),
-		ScheduleRunAt:      env("WALLET_SCHEDULE_RUN_AT", "06:00"),
-		ScheduleAllowToday: os.Getenv("WALLET_SCHEDULE_ALLOW_TODAY") == "true",
+		ScheduleEvery:       duration("WALLET_SCHEDULE_EVERY", time.Minute),
+		ScheduleRunAt:       env("WALLET_SCHEDULE_RUN_AT", "06:00"),
+		ScheduleAllowToday:  os.Getenv("WALLET_SCHEDULE_ALLOW_TODAY") == "true",
+		WebhookAllowHTTP:    os.Getenv("WALLET_WEBHOOK_ALLOW_HTTP") == "true",
+		WebhookAllowPrivate: os.Getenv("WALLET_WEBHOOK_ALLOW_PRIVATE") == "true",
 
 		PayerMunicipality: env("WALLET_PAYER_MUNICIPALITY", "3550308"),
 		CobVAllowPastDue:  os.Getenv("WALLET_COBV_ALLOW_PAST_DUE") == "true",

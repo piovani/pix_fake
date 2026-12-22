@@ -1186,3 +1186,11 @@ func TestServerOverHTTP(t *testing.T) {
 		t.Errorf("input = %+v, txid %q", f.charges.in, f.charges.txID)
 	}
 }
+
+func (p *fakePayments) ReturnsOf(context.Context, ...string) ([]payment.Payment, error) {
+	return nil, nil
+}
+
+func (p *fakePayments) Return(context.Context, payment.ReturnInput) (payment.Payment, error) {
+	return payment.Payment{}, payment.ErrNotReturnable
+}
