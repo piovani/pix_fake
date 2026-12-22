@@ -1,4 +1,4 @@
-MODULES := mock/dict mock/spi mock/sta e2e wallet simulator pki
+MODULES := mock/dict mock/spi mock/sta e2e wallet simulator pki mcp
 # The environment has mTLS and signatures unless PKI_MODE=off.
 export PKI_MODE ?= on
 SCHEME := $(if $(filter on,$(PKI_MODE)),https,http)
@@ -36,7 +36,7 @@ up: setup ## start everything: both mocks (make setup) and the wallet's own data
 	$(MAKE) -C wallet up
 
 test: ## unit and HTTP tests of both mocks and of the wallet (no database needed)
-	@for m in mock/dict mock/spi mock/sta wallet pki simulator; do echo "==> $$m"; (cd $$m && go test -race ./...) || exit 1; done
+	@for m in mock/dict mock/spi mock/sta wallet pki simulator mcp; do echo "==> $$m"; (cd $$m && go test -race ./...) || exit 1; done
 
 fuzz: ## every fuzz test, one at a time, for FUZZTIME each (default 20s), see scripts/fuzz.sh
 	@./scripts/fuzz.sh
