@@ -51,6 +51,7 @@ make down
 
 | Target | |
 |--------|-|
+| `make up-wallet` | mocks and wallet, all in containers (the Compose profile `wallet`; `PKI_MODE=off` for no certificates). The whole stack needs more than 3 GB for Docker |
 | `make sim` | wallet API + worker + simulator on :8090 (after `make up`) |
 | `make scenario NAME=...` | runs a scenario on the running `make sim` (without NAME, lists them) |
 | `make setup` / `make reset` | only the mocks, seeded / back to the seed |
@@ -63,6 +64,9 @@ make down
 
 Ports: 8080 DICT (9080 admin) · 8081 SPI (9081 admin) · 5432/5433 mocks' PostgreSQL · 5434 wallet's PostgreSQL · 9090 wallet API · 8090
 simulator · 3000 Grafana · 4318 OTLP.
+
+Versions are tagged per component and listed in the [changelog](CHANGELOG.md); another project can run only the mocks
+from the published images ([guide](docs/integration-guide.md#running-only-the-mocks-in-your-project)).
 
 ## Simulator
 

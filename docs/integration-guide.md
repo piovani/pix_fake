@@ -470,3 +470,23 @@ APIs stay on the plain admin ports (`:9080`, `:9081`).
 
 More: [DICT README](../mock/dict/README.md) · [SPI README](../mock/spi/README.md) · [architecture](architecture.md) ·
 [roadmap](roadmap.md).
+
+## Running only the mocks in your project
+
+The DICT and SPI mocks are published as images (`ghcr.io/piovani/pix_fake/dict` and `/spi`), seeded at start. From an
+empty folder, with [compose.yml](consumer/compose.yml) copied into it:
+
+```bash
+docker compose up -d --wait
+curl -fsS http://localhost:9081/healthz
+curl -fsS -X POST http://localhost:8081/mock/inbound/payments \
+  -d '{"from":"99000002","to":"99000001","to_account":"00123456","amount":"10.00","key":"ana.souza@example.com"}'
+curl -fsS http://localhost:8081/mock/payments
+curl -fsS -X POST http://localhost:9080/mock/reset && curl -fsS -X POST http://localhost:9081/mock/reset
+docker compose down -v
+```
+
+Your system is the participant `99000001`: it reads the SPI's messages and answers them as [above](#2-receive-a-payment).
+The seed accounts and keys are in [Test data](#test-data), and what the mocks can be told to do in
+[The control API](#the-control-api). Pin a version with `PIX_DICT_VERSION` and `PIX_SPI_VERSION`. These images run
+without certificates; for mTLS and signatures use this repository (`make up`).

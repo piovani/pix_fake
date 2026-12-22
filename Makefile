@@ -10,7 +10,7 @@ SPI_ADMIN_URL  ?= http://localhost:9081
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
-.PHONY: load fuzz scenario examples pki pki-wallet pki-clean sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
+.PHONY: up-wallet load fuzz scenario examples pki pki-wallet pki-clean sim up test test-integration lint staticcheck vuln tidy proto-check e2e coverage setup down reset logs status check
 
 load: ## latency of the wallet's hot paths with k6, against PKI_MODE=off make up (docs/performance.md)
 	./load/run.sh
@@ -75,8 +75,11 @@ setup: pki ## build and start PostgreSQL and the three mocks, with the seed data
 	@echo "STA mock   $(STA_URL)"
 	@echo "PKI_MODE=$(PKI_MODE). Control API at /mock on each (make reset, make check); logs with make logs."
 
+up-wallet: setup pki-wallet ## the mocks and the wallet, all in containers (stop make sim first)
+	docker compose --profile wallet up -d --build --wait
+
 down: ## stop the environment (the data stays in the Docker volumes)
-	docker compose down
+	docker compose --profile wallet down
 
 reset: ## put both mocks back to their seed data, through the control API
 	curl -fsS -X POST $(DICT_ADMIN_URL)/mock/reset

@@ -593,20 +593,23 @@ slower.
 - [x] **30.4 Fix the first bottleneck.** The first run will show one; fix it (an index, a lock, a missing batch) with
   a before and after. Done when: the doc has both numbers.
 
-## Phase 31: Release engineering (planned)
+## Phase 31: Release engineering (31.1 and 31.3 open)
 
 Today the mocks have a Dockerfile each (`mock/dict`, `mock/spi`) but the wallet has none and nothing is versioned or
 published. This matters when other teams run the mocks as their own test environment.
 
 - [ ] **31.1 Wallet Dockerfile.** `wallet/Dockerfile` for `cmd/api`, `cmd/worker` and the ops commands, small and
   non-root like the mocks', and the wallet in `docker-compose.yml` as an option beside the mocks. Done when: `docker
-  compose up` runs the wallet and `make check` passes against it.
-- [ ] **31.2 Versioning.** Semantic version tags per component (`dict/vX.Y.Z`, `spi/vX.Y.Z`, `wallet/vX.Y.Z`) and a
+  compose up` runs the wallet and `make check` passes against it. (Image and `wallet`
+  profile are done. `make check` passes with `wallet-worker` stopped, not running: the check plays participant
+  99000001, which is the wallet, and both read its SPI messages. Open until that is decided.)
+- [x] **31.2 Versioning.** Semantic version tags per component (`dict/vX.Y.Z`, `spi/vX.Y.Z`, `wallet/vX.Y.Z`) and a
   `CHANGELOG.md` written from the pull requests. Done when: the release rule is in `CONTRIBUTING` or the README.
 - [ ] **31.3 Publish.** A workflow that on a tag builds the images, scans them (Trivy or the project's scanner),
   generates an SBOM and pushes to the GitHub registry. Done when: a tag on a fork runs it green (the real push may be
-  skipped without credentials, and says so).
-- [ ] **31.4 Consumer guide.** In the integration guide, how another project runs only the mocks from the published
+  skipped without credentials, and says so). (The workflow
+  is written; no tag has been pushed, so it has never run.)
+- [x] **31.4 Consumer guide.** In the integration guide, how another project runs only the mocks from the published
   images with the seed and the control API. Done when: the commands in it were run from an empty folder.
 
 ## Phase 32: Simulated PKI, production-like certificates (done)

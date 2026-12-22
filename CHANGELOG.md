@@ -1,0 +1,33 @@
+# Changelog
+
+Each component is versioned on its own, with [semantic versioning](https://semver.org) tags: `dict/vX.Y.Z`,
+`spi/vX.Y.Z`, `sta/vX.Y.Z` and `wallet/vX.Y.Z`. The `v1.*` tags made before this rule cover the whole repository.
+
+The release rule: move the component's entries from _Unreleased_ under the new version and date, merge, and tag that
+commit on `main`. The tag builds, scans and publishes the image (`.github/workflows/release.yml`). A change that breaks
+a consumer (a removed or renamed endpoint, a different default, a stored format that cannot be read back) is a major
+version. Each pull request adds its line here.
+
+## Unreleased
+
+### dict
+
+- MED: infraction reports, fraud markers, refunds, funds recovery, statistics and event notifications.
+- Simulated PKI: mTLS, request signing and signed answers, on by default (`PKI_MODE=off` turns it off).
+- Controllable clock at `/mock/clock`, for deadlines.
+
+### spi
+
+- Messages of the SPI for payments, returns and Pix Automático, signed with XMLDSig when PKI is on.
+- Simulated participants, inbound payments and QR code locations through the control API; controllable clock.
+
+### sta
+
+- The certificate base of the Bacen: upload, activation and published files.
+
+### wallet
+
+- gRPC API and API Pix: keys, payments, returns, QR codes, charges, Pix Agendado and Pix Automático, MED.
+- Operators' back office, webhooks, limits, risk signals and audit log.
+- Data retention and customer export; load scripts.
+- Container image, and the `wallet` profile of the Compose file.

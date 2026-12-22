@@ -1,0 +1,63 @@
+# A tag <component>/vX.Y.Z builds that component's image, scans it, writes its SBOM and publishes it. Outside the
+# repository that owns the images nothing is pushed, and the run says so.
+name: release
+
+on:
+  push:
+    tags: ["dict/v*.*.*", "spi/v*.*.*", "sta/v*.*.*", "wallet/v*.*.*"]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  TRIVY: aquasec/trivy:0.77.0
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: component and version
+        id: tag
+        run: |
+          component="${GITHUB_REF_NAME%/*}"
+          case "$component" in
+            wallet) context=wallet ;;
+            *) context="mock/$component" ;;
+          esac
+          {
+            echo "component=$component"
+            echo "context=$context"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/$component"
+            echo "version=${GITHUB_REF_NAME##*/v}"
+          } >>"$GITHUB_OUTPUT"
+      - name: build
+        run: docker build --pull -t "${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.version }}" "${{ steps.tag.outputs.context }}"
+      - name: scan
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image --exit-code 1 --ignore-unfixed
+          --severity HIGH,CRITICAL "${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.version }}"
+      - name: sbom
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image --format cyclonedx
+          "${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.version }}" > sbom.cdx.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom-${{ steps.tag.outputs.component }}-${{ steps.tag.outputs.version }}
+          path: sbom.cdx.json
+      - name: push
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" != piovani/pix_fake ]; then
+            echo "::notice::not the repository that owns the images: built and scanned, not pushed"
+            exit 0
+          fi
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
