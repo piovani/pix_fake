@@ -3,6 +3,7 @@
 //
 //	reports list
 //	reports resend <payment-id>
+//	reports balance-check   fails when the money does not add up
 package main
 
 import (
@@ -10,9 +11,11 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 
 	"pixfake/wallet/internal/channel"
 	"pixfake/wallet/internal/customer"
+	"pixfake/wallet/internal/invariant"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixkey"
@@ -21,8 +24,8 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] == "resend" && len(os.Args) != 3) || (os.Args[1] != "list" && os.Args[1] != "resend") {
-		fmt.Fprintln(os.Stderr, "usage: reports list | reports resend <payment-id>")
+	if len(os.Args) < 2 || (os.Args[1] == "resend" && len(os.Args) != 3) || !slices.Contains([]string{"list", "resend", "balance-check"}, os.Args[1]) {
+		fmt.Fprintln(os.Stderr, "usage: reports list | reports resend <payment-id> | reports balance-check")
 		os.Exit(2)
 	}
 	cfg := config.Load()
@@ -38,6 +41,21 @@ func main() {
 		os.Exit(1)
 	}
 	defer pool.Close()
+
+	if os.Args[1] == "balance-check" {
+		findings, err := invariant.Check(ctx, pool)
+		if err != nil {
+			slog.Error("balance check", "err", err)
+			os.Exit(1)
+		}
+		for _, f := range findings {
+			fmt.Println(f)
+		}
+		if len(findings) > 0 {
+			os.Exit(1)
+		}
+		return
+	}
 
 	accounts := customer.Ledger(pool)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)

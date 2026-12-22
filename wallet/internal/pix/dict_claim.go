@@ -110,9 +110,18 @@ func (c *DictClient) GetClaim(ctx context.Context, id string) (Claim, error) {
 	return c.claim(ctx, http.MethodGet, "/claims/"+url.PathEscape(id), nil, http.StatusOK)
 }
 
+// ClaimerClaims lists the claims this participant made that are not over.
+func (c *DictClient) ClaimerClaims(ctx context.Context) ([]Claim, error) {
+	return c.claims(ctx, "IsClaimer", ClaimOpen, ClaimWaiting, ClaimConfirmed)
+}
+
 // DonorClaims lists the claims on keys this participant holds, in the given statuses, oldest change first.
 func (c *DictClient) DonorClaims(ctx context.Context, statuses ...string) ([]Claim, error) {
-	q := url.Values{"Participant": {c.ispb}, "IsDonor": {"true"}, "Status": {strings.Join(statuses, ",")}, "Limit": {"1000"}}
+	return c.claims(ctx, "IsDonor", statuses...)
+}
+
+func (c *DictClient) claims(ctx context.Context, side string, statuses ...string) ([]Claim, error) {
+	q := url.Values{"Participant": {c.ispb}, side: {"true"}, "Status": {strings.Join(statuses, ",")}, "Limit": {"1000"}}
 	var out struct {
 		Claims []claimXML `xml:"Claims>Claim"`
 	}

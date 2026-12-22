@@ -111,6 +111,24 @@ What an account sends is limited per transaction, per day and, to natural person
 not. `SetLimits` (or `cmd/accounts send-limit <id> DAILY=<cents>`) lowers at once and raises after
 `WALLET_LIMIT_INCREASE_DELAY`. Over a limit is `FAILED_PRECONDITION`. Rules and defaults: [docs/limits.md](docs/limits.md).
 
+## Repeating a call
+
+A client that did not get an answer can repeat any call that changes something; none makes a second effect.
+
+| Call | A repeated call |
+|------|-----------------|
+| `CreatePayment` | same payment: one per resolution (`TestPayIdempotent`) |
+| `ReturnPayment`, `SchedulePayment`, `ContestPayment`, `RegisterKey` | same result, by `request_id` (`TestReturnIdempotent`, `TestRegisterIdempotent`); other data is `ALREADY_EXISTS` |
+| `RemoveKey`, `CancelScheduledPayment`, `CancelContest` | same result: already gone or cancelled |
+| `ClaimKey` | same claim, found in the DICT when the wallet did not note it |
+| `ConfirmClaim`, `CancelClaim`, `CompleteClaim` | same result (idempotent in the DICT) |
+| `AcceptAuthorization`, `RejectAuthorization`, `CancelAuthorization`, `CancelCharge`, `AcceptRecurrenceOffer` | same result with the same data, the message to the receiver sent again; other data is `FAILED_PRECONDITION` |
+| `SetLimits` | same limits; a waiting increase keeps its date |
+| `CreateStaticQRCode` | stores nothing |
+
+`go run ./cmd/reports balance-check` fails when an account is negative, money is held with no payment in progress or a
+payment settled without a debit.
+
 ## API Pix
 
 The wallet is the receiver's PSP of dynamic QR codes: `cmd/api` serves a subset of the API Pix 2.10.0 on `WALLET_HTTP_ADDR`,

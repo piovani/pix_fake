@@ -20,6 +20,7 @@ type ClaimDirectory interface {
 	CreateClaim(ctx context.Context, claimType, key string, kt pix.KeyType, a pix.Account, o pix.Owner) (pix.Claim, error)
 	GetClaim(ctx context.Context, id string) (pix.Claim, error)
 	DonorClaims(ctx context.Context, statuses ...string) ([]pix.Claim, error)
+	ClaimerClaims(ctx context.Context) ([]pix.Claim, error)
 	AcknowledgeClaim(ctx context.Context, id string) (pix.Claim, error)
 	ConfirmClaim(ctx context.Context, id, reason string) (pix.Claim, error)
 	CancelClaim(ctx context.Context, id, reason string) (pix.Claim, error)
@@ -59,6 +60,19 @@ func (s *Service) Claim(ctx context.Context, in ClaimInput) (pix.Claim, error) {
 	}
 	e := s.entry(RegisterInput{Type: in.Type, Key: in.Key}, acct)
 	c, err := s.claimDict.CreateClaim(ctx, in.ClaimType, in.Key, in.Type, e.Account, e.Owner)
+	var api *pix.APIError
+	if errors.As(err, &api) && api.Kind == "ClaimAlreadyExistsForKey" {
+		// an earlier call may have opened it and stopped before noting it
+		made, lerr := s.claimDict.ClaimerClaims(ctx)
+		if lerr != nil {
+			return pix.Claim{}, claimError(lerr)
+		}
+		for _, m := range made {
+			if m.Key == in.Key && m.Type == in.ClaimType && m.Account.Branch == acct.Branch && m.Account.AccountNumber == acct.Number {
+				c, err = m, nil
+			}
+		}
+	}
 	if err != nil {
 		return pix.Claim{}, claimError(err)
 	}
