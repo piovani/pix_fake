@@ -217,6 +217,26 @@
   </div>
 </section>
 
+<section class="tab" data-tab="all" data-title="All operations">
+  <div class="card">
+    <h2>Any operation of the wallet (gRPC)</h2>
+    <p class="hint">Scheduled payments, Pix Automático, claims, MED contests, limits, contacts, receipts and the rest. The list comes from the gRPC contract.</p>
+    <div class="row"><select id="op-name" onchange="pickOperation()"></select><input id="op-account" placeholder="account id"></div>
+    <textarea id="op-body" rows="9" style="width:100%" spellcheck="false" class="mono"></textarea>
+    <div class="row"><button class="btn" onclick="runOperation(this)">Run</button></div>
+    <pre id="op-out" class="mono"></pre>
+  </div>
+  <div class="card">
+    <h2>API Pix</h2>
+    <p class="hint">Charges with a due date, Pix Saque and Troco, devolutions, webhooks and recurrences, as the account above.</p>
+    <div class="row"><select id="px-example" onchange="pickPix()"></select></div>
+    <div class="row"><select id="px-method"><option>GET</option><option>PUT</option><option>POST</option><option>PATCH</option><option>DELETE</option></select><input id="px-path" class="mono" style="flex:1"></div>
+    <textarea id="px-body" rows="9" style="width:100%" spellcheck="false" class="mono"></textarea>
+    <div class="row"><button class="btn" onclick="runPix(this)">Send</button></div>
+    <pre id="px-out" class="mono"></pre>
+  </div>
+</section>
+
 <section class="tab" data-tab="scenarios" data-title="Scenarios">
   <div class="card">
     <h2>Scenarios</h2>
@@ -731,6 +751,53 @@ function analyse(btn, verdict) {
   opsAction(btn, `/api/ops/reports/${encodeURIComponent(btn.dataset.id)}/${verdict}`, body, `Report: ${verdict}`);
 }
 function resendBook(btn) { opsAction(btn, `/api/ops/book-reports/${encodeURIComponent(btn.dataset.id)}/resend`, undefined, "Report back in line"); }
+let OPERATIONS = [];
+const ANA_ID = "0a1b2c3d-0001-4000-8000-000000000001";
+const PIX_EXAMPLES = [
+  ["Charges (cob) of a period", "GET", "/cob?inicio=2026-01-01T00:00:00Z&fim=2030-01-01T00:00:00Z", ""],
+  ["Charge with a due date (cobv)", "PUT", "/cobv/simulador00000000000000000001", { calendario: { dataDeVencimento: "2030-01-10" }, devedor: { cpf: "39053344705", nome: "Carlos Mendes" }, valor: { original: "10.00" }, chave: "ana.souza@example.com" }],
+  ["Pix Saque", "POST", "/cob", { calendario: { expiracao: 3600 }, valor: { original: "0.00", retirada: { saque: { valor: "20.00", modalidadeAgente: "AGTEC", prestadorDoServicoDeSaque: "99000001" } } }, chave: "ana.souza@example.com" }],
+  ["Pix received", "GET", "/pix?inicio=2026-01-01T00:00:00Z&fim=2030-01-01T00:00:00Z", ""],
+  ["Devolution", "PUT", "/pix/{e2eid}/devolucao/dev1", { valor: "1.00" }],
+  ["Register a webhook", "PUT", "/webhook/ana.souza@example.com", { webhookUrl: "http://localhost:9999/hook" }],
+  ["Webhooks", "GET", "/webhook?inicio=2026-01-01T00:00:00Z&fim=2030-01-01T00:00:00Z", ""],
+  ["Recurrences", "GET", "/rec?inicio=2026-01-01T00:00:00Z&fim=2030-01-01T00:00:00Z", ""],
+];
+async function loadOperations() {
+  if (!$("op-account").value) $("op-account").value = ANA_ID;
+  if (OPERATIONS.length) return;
+  OPERATIONS = (await api("GET", "/api/wallet/rpc")).data;
+  $("op-name").innerHTML = OPERATIONS.map((o, i) => `<option value="${i}">${esc(o.service)} / ${esc(o.method)}</option>`).join("");
+  $("px-example").innerHTML = PIX_EXAMPLES.map((e, i) => `<option value="${i}">${esc(e[0])}</option>`).join("");
+  pickOperation(); pickPix();
+}
+function pickOperation() {
+  const body = Object.assign({}, OPERATIONS[$("op-name").value].request);
+  if ("account_id" in body) body.account_id = $("op-account").value;
+  $("op-body").value = JSON.stringify(body, null, 2);
+}
+function pickPix() {
+  const [, method, path, body] = PIX_EXAMPLES[$("px-example").value];
+  $("px-method").value = method; $("px-path").value = path; $("px-body").value = body ? JSON.stringify(body, null, 2) : "";
+}
+async function runOperation(btn) {
+  const op = OPERATIONS[$("op-name").value];
+  await busy(btn, async () => {
+    try {
+      const { data, trace } = await api("POST", `/api/wallet/rpc/${op.service}/${op.method}`, JSON.parse($("op-body").value || "{}"));
+      $("op-out").textContent = JSON.stringify(data, null, 2); event("ok", op.method, "", trace);
+    } catch (e) { $("op-out").textContent = e.message; event("bad", op.method, esc(e.message), e.trace); }
+  });
+}
+async function runPix(btn) {
+  await busy(btn, async () => {
+    try {
+      const text = $("px-body").value.trim();
+      const { data, trace } = await api("POST", "/api/wallet/pix", { account: $("op-account").value, method: $("px-method").value, path: $("px-path").value, body: text ? JSON.parse(text) : undefined });
+      $("px-out").textContent = data.status + "\n" + JSON.stringify(data.body, null, 2); event(data.status < 300 ? "ok" : "bad", `API Pix ${data.status}`, "", trace);
+    } catch (e) { $("px-out").textContent = e.message; }
+  });
+}
 async function loadScenarios() {
   try {
     const { data } = await api("GET", "/api/scenarios");
@@ -818,6 +885,7 @@ function tabs() {
     if (t === "ops") loadSpiAccounts();
     if (t === "faults") loadFaults();
     if (t === "scenarios") loadScenarios();
+    if (t === "all") loadOperations();
     if (t === "backoffice") loadBackoffice();
     if (t === "messages") loadMessages();
     if (t === "certs") loadCertificates();
