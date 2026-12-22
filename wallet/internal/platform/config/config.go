@@ -50,10 +50,9 @@ type Config struct {
 	DICTServerName string
 	SPIServerName  string
 	STAURL         string
-	// Where a webhook may point, and the wait before the first retry of a delivery.
+	// Where a webhook may point.
 	WebhookAllowHTTP    bool
 	WebhookAllowPrivate bool
-	WebhookRetryAfter   time.Duration
 	// With PKIMode on (phase 32.10): STAEnv picks the list of QR code sites, read again every SitesRefresh; QRHosts
 	// ("name=address,...") says where a host name that only exists in development is; QRCertFile and QRKeyFile are the
 	// CERTQRC of the wallet's own site, and QRSignCertFile (with its chain) and QRSignKeyFile sign the payloads.

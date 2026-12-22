@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"pixfake/wallet/internal/locrec"
 	"time"
 
 	"pixfake/wallet/internal/automatic"
@@ -122,6 +123,8 @@ type recView struct {
 	Atualizacao  []atualizacao  `json:"atualizacao"`
 	Encerramento *encerramento  `json:"encerramento,omitempty"`
 	Solicitacao  []solicRecView `json:"solicitacao,omitempty"`
+	Loc          *locRecView    `json:"loc,omitempty"`
+	DadosQR      *dadosQR       `json:"dadosQR,omitempty"`
 	Ativacao     struct {
 		TipoJornada  string `json:"tipoJornada"`
 		DadosJornada *struct {
@@ -229,10 +232,27 @@ func (s *Server) postRec(w http.ResponseWriter, r *http.Request, accountID strin
 	case b.Vinculo.Devedor.CPF != "" && b.Vinculo.Devedor.CNPJ != "":
 		problem(w, http.StatusBadRequest, recInvalid, "Recorrência inválida.", "vinculo.devedor has a cpf or a cnpj, not both")
 		return
-	case len(b.Loc) > 0 || len(b.Ativacao) > 0:
+	case len(b.Ativacao) > 0:
 		problem(w, http.StatusBadRequest, recInvalid, "Recorrência inválida.",
-			"loc and ativacao are of the journeys of a QR code, which this API does not serve: the recurrence is confirmed by a request (/solicrec)")
+			"ativacao is not taken: the journey follows from how the recurrence is confirmed")
 		return
+	}
+	// loc is checked before the recurrence is made: the location must be a free one of the account
+	var loc int64
+	if len(b.Loc) > 0 {
+		if s.locrec == nil || json.Unmarshal(b.Loc, &loc) != nil || loc <= 0 {
+			problem(w, http.StatusBadRequest, recInvalid, "Recorrência inválida.", "loc is the id of a location of /locrec")
+			return
+		}
+		l, err := s.locrec.Get(r.Context(), accountID, loc)
+		if errors.Is(err, locrec.ErrNotFound) || (err == nil && l.RecID != "") {
+			problem(w, http.StatusBadRequest, recInvalid, "Recorrência inválida.", "loc is a free location of the account")
+			return
+		}
+		if err != nil {
+			internal(w, r, err)
+			return
+		}
 	}
 	in := automatic.RecurrenceInput{
 		DebtorTaxID: b.Vinculo.Devedor.CPF + b.Vinculo.Devedor.CNPJ, DebtorName: b.Vinculo.Devedor.Nome,
@@ -260,21 +280,56 @@ func (s *Server) postRec(w http.ResponseWriter, r *http.Request, accountID strin
 		s.recError(w, r, err)
 		return
 	}
-	write(w, http.StatusCreated, recViewOf(rec, nil))
+	if loc > 0 {
+		if err := s.locrec.Link(r.Context(), accountID, loc, rec.ID); err != nil {
+			s.locRecFailed(w, r, err)
+			return
+		}
+	}
+	s.writeRec(w, r, http.StatusCreated, accountID, rec, nil, "")
 }
 
 func (s *Server) getRec(w http.ResponseWriter, r *http.Request, accountID string) {
-	if r.URL.Query().Has("txid") {
-		problem(w, http.StatusBadRequest, "RecConsultaInvalida", "Consulta inválida.",
-			"txid composes the QR code of a journey 2 to 4, which this API does not serve")
-		return
-	}
+	txID := r.URL.Query().Get("txid")
 	rec, requests, err := s.recurrences.Recurrence(r.Context(), accountID, r.PathValue("idRec"))
 	if err != nil {
 		s.recError(w, r, err)
 		return
 	}
-	write(w, http.StatusOK, recViewOf(rec, requests))
+	s.writeRec(w, r, http.StatusOK, accountID, rec, requests, txID)
+}
+
+// writeRec answers with a recurrence, its location and, while it can still be confirmed, the composite QR code.
+func (s *Server) writeRec(w http.ResponseWriter, r *http.Request, status int, accountID string, rec automatic.Recurrence,
+	requests []automatic.RecurrenceRequest, txID string) {
+	view := recViewOf(rec, requests)
+	var l locrec.Location
+	found := false
+	if s.locrec != nil {
+		var err error
+		if l, found, err = s.locrec.ByRec(r.Context(), rec.ID); err != nil {
+			internal(w, r, err)
+			return
+		}
+	}
+	if found {
+		v := s.locRecView(l)
+		view.Loc = &v
+	}
+	if txID != "" && (!found || rec.Status != automatic.RecCreated) {
+		problem(w, http.StatusBadRequest, "RecConsultaInvalida", "Consulta inválida.",
+			"txid composes the QR code of an unconfirmed recurrence that has a location")
+		return
+	}
+	if found && rec.Status == automatic.RecCreated {
+		journey, code, err := s.locrec.Offer(r.Context(), accountID, rec, txID)
+		if err != nil {
+			s.locRecFailed(w, r, err)
+			return
+		}
+		view.DadosQR = &dadosQR{Jornada: journey, PixCopiaECola: code}
+	}
+	write(w, status, view)
 }
 
 func (s *Server) patchRec(w http.ResponseWriter, r *http.Request, accountID string) {
@@ -288,8 +343,12 @@ func (s *Server) patchRec(w http.ResponseWriter, r *http.Request, accountID stri
 	if !decode(w, r, &b, recInvalid) {
 		return
 	}
+	if len(b.Loc) > 0 && b.Status == nil && len(b.Vinculo)+len(b.Calendario)+len(b.Ativacao) == 0 && s.locrec != nil {
+		s.linkRec(w, r, accountID, b.Loc)
+		return
+	}
 	if b.Status == nil || *b.Status != automatic.RecCancelled || len(b.Vinculo)+len(b.Loc)+len(b.Calendario)+len(b.Ativacao) > 0 {
-		problem(w, http.StatusBadRequest, recInvalid, "Recorrência inválida.", "only status CANCELADA can be revised here")
+		problem(w, http.StatusBadRequest, recInvalid, "Recorrência inválida.", "only loc, or status CANCELADA, can be revised here")
 		return
 	}
 	rec, err := s.recurrences.CancelRecurrence(r.Context(), accountID, r.PathValue("idRec"))
@@ -503,4 +562,23 @@ func (s *Server) getSolicRec(w http.ResponseWriter, r *http.Request, accountID s
 	default:
 		write(w, http.StatusOK, solicRecViewOf(req, rec, true))
 	}
+}
+
+// linkRec offers an unconfirmed recurrence at a location.
+func (s *Server) linkRec(w http.ResponseWriter, r *http.Request, accountID string, raw json.RawMessage) {
+	var loc int64
+	if json.Unmarshal(raw, &loc) != nil || loc <= 0 {
+		problem(w, http.StatusBadRequest, recInvalid, "Recorrência inválida.", "loc is the id of a location of /locrec")
+		return
+	}
+	rec, requests, err := s.recurrences.Recurrence(r.Context(), accountID, r.PathValue("idRec"))
+	if err != nil {
+		s.recError(w, r, err)
+		return
+	}
+	if err := s.locrec.Link(r.Context(), accountID, loc, rec.ID); err != nil {
+		s.locRecFailed(w, r, err)
+		return
+	}
+	s.writeRec(w, r, http.StatusOK, accountID, rec, requests, "")
 }

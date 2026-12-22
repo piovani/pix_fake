@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"pixfake/wallet/internal/locrec"
 	"pixfake/wallet/internal/webhook"
 	"strings"
 	"syscall"
@@ -130,7 +131,8 @@ func main() {
 		os.Exit(1)
 	}
 	pixServer := pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).WithRecurrences(recurrences).
-		WithWebhooks(webhook.New(webhook.NewPostgres(pool), keys, hookOptions))
+		WithWebhooks(webhook.New(webhook.NewPostgres(pool), keys, hookOptions)).
+		WithLocRec(locrec.New(locrec.NewPostgres(pool), automatic.NewPostgres(pool), charges, signer, cfg.PublicHost, cfg.QRCity, cfg.ISPB))
 	if cfg.ServerMTLS == "on" {
 		verifier, err := identity.NewVerifier(identity.Config{RootsFile: cfg.TLSRootsFile, CertFile: cfg.ServerCertFile, KeyFile: cfg.ServerKeyFile, Env: cfg.PKIEnv})
 		if err != nil {

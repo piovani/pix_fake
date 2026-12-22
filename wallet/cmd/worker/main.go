@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"pixfake/wallet/internal/locrec"
 	"pixfake/wallet/internal/pixapi"
 	"pixfake/wallet/internal/webhook"
 	"sync"
@@ -93,6 +94,9 @@ func main() {
 	// ...and as the receiver's PSP: the answers to its customers' recurrences, and the pacs.008 AUTO that pay them
 	recurrences := automatic.NewReceiver(accounts, payments, spi, automatic.NewPostgres(pool), cfg.ISPB)
 	auto.WithReceiver(recurrences)
+	// confirmations with no request: the journeys of a composite QR code of the wallet's customers
+	recurrences.WithJourneys(locrec.New(locrec.NewPostgres(pool), automatic.NewPostgres(pool),
+		cob.New(accounts, keys, payments, cob.NewPostgres(pool), nil, cfg.PublicHost, cfg.QRCity), nil, cfg.PublicHost, cfg.QRCity, cfg.ISPB))
 	payments.WithMessages(auto).WithRecurringCharges(recurrences)
 	scheduled.Handle(automatic.Kind, auto)
 

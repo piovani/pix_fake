@@ -10,7 +10,7 @@ import (
 // WebhookOptions says where the wallet's webhooks may point. In PKI mode the callbacks present the wallet's channel
 // certificate, and receivers may use certificates of the simulated authority.
 func WebhookOptions(cfg config.Config) (webhook.Options, error) {
-	o := webhook.Options{AllowHTTP: cfg.WebhookAllowHTTP, AllowPrivate: cfg.WebhookAllowPrivate, RetryAfter: cfg.WebhookRetryAfter}
+	o := webhook.Options{AllowHTTP: cfg.WebhookAllowHTTP, AllowPrivate: cfg.WebhookAllowPrivate}
 	if cfg.PKIMode != "on" {
 		return o, nil
 	}

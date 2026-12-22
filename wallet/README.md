@@ -331,6 +331,18 @@ Not done: the operational cost reimbursement between the facilitator and the pay
 | `WALLET_WITHDRAWAL_DAY_LIMIT_CENTS` | `50000` | the most cash of a Pix Saque or Troco from 06:00 to 20:00 in Brasília (R$ 500, the regulation's ceiling) |
 | `WALLET_WITHDRAWAL_NIGHT_LIMIT_CENTS` | `10000` | from 20:00 to 06:00 (R$ 100) |
 
+## Devolutions, webhooks and recurrences by QR code
+
+- `PUT /api/v2/pix/{e2eid}/devolucao/{id}` returns money of a received Pix (`natureza` `ORIGINAL` or `RETIRADA`), with
+  `GET` for its status; devolutions show in `/pix`.
+- `PUT /api/v2/webhook/{chave}` registers where to be told of the Pix with a txid received by a key, and of their
+  devolutions: the worker posts to `{webhookUrl}/pix`, retrying 8 times with a doubling wait from 10 s. Only `https` to a
+  public address unless `WALLET_WEBHOOK_ALLOW_HTTP` or `WALLET_WEBHOOK_ALLOW_PRIVATE` is `true`; with
+  `WALLET_PKI_MODE=on` the call presents the wallet's channel certificate.
+- `POST /api/v2/locrec` makes a location; a recurrence with it (`loc` in `POST` or `PATCH /rec`) carries `dadosQR`, the
+  composite code of journey 2, and `GET /rec/{idRec}?txid=` that of journey 3 (a charge) or 4 (a charge with a due date).
+  The wallet does not take on the payer's side a composite code of its own customers.
+
 ## Pix Agendado
 
 `SchedulePayment` schedules payments from an account to a Pix key: once, or weekly or monthly, with a number of payments

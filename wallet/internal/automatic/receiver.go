@@ -69,6 +69,9 @@ const (
 const (
 	JourneyUndefined = "AGUARDANDO_DEFINICAO"
 	Journey1         = "JORNADA_1"
+	Journey2         = "JORNADA_2"
+	Journey3         = "JORNADA_3"
+	Journey4         = "JORNADA_4"
 )
 
 // Who ended a recurrence or a charge (encerramento.cancelamento.solicitante).
