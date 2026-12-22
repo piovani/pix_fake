@@ -248,10 +248,10 @@ func (s *sim) status(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.health.Check(ctx, &grpc_health_v1.HealthCheckRequest{})
 	writeJSON(w, http.StatusOK, map[string]bool{
-		"dict":    up(s.cfg.DICT + "/healthz"),
-		"spi":     up(s.cfg.SPI + "/healthz"),
-		"wallet":  err == nil && res.Status == grpc_health_v1.HealthCheckResponse_SERVING,
-		"grafana": up(s.cfg.Grafana + "/api/health"),
+		"dict":         up(s.cfg.DICT + "/healthz"),
+		"spi":          up(s.cfg.SPI + "/healthz"),
+		"wallet":       err == nil && res.Status == grpc_health_v1.HealthCheckResponse_SERVING,
+		"grafana":      up(s.cfg.Grafana + "/api/health"),
 		"notification": up(s.cfg.Notification + "/healthz"),
 	})
 }
