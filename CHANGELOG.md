@@ -47,3 +47,4 @@ version. Each pull request adds its line here.
 - Operators' back office, webhooks, limits, risk signals and audit log.
 - Data retention and customer export; load scripts.
 - Container image, and the `wallet` profile of the Compose file.
+- Kubernetes manifests and a backup and restore drill (`deploy/`).

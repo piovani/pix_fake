@@ -55,7 +55,7 @@ flowchart LR
 | 12 | Wallet MCP server | Planned |
 | 13 | SPI settlement and liquidity realism | Later |
 | 14 | Multiple and indirect participants | Later |
-| 15 | Production readiness and platform | Later |
+| 15 | Production readiness and platform | In progress (manifests and DR drill; scale and HA later) |
 | 16 | Open Finance (PISP) and Pix Internacional | In progress (PISP done; Pix Internacional later) |
 | 17 | Notification mock: the service the wallet notifies its users through | Later |
 | 18 | Payer-side limits: night, per transaction, daily | Done |
@@ -274,10 +274,12 @@ participant: making it indirect would need a second institution to relay its mes
 
 ## Phase 15: Production readiness and platform (later)
 
-Today it is docker-compose only. This phase is the operational side, not a Pix product.
+The operational side, not a Pix product. See [`deploy/`](../deploy/README.md).
 
-- [ ] Kubernetes/Helm, high availability and secrets management
-- [ ] Disaster recovery
+- [x] Kubernetes manifests (kustomize, not Helm): replicated API, disruption budget, checked on kind while killing pods
+- [ ] Highly available PostgreSQL and a secrets manager, which need a real cluster
+- [x] Disaster recovery: backup and restore drill
+- [ ] Point-in-time recovery (WAL archiving)
 - [ ] Load testing at Pix-scale throughput, plus chaos and resilience testing
 
 ## Phase 16: Open Finance (PISP) and Pix Internacional (later)
