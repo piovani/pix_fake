@@ -13,6 +13,7 @@ import (
 	walletv1 "pixfake/wallet/gen/wallet/v1"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/openfinance"
+	"pixfake/wallet/internal/pix"
 )
 
 // Initiator is what the API needs from the openfinance module.
@@ -95,6 +96,10 @@ func openFinanceError(op string, err error) error {
 	case errors.Is(err, openfinance.ErrHolder):
 		slog.Warn(op, "err", err)
 		return status.Error(codes.Unavailable, "the account holder did not answer")
+	case errors.Is(err, pix.ErrRateLimited):
+		return status.Error(codes.ResourceExhausted, "dict rate limit, try again later")
+	case errors.Is(err, pix.ErrUnavailable):
+		return status.Error(codes.Unavailable, "dict unavailable, try again later")
 	}
 	slog.Error(op, "err", err)
 	return status.Error(codes.Internal, "internal error")

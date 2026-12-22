@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/pix"
@@ -83,7 +84,9 @@ type holder struct {
 	t       *testing.T
 	status  string // of the consent
 	payment string
-	lose    bool // the next payment is made and its answer lost
+	lose    bool   // the next payment is made and its answer lost
+	refuse  string // the code every payment is refused with
+	spend   bool   // a refusal consumes the consent
 	bodies  []string
 	keys    []string
 }
@@ -103,6 +106,17 @@ func (h *holder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.t.Errorf("%s: key %q body %s", r.URL.Path, key, body)
 		}
 		h.bodies, h.keys = append(h.bodies, string(body)), append(h.keys, key)
+		if r.URL.Path == "/pix/payments" && h.refuse != "" {
+			code := h.refuse
+			if h.status == Consumed {
+				code = "CONSENTIMENTO_INVALIDO"
+			} else if h.spend {
+				h.status = Consumed
+			}
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"errors":[{"code":"`+code+`"}]}`)
+			return
+		}
 		if r.URL.Path != "/pix/payments" || !h.lose {
 			w.WriteHeader(http.StatusCreated)
 		}
@@ -215,5 +229,130 @@ func TestRefusals(t *testing.T) {
 		if _, err := svc.Create(ctx, tc.in); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
+	}
+}
+
+// authorised is an initiation the customer has authorised at the holder.
+func authorised(t *testing.T) (*Service, *holder, Initiation) {
+	s, h, _ := service(t)
+	i, err := s.Create(context.Background(), CreateInput{AccountID: "ana", RequestID: "r1", Key: "carla@example.com", AmountCents: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.status = Authorised
+	return s, h, i
+}
+
+func TestGetRecoversALostAnswer(t *testing.T) {
+	ctx := context.Background()
+	s, h, i := authorised(t)
+	if _, err := s.Get(ctx, "ana", i.ID); err != nil || len(h.keys) != 1 {
+		t.Fatalf("reading an authorised consent sent %d requests, %v", len(h.keys), err)
+	}
+	h.lose = true
+	if _, err := s.Submit(ctx, "ana", i.ID, 100); !errors.Is(err, ErrHolder) {
+		t.Fatalf("lost answer: %v", err)
+	}
+	got, err := s.Get(ctx, "ana", i.ID)
+	if err != nil || got.PaymentID != "pay-1" || got.ConsentStatus != Consumed {
+		t.Fatalf("Get = %+v, %v", got, err)
+	}
+	if n := len(h.keys); n != 3 || h.keys[1] != h.keys[2] || h.bodies[1] != h.bodies[2] {
+		t.Errorf("the replay differs: %v", h.keys)
+	}
+}
+
+func TestPaymentRefusedByTheHolder(t *testing.T) {
+	ctx := context.Background()
+	s, h, i := authorised(t)
+	h.refuse, h.spend = "NAO_INFORMADO", true
+	wantRefused := func() {
+		t.Helper()
+		var no *HolderError
+		if _, err := s.Submit(ctx, "ana", i.ID, 100); !errors.As(err, &no) || no.Code != "NAO_INFORMADO" {
+			t.Errorf("Submit: %v", err)
+		}
+	}
+	wantRefused()
+	for range 2 {
+		if got, err := s.Get(ctx, "ana", i.ID); err != nil || got.RejectionCode != "NAO_INFORMADO" || got.ConsentStatus != Consumed {
+			t.Errorf("Get = %+v, %v", got, err)
+		}
+	}
+	wantRefused()
+	if len(h.keys) != 2 {
+		t.Errorf("a refused payment was sent again: %v", h.keys)
+	}
+}
+
+func TestRefusalThatKeepsTheConsent(t *testing.T) {
+	ctx := context.Background()
+	s, h, i := authorised(t)
+	h.refuse = "SALDO_INSUFICIENTE"
+	if _, err := s.Submit(ctx, "ana", i.ID, 100); err == nil {
+		t.Fatal("refused payment accepted")
+	}
+	h.refuse = ""
+	if paid, err := s.Submit(ctx, "ana", i.ID, 100); err != nil || paid.PaymentID != "pay-1" || paid.RejectionCode != "" {
+		t.Errorf("Submit = %+v, %v", paid, err)
+	}
+}
+
+func TestSubmitNeedsAnActiveAccount(t *testing.T) {
+	ctx := context.Background()
+	s, h, i := authorised(t)
+	a := s.accounts.(accounts)["ana"]
+	a.Status = ""
+	s.accounts.(accounts)["ana"] = a
+	if _, err := s.Submit(ctx, "ana", i.ID, 100); !errors.Is(err, ErrState) || len(h.keys) != 1 {
+		t.Fatalf("a blocked account paid: %v, %d requests", err, len(h.keys))
+	}
+	h.status = Consumed // sent before the block, the answer lost
+	if paid, err := s.Submit(ctx, "ana", i.ID, 100); err != nil || paid.PaymentID != "pay-1" {
+		t.Errorf("replay = %+v, %v", paid, err)
+	}
+}
+
+func TestStaleInitiation(t *testing.T) {
+	ctx := context.Background()
+	for name, age := range map[string]func(*Initiation){
+		"another day":  func(i *Initiation) { i.Date = "2000-01-01" },
+		"old EndToEnd": func(i *Initiation) { i.CreatedAt = i.CreatedAt.Add(-11 * time.Hour) },
+	} {
+		s, h, _ := service(t)
+		in := CreateInput{AccountID: "ana", RequestID: "r1", Key: "carla@example.com", AmountCents: 100}
+		i, err := s.prepare(ctx, in) // the request to the holder was never sent
+		if err != nil {
+			t.Fatal(err)
+		}
+		age(&i)
+		if i, err = s.store.Insert(ctx, i); err != nil {
+			t.Fatal(err)
+		}
+		for _, try := range []func() error{
+			func() error { _, err := s.Create(ctx, in); return err },
+			func() error { _, err := s.Submit(ctx, "ana", i.ID, 100); return err },
+		} {
+			if err := try(); !errors.Is(err, ErrState) || !strings.Contains(err.Error(), "new request_id") {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if len(h.keys) != 0 {
+			t.Errorf("%s: sent %v", name, h.bodies)
+		}
+	}
+}
+
+// Another Submit may spend the consent while this one is on its way: its refusal says nothing about that payment.
+func TestConsentSpentByAConcurrentSubmit(t *testing.T) {
+	ctx := context.Background()
+	s, h, i := authorised(t)
+	h.refuse, h.spend = "CONSENTIMENTO_INVALIDO", true
+	if _, err := s.Submit(ctx, "ana", i.ID, 100); err == nil {
+		t.Fatal("refused payment accepted")
+	}
+	h.refuse = ""
+	if got, err := s.Get(ctx, "ana", i.ID); err != nil || got.PaymentID != "pay-1" || got.RejectionCode != "" {
+		t.Errorf("Get = %+v, %v", got, err)
 	}
 }
