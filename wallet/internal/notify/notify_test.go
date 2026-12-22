@@ -144,6 +144,17 @@ func TestScheduleThatFailsWithoutAPaymentIsTold(t *testing.T) {
 	exec(t, pool, `UPDATE scheduled_occurrences SET status = 'SCHEDULED', failure_reason = 'INSUFFICIENT_FUNDS' WHERE seq = 1`)
 	// failed after its payment was created: the payment tells it
 	exec(t, pool, `UPDATE scheduled_occurrences SET status = 'FAILED', payment_id = gen_random_uuid() WHERE seq = 2`)
+	// its payment exists but the run stopped before recording it: the payment tells it too
+	var resolution string
+	if err := pool.QueryRow(context.Background(), `INSERT INTO resolutions (account_id, key, end_to_end_id, payee, expires_at)
+		VALUES ($1, 'k', 'E9', '{}', now()) RETURNING id::text`, account).Scan(&resolution); err != nil {
+		t.Fatal(err)
+	}
+	pay(t, pool, "OUTBOUND", "PIX", "PENDING", "E9")
+	exec(t, pool, `UPDATE payments SET resolution_id = $1 WHERE end_to_end_id = 'E9'`, resolution)
+	exec(t, pool, `INSERT INTO scheduled_occurrences (id, schedule_id, seq, due_date, amount_cents, status, progress, updated_at)
+		VALUES (gen_random_uuid(), $1, 3, now(), 700, 'SCHEDULED', $2, now())`, series, resolution)
+	exec(t, pool, `UPDATE scheduled_occurrences SET status = 'FAILED' WHERE seq = 3`)
 	if got := events(t, pool); len(got) != 0 {
 		t.Fatalf("outbox = %q", got)
 	}
