@@ -56,7 +56,7 @@ services:
       DICT_DATABASE_URL: postgres://dict:dict@postgres-dict:5432/dict?sslmode=disable
       DICT_CONTROL: ${DICT_CONTROL:-on}
       DICT_ADMIN_ADDR: ":9080"
-      PKI_MODE: ${PKI_MODE:-off}
+      PKI_MODE: ${PKI_MODE:-on}
       PKI_ROOT: /pki/root.pem
       PKI_INTERMEDIATE: /pki/intermediate.pem
       PKI_SERVER_CERT: /pki/dict-server-chain.pem
@@ -94,7 +94,7 @@ services:
       SPI_DATABASE_URL: postgres://spi:spi@postgres-spi:5432/spi?sslmode=disable
       SPI_CONTROL: ${SPI_CONTROL:-on}
       SPI_ADMIN_ADDR: ":9081"
-      PKI_MODE: ${PKI_MODE:-off}
+      PKI_MODE: ${PKI_MODE:-on}
       PKI_ROOT: /pki/root.pem
       PKI_INTERMEDIATE: /pki/intermediate.pem
       PKI_SERVER_CERT: /pki/spi-server-chain.pem

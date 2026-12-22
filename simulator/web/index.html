@@ -265,6 +265,19 @@
   </div>
 </section>
 
+<section class="tab" data-tab="certs" data-title="Certificates">
+  <div class="card">
+    <h2>Certificates the STA holds</h2>
+    <p>Only with the mocks in PKI mode. A deactivation is proposed by one operator and approved or rejected by another.</p>
+    <table><thead><tr><th>Participant</th><th>Purpose</th><th>Serial</th><th>Not after</th><th>Status</th><th></th></tr></thead><tbody id="certs"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>Deactivation proposals</h2>
+    <table><thead><tr><th>Certificate</th><th>Justification</th><th>Status</th><th></th></tr></thead><tbody id="proposals"></tbody></table>
+    <div class="err" id="cert-err"></div>
+  </div>
+</section>
+
 <section class="tab" data-tab="grafana" data-title="Dashboard">
   <iframe id="dash" loading="lazy"></iframe>
 </section>
@@ -669,6 +682,30 @@ async function resetMocks(btn) {
   await busy(btn, async () => { try { const { trace } = await api("POST", "/api/reset"); event("ok", "Both mocks are back to their seed", "", trace); } catch (e) { event("bad", "Reset failed", esc(e.message), e.trace); } refresh(); loadDictKeys(); });
 }
 
+// --- certificates ---
+async function loadCertificates() {
+  $("cert-err").textContent = "";
+  try {
+    const { data } = await api("GET", "/api/certificates");
+    $("certs").innerHTML = (data.certificates || []).map((c) => `<tr><td>${esc(c.ispb)}</td><td>${esc(c.file_code)}</td><td class="mono">${esc(c.serial)}</td>
+      <td>${new Date(c.not_after).toLocaleDateString()}</td><td>${esc(c.status)}</td>
+      <td>${c.status === "ativado" ? `<button data-serial="${esc(c.serial)}" onclick="proposeDeactivation(this)">Propose deactivation</button>` : ""}</td></tr>`).join("");
+    $("proposals").innerHTML = (data.proposals || []).map((p) => `<tr><td class="mono">${esc(p.serial)}</td><td>${esc(p.justification)}</td><td>${esc(p.status)}</td>
+      <td>${p.status === "pendente" ? `<button onclick="decideProposal(this, ${Number(p.id)}, 'approve')">Approve</button> <button onclick="decideProposal(this, ${Number(p.id)}, 'reject')">Reject</button>` : ""}</td></tr>`).join("");
+  } catch (e) { $("cert-err").textContent = e.message; }
+}
+async function certAction(btn, path, body, title) {
+  await busy(btn, async () => {
+    try { const { trace } = await api("POST", path, body); event("ok", title, "", trace); await loadCertificates(); }
+    catch (e) { $("cert-err").textContent = e.message; }
+  });
+}
+function proposeDeactivation(btn) {
+  const justification = prompt("Why should this certificate be deactivated?");
+  if (justification) certAction(btn, `/api/certificates/${encodeURIComponent(btn.dataset.serial)}/propose`, { justification }, "Deactivation proposed");
+}
+function decideProposal(btn, id, verb) { certAction(btn, `/api/proposals/${id}/${verb}`, {}, `Proposal ${id}: ${verb}`); }
+
 // --- presets ---
 const PAY = [
   ["Carlos, Banco Alfa", "+5521999990003", "settles"], ["Daniela, Banco Beta", "16899535009", "settles"],
@@ -710,6 +747,7 @@ function tabs() {
     if (t === "ops") loadSpiAccounts();
     if (t === "faults") loadFaults();
     if (t === "messages") loadMessages();
+    if (t === "certs") loadCertificates();
     if (t === "grafana" && !$("dash").src) $("dash").src = CFG.grafana + "/d/pix-overview/pix-overview?kiosk&refresh=10s&from=now-30m&to=now";
   };
   $("tabs").onclick = (e) => e.target.dataset.t && show(e.target.dataset.t);

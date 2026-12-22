@@ -149,7 +149,8 @@ curl --cert operator.pem --key operator.key --cacert root.pem -H "Authorization:
 
 A charge's location is `{WALLET_PUBLIC_HOST}/qr/v2/cob/{token}`, without the protocol, as the BR Code carries it. Payers
 read it over `WALLET_QR_LOCATION_SCHEME`. The payload is a compact JWS (RFC 7515) signed with RS256. Its header has `kid`
-and `jku` (`{WALLET_QR_LOCATION_SCHEME}://{WALLET_PUBLIC_HOST}/qr/v2/jwks`) and no `x5t`, as there are no certificates; the
+and `jku` (`{WALLET_QR_LOCATION_SCHEME}://{WALLET_PUBLIC_HOST}/qr/v2/jwks`) and no `x5t`. With `WALLET_PKI_MODE=on` the header also carries the signer's
+certificate chain (`x5c`), checked against the trusted roots. The
 verifier requires the `jku` on the location's host. The RSA key comes from `WALLET_QR_SIGNING_KEY_FILE`, and its `kid` is
 the key's RFC 7638 thumbprint, so every instance that loads the same file publishes the same `kid`. Without the file the
 API makes a 2048-bit key when it starts: a restart changes the key and its `kid`, and two instances behind one host would
@@ -190,7 +191,7 @@ Simplifications against the real API:
   [Pix Automático as the receiver's PSP](#pix-automático-as-the-receivers-psp).
 - `GET /cob` filters `status` as stored, with `CONCLUIDA` for a paid charge: a charge found `REMOVIDA_PELO_PSP` while it
   is listed appears under `status=ATIVA`, with its new status.
-- Plain HTTP locally, which is the default of `WALLET_QR_LOCATION_SCHEME`: the mocks serve plain HTTP. No certificates and no `x5t`. With `https` the location client also refuses to connect to a loopback, private, link-local, CGNAT or unspecified address; with `http` it reaches the mocks on the same machine.
+- With PKI off, plain HTTP locally (the default of `WALLET_QR_LOCATION_SCHEME`); with `WALLET_PKI_MODE=on` the locations are HTTPS. With `https` the location client also refuses to connect to a loopback, private, link-local, CGNAT or unspecified address; with `http` it reaches the mocks on the same machine.
 - `X-Account-Id` names the account on the API Pix and, with `WALLET_SERVER_MTLS=on`, a client certificate proves who asks and a bearer token (OAuth 2.0 client credentials, bound to that certificate) carries the scopes.
 - Customers and access (phase 27): the gRPC metadata `x-customer-id` says which customer a call acts as, and the module `customer` allows or refuses it by role (owner, delegate with a ceiling, read only). It proves nothing with mTLS off; with `WALLET_SERVER_MTLS=on` the actor is the client certificate's principal and the metadata is ignored. A call without an actor still works unless `WALLET_REQUIRE_ACTOR=true` (mTLS off). The eight RPCs that take no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `GetScheduledPayment`, `CancelScheduledPayment`, `ContestPayment`, `GetContest`, `CancelContest`) are checked through the account that owns the object.
 

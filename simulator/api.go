@@ -72,6 +72,10 @@ func (s *sim) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/spi/pay", s.forward(s.cfg.SPI, "/mock/inbound/payments"))
 	m.HandleFunc("POST /api/spi/return", s.forward(s.cfg.SPI, "/mock/inbound/returns"))
 
+	m.HandleFunc("GET /api/certificates", s.certificates)
+	m.HandleFunc("POST /api/certificates/{serial}/propose", s.propose)
+	m.HandleFunc("POST /api/proposals/{id}/{verb}", s.decide)
+
 	m.HandleFunc("GET /api/dict/keys", s.proxy(s.cfg.DICT, "/mock/entries"))
 	m.HandleFunc("POST /api/dict/keys", s.dictCreate)
 	m.HandleFunc("POST /api/dict/keys/remove", s.dictRemove)
@@ -632,8 +636,7 @@ func (s *sim) dictCreate(w http.ResponseWriter, r *http.Request) {
 	})
 	ctx, cancel := ctxFor(r)
 	defer cancel()
-	code, out, err := s.call(ctx, http.MethodPost, s.cfg.DICT+"/api/v2/entries", body,
-		map[string]string{"Content-Type": "application/xml", "X-Participant-ISPB": in.Participant})
+	code, out, err := s.dictCall(ctx, "/api/v2/entries", body, in.Participant)
 	s.dictAnswer(w, code, out, err)
 }
 
@@ -651,8 +654,7 @@ func (s *sim) dictRemove(w http.ResponseWriter, r *http.Request) {
 	}{Key: in.Key, Participant: in.Participant, Reason: "USER_REQUESTED"})
 	ctx, cancel := ctxFor(r)
 	defer cancel()
-	code, out, err := s.call(ctx, http.MethodPost, s.cfg.DICT+"/api/v2/entries/"+urlKey(in.Key)+"/delete", body,
-		map[string]string{"Content-Type": "application/xml", "X-Participant-ISPB": in.Participant})
+	code, out, err := s.dictCall(ctx, "/api/v2/entries/"+urlKey(in.Key)+"/delete", body, in.Participant)
 	s.dictAnswer(w, code, out, err)
 }
 

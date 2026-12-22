@@ -46,7 +46,10 @@ type Config struct {
 	PIAKeyFile    string
 	TLSRootsFile  string
 	TLSServerName string
-	STAURL        string
+	// DICTServerName and SPIServerName override TLSServerName for one of the two.
+	DICTServerName string
+	SPIServerName  string
+	STAURL         string
 	// With PKIMode on (phase 32.10): STAEnv picks the list of QR code sites, read again every SitesRefresh; QRHosts
 	// ("name=address,...") says where a host name that only exists in development is; QRCertFile and QRKeyFile are the
 	// CERTQRC of the wallet's own site, and QRSignCertFile (with its chain) and QRSignKeyFile sign the payloads.
@@ -115,6 +118,8 @@ func Load() Config {
 		PIAKeyFile:       os.Getenv("WALLET_PIA_KEY"),
 		TLSRootsFile:     os.Getenv("WALLET_TLS_ROOTS"),
 		TLSServerName:    os.Getenv("WALLET_TLS_SERVER_NAME"),
+		DICTServerName:   env("WALLET_DICT_SERVER_NAME", os.Getenv("WALLET_TLS_SERVER_NAME")),
+		SPIServerName:    env("WALLET_SPI_SERVER_NAME", os.Getenv("WALLET_TLS_SERVER_NAME")),
 		STAURL:           env("WALLET_STA_URL", "http://localhost:8082"),
 		STAEnv:           env("WALLET_STA_ENV", "t"),
 		SitesRefresh:     duration("WALLET_SITES_REFRESH", 24*time.Hour),

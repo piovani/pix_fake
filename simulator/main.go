@@ -31,6 +31,9 @@ type config struct {
 	Addr, Wallet, PixAPI, DICT, SPI, Grafana, WalletDir, OTLP string
 	// The operator certificate the wallet requires (phase 8), the roots that sign the wallet's server certificate and its host name.
 	TLSCert, TLSKey, TLSRoots, TLSServerName string
+	// With the mocks in PKI mode (phase 32): DICT and SPI are the admin ports, and a call to the DICT API goes to DICTAPI
+	// with the certificates of PKIDir. STA and its operators are for the certificates page.
+	PKIDir, DICTAPI, DICTServerName, STA, STAProponent, STAConfirmer string
 }
 
 func load() config {
@@ -48,6 +51,13 @@ func load() config {
 		TLSKey:        os.Getenv("SIM_WALLET_TLS_KEY"),
 		TLSRoots:      os.Getenv("SIM_WALLET_TLS_ROOTS"),
 		TLSServerName: os.Getenv("SIM_WALLET_TLS_SERVER_NAME"),
+
+		PKIDir:         os.Getenv("SIM_PKI_DIR"),
+		DICTAPI:        env("SIM_DICT_API_URL", "https://localhost:8080"),
+		DICTServerName: env("SIM_DICT_SERVER_NAME", "dict-h"),
+		STA:            env("SIM_STA_URL", "http://localhost:8082"),
+		STAProponent:   env("SIM_STA_PROPONENT_TOKEN", "dev-proponent"),
+		STAConfirmer:   env("SIM_STA_CONFIRMER_TOKEN", "dev-confirmacao"),
 	}
 }
 

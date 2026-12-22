@@ -129,7 +129,7 @@ func TestSignatureFaultsOfTheMocksAreCaughtByTheClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	verify := func() error {
-		resp, err := http.Get(e.dictURL + "/api/v2/refunds?ParticipantRole=CONTESTED")
+		resp, err := http.Get(e.dictURL + "/api/v2/refunds?Participant=99000001&ParticipantRole=CONTESTED")
 		if err != nil {
 			t.Fatal(err)
 		}

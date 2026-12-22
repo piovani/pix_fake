@@ -53,7 +53,7 @@ func Setup(cfg config.Config) (Clients, error) {
 	}
 	bacen := NewBacen(cfg.STAURL, nil, cfg.BacenRefresh, nil)
 	ch, err := New(Config{CertFile: cfg.TLSCertFile, KeyFile: cfg.TLSKeyFile, RootsFile: cfg.TLSRootsFile,
-		ServerName: cfg.TLSServerName, Active: bacen.Active})
+		Active: bacen.Active})
 	if err != nil {
 		return Clients{}, err
 	}
@@ -68,12 +68,19 @@ func Setup(cfg config.Config) (Clients, error) {
 	sites := NewSites(cfg.STAURL, cfg.STAEnv, nil, cfg.SitesRefresh, nil)
 	return Clients{
 		Locations: []pix.LocationOption{pix.WithSiteCheck(pix.SiteCheck{Roots: roots, Listed: sites.Check, Hosts: qrHosts})},
-		Dict: []pix.DictOption{pix.WithTLSConfig(ch.TLSConfig(hosts["DICT_BASE_URL"])), pix.WithDictSigner(signDict),
+		Dict: []pix.DictOption{pix.WithTLSConfig(ch.TLSConfig(or(cfg.DICTServerName, hosts["DICT_BASE_URL"]))), pix.WithDictSigner(signDict),
 			pix.WithDictVerifier(bacen.VerifyDictMessage)},
-		SPI:     []pix.SPIOption{pix.WithSPITLSConfig(ch.TLSConfig(hosts["SPI_BASE_URL"])), pix.WithSPISigner(sign), pix.WithSPIVerifier(bacen.VerifyMessage)},
+		SPI:     []pix.SPIOption{pix.WithSPITLSConfig(ch.TLSConfig(or(cfg.SPIServerName, hosts["SPI_BASE_URL"]))), pix.WithSPISigner(sign), pix.WithSPIVerifier(bacen.VerifyMessage)},
 		Channel: ch,
 		Bacen:   bacen,
 	}, nil
+}
+
+func or(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func rootsOf(file string) (*x509.CertPool, error) {

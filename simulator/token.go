@@ -29,6 +29,9 @@ func newTokenTransport(base http.RoundTripper, pixAPI string) *tokenTransport {
 }
 
 func (t *tokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Header.Get("Authorization") != "" { // a call that carries its own, as those of the STA operators do
+		return t.base.RoundTrip(req)
+	}
 	token, err := t.bearer(req.Context())
 	if err != nil {
 		return nil, err

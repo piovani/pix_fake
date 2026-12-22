@@ -86,7 +86,8 @@ not read another's data).
 - **Follow the Bacen contracts**: same paths, XML, field names and rules, so going live is a base URL change.
 - **Follow the inconvenient rules too.** A payment between two customers of the same institution never touches the DICT
   or the SPI, but is reported afterwards ([architecture](architecture.md#payments-inside-the-wallet-book-transfer)).
-- **Security is simplified on purpose**: no mTLS, no XML signatures.
+- **Security is simulated**: mTLS and XML signatures with certificates of a local authority, never real ones.
+  `PKI_MODE=off` turns both off.
 - **Each mock is self-contained** (`mock/<name>/`: Go, `net/http`, PostgreSQL, its own seed) and keeps the spec it was
   built from in its `docs/`, with version and date.
 - **Fixed, shared test data**: a key found in the DICT can be paid in the SPI.
@@ -793,8 +794,7 @@ as any participant does, to send its certificates and to read the Bacen's.
 - [x] **32.12 Failure injection.** *Built.* Faults in both mocks' control APIs for: the signature removed, a digest altered, the
   content changed after signing, the wrong signer, an expired signer; and a test client in `e2e/` that sends such
   messages. Done when: each fault gets the answer 32.1 recorded and shows in the metrics.
-- [ ] **32.13 Docs, simulator and CI.** *CI and `make e2e` run in both modes. Still open: the default of `make up`, the
-  docs and the simulator.* Remove the "no mTLS / no signatures" lines (`docs/architecture.md`,
+- [x] **32.13 Docs, simulator and CI.** *Built: `make setup` has PKI on by default, CI runs both modes.* Remove the "no mTLS / no signatures" lines (`docs/architecture.md`,
   `docs/integration-guide.md`, `mock/dict/README.md`, `mock/spi/README.md`, `wallet/README.md`) and replace them with how
   the simulation works and how to turn it off. The simulator shows each participant's certificates and their state, and
   can send the deactivation proposals. The "Principles" section of this file stops saying that security is simplified

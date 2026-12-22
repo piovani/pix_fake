@@ -26,7 +26,7 @@ Migrations run at start; `GET /healthz` pings the database. `make setup` at the 
 
 ## mTLS (`PKI_MODE=on`, phase 32.4)
 
-With `PKI_MODE=off` (the default) nothing changes. With `on` the API listener (`DICT_ADDR`) serves HTTPS, TLS 1.2 or
+With `PKI_MODE=off` (the default of the program; `make setup` turns it on) there is no TLS. With `on` the API listener (`DICT_ADDR`) serves HTTPS, TLS 1.2 or
 later, and **requires a client certificate**; `/healthz`, `/mock` (the control API) move to a plain HTTP listener on
 `DICT_ADMIN_ADDR` (default `:9080`; in compose `8080` for the API and `9080` for the admin, both published).
 `DICT_ADMIN_ADDR` also works with `off`: it adds that listener without removing anything from the API one.
@@ -49,7 +49,7 @@ The caller's ISPB comes **only** from the certificate. A different `X-Participan
 
 | Variable | Default | |
 |---|---|---|
-| `PKI_MODE` | `off` | `on` turns mTLS on (compose: `PKI_MODE=on make setup`; the compose default is `off` until the wallet's client side exists, phase 32.9) |
+| `PKI_MODE` | `off` | `on` turns mTLS on (in compose it is `on` unless `PKI_MODE=off make setup`) |
 | `DICT_ADMIN_ADDR` | empty; `:9080` with `PKI_MODE=on` | the plain listener |
 | `PKI_ROOT`, `PKI_INTERMEDIATE` | `.pki/root.pem`, `.pki/intermediate.pem` | the simulated chain (a bundle in `PKI_ROOT` also works) |
 | `PKI_SERVER_CERT`, `PKI_SERVER_KEY` | `.pki/dict-server-chain.pem`, `.pki/keys/dict-server.key` | this service's certificate followed by the intermediate, and its key |
