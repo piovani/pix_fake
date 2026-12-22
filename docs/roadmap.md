@@ -760,7 +760,7 @@ as any participant does, to send its certificates and to read the Bacen's.
   the QR code file; the participant keeps its base of the Bacen's certificates), requires purpose `CERTPIA`, active
   and not expired, and that the signer's ISPB is the message's sender. Done when: one test per failed check, the XSD
   contract tests still pass with a signature present, and an end-to-end payment signed in both directions.
-- [ ] **32.7a The Bacen's own certificate rotation.** `mock/spi` and `mock/dict` can hold more than one signing
+- [x] **32.7a The Bacen's own certificate rotation.** *Built; the notices of `mock/sta` are kept in memory.* `mock/spi` and `mock/dict` can hold more than one signing
   certificate of the simulated Bacen, announce a change at least 7 days ahead (a notice the participants can read from
   `mock/sta`, standing for the Comunicado Sisbacen; the delay is configurable and short in tests), and then roll the new
   certificate out gradually (a percentage of messages signed with it, raised by the control API). Participants keep

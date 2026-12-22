@@ -63,6 +63,8 @@ services:
       PKI_SERVER_KEY: /pki/keys/dict-server.key
       PKI_SIGN_CERT: /pki/certs/bc-sign.pem
       PKI_SIGN_KEY: /pki/keys/bc-sign.key
+      PKI_SIGN_NEXT_CERT: /pki/certs/bc-sign-next.pem
+      PKI_SIGN_NEXT_KEY: /pki/keys/bc-sign-next.key
       STA_URL: http://sta:8082
       STA_TOKEN: dev-proponent
       STA_ENV: ${STA_ENV:-t}

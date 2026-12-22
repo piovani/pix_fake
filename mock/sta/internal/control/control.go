@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"pixfake/mock/sta/internal/fault"
 	"pixfake/mock/sta/internal/sta"
@@ -36,6 +37,7 @@ func (c *Control) Handler() http.Handler {
 	mux.HandleFunc("POST /mock/reset", c.reset)
 	mux.HandleFunc("POST /mock/sweep", c.sweep)
 	mux.HandleFunc("PUT /mock/crl", c.putCRL)
+	mux.HandleFunc("POST /mock/notices", c.announce)
 	mux.HandleFunc("GET /mock/faults", c.listFaults)
 	mux.HandleFunc("POST /mock/faults", c.addFault)
 	mux.HandleFunc("DELETE /mock/faults", c.clearFaults)
@@ -82,7 +84,26 @@ func (c *Control) reset(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c.Faults.Clear()
+	c.Svc.ClearNotices()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (c *Control) announce(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Serial      string    `json:"serial"`
+		Message     string    `json:"message"`
+		EffectiveAt time.Time `json:"effectiveAt"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	n, err := c.Svc.Announce(r.Context(), in.Serial, in.Message, in.EffectiveAt)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, n)
 }
 
 func (c *Control) sweep(w http.ResponseWriter, r *http.Request) {

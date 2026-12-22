@@ -172,3 +172,36 @@ func TestVerifyDictMessage(t *testing.T) {
 		t.Fatalf("forged answer: %v", err)
 	}
 }
+
+// During a rotation the Bacen signs some messages with the new certificate: a participant that has not read the new
+// list refuses them, and one that has accepts both.
+func TestVerifyDuringARotationOfTheBacenCertificate(t *testing.T) {
+	sign := func(name string) ([]byte, *x509.Certificate) {
+		dir := t.TempDir()
+		certFile, keyFile := filepath.Join(dir, name+".pem"), filepath.Join(dir, name+".key")
+		cert := writeSigningPair(t, certFile, keyFile)
+		signer, err := NewSigner(certFile, keyFile, xmldsig.DICT)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := signer([]byte("<GetEntryResponse><Key>a</Key></GetEntryResponse>"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc, cert
+	}
+	oldDoc, oldCert := sign("old")
+	newDoc, newCert := sign("new")
+
+	b := NewBacen("http://127.0.0.1:1", nil, time.Hour, nil)
+	b.signing, b.fetched = []*x509.Certificate{oldCert}, time.Now()
+	if err := b.VerifyDictMessage(context.Background(), newDoc); err == nil {
+		t.Fatal("the new certificate was accepted without being in the list")
+	}
+	b.signing, b.fetched = []*x509.Certificate{oldCert, newCert}, time.Now()
+	for name, doc := range map[string][]byte{"old": oldDoc, "new": newDoc} {
+		if err := b.VerifyDictMessage(context.Background(), doc); err != nil {
+			t.Errorf("%s certificate: %v", name, err)
+		}
+	}
+}

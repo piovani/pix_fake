@@ -35,15 +35,19 @@ func (g *Guard) VerifyMessage(ispb string, doc []byte) error {
 
 // SignResponse signs with the files read at each call, so a renewed pair takes effect without a restart.
 func (g *Guard) SignResponse(doc []byte) ([]byte, error) {
-	key, cert, err := g.signingPair()
+	certFile, keyFile := g.cfg.SignCert, g.cfg.SignKey
+	if g.cfg.Rotation.UseNext() {
+		certFile, keyFile = g.cfg.NextSignCert, g.cfg.NextSignKey
+	}
+	key, cert, err := loadPair(certFile, keyFile)
 	if err != nil {
 		return nil, err
 	}
 	return xmldsig.Sign(doc, xmldsig.DICT, key, cert)
 }
 
-func (g *Guard) signingPair() (*rsa.PrivateKey, *x509.Certificate, error) {
-	pair, err := tls.LoadX509KeyPair(g.cfg.SignCert, g.cfg.SignKey)
+func loadPair(certFile, keyFile string) (*rsa.PrivateKey, *x509.Certificate, error) {
+	pair, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {
 		return nil, nil, fmt.Errorf("pki: signing certificate: %w", err)
 	}
