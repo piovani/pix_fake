@@ -77,8 +77,7 @@ func (f *Faults) next() string {
 }
 
 var (
-	signatureElement = regexp.MustCompile(`(?s)<ds:Signature[ >].*</ds:Signature>`)
-	digestValue      = regexp.MustCompile(`<ds:DigestValue>(.)`)
+	digestValue = regexp.MustCompile(`<ds:DigestValue>(.)`)
 )
 
 // Sign signs doc with key and cert, or, if a fault is waiting, signs it wrong in that way.
