@@ -2,6 +2,8 @@ package pix
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -90,7 +93,7 @@ type LocationClient struct {
 // nor the jku is followed through a redirect: a 3xx counts as unavailable. Over https the client refuses to connect to a
 // loopback, private, link-local, CGNAT or unspecified address, whatever name or notation led to it; over http, the
 // local mode, it reaches the mocks on the same machine.
-func NewLocationClient(scheme string) *LocationClient {
+func NewLocationClient(scheme string, opts ...LocationOption) *LocationClient {
 	c := jws.NoRedirectClient(5 * time.Second)
 	if scheme == "https" {
 		t := http.DefaultTransport.(*http.Transport).Clone()
@@ -98,7 +101,50 @@ func NewLocationClient(scheme string) *LocationClient {
 		t.DialContext = (&net.Dialer{Timeout: 5 * time.Second, Control: refuseNonPublic}).DialContext
 		c.Transport = t
 	}
-	return &LocationClient{client: c, scheme: scheme, verifier: jws.Verifier{Client: c, Scheme: scheme, Cache: jws.NewKeyCache(5 * time.Minute)}}
+	lc := &LocationClient{client: c, scheme: scheme, verifier: jws.Verifier{Client: c, Scheme: scheme, Cache: jws.NewKeyCache(5 * time.Minute)}}
+	for _, o := range opts {
+		o(lc)
+	}
+	return lc
+}
+
+type LocationOption func(*LocationClient)
+
+// SiteCheck is what the Bacen asks of a QR code site and of its JWS (Vol. II 4 and 5.1).
+type SiteCheck struct {
+	Roots *x509.CertPool
+	// Listed refuses a site certificate that is not in the published list.
+	Listed func(context.Context, *x509.Certificate) error
+	// Hosts maps a host name to the address it is reached at, for names that only exist in development. Such a host
+	// may be on a local address.
+	Hosts map[string]string
+}
+
+// WithSiteCheck makes the client require, over https, a listed certificate of the chain for the site and an x5c of the
+// chain for the JWS.
+func WithSiteCheck(check SiteCheck) LocationOption {
+	return func(c *LocationClient) {
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.Proxy = nil
+		public := &net.Dialer{Timeout: 5 * time.Second, Control: refuseNonPublic}
+		t.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if host, port, err := net.SplitHostPort(address); err == nil && check.Hosts[host] != "" {
+				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, net.JoinHostPort(check.Hosts[host], port))
+			}
+			return public.DialContext(ctx, network, address)
+		}
+		t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: check.Roots,
+			VerifyConnection: func(cs tls.ConnectionState) error {
+				leaf := cs.PeerCertificates[0]
+				// Go accepts a wildcard; a QR code site must not have one
+				if slices.ContainsFunc(leaf.DNSNames, func(n string) bool { return strings.Contains(n, "*") }) {
+					return errors.New("the site certificate has a wildcard host")
+				}
+				return check.Listed(context.Background(), leaf)
+			}}
+		c.client.Transport = t
+		c.verifier.Roots = check.Roots
+	}
 }
 
 // ReadCharge also returns the signed token as served, which the payer's PSP keeps to settle disputes with the receiver's

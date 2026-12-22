@@ -176,6 +176,7 @@ func (s *Service) JWKS(participant string) ([]byte, error) {
 type signer struct {
 	key *rsa.PrivateKey
 	kid string
+	x5c []string
 }
 
 func (s *Service) signerOf(participant string) *signer {
@@ -184,19 +185,41 @@ func (s *Service) signerOf(participant string) *signer {
 	if k, ok := s.keys[participant]; ok {
 		return k
 	}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		panic(err) // the system's randomness failed
+	key, chain := s.identity(participant)
+	if key == nil {
+		var err error
+		if key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
+			panic(err) // the system's randomness failed
+		}
 	}
 	k := &signer{key: key, kid: participant + "-" + randomText(8)}
+	for _, der := range chain {
+		k.x5c = append(k.x5c, base64.StdEncoding.EncodeToString(der))
+	}
 	s.keys[participant] = k
 	return k
 }
 
-// sign makes a JWS RS256 with kid and jku in the header, as the API Pix's example of a location shows. There are no
-// certificates in the mock, so no x5t.
+// identity is the certificate, with its chain, a simulated bank signs with when there is one (PKI_MODE=on).
+func (s *Service) identity(participant string) (*rsa.PrivateKey, [][]byte) {
+	if s.certs == nil {
+		return nil, nil
+	}
+	key, chain, err := s.certs(participant)
+	if err != nil {
+		return nil, nil // signed with a key no certificate vouches for, which a payer with PKI on refuses
+	}
+	return key, chain
+}
+
+// sign makes a JWS RS256 with kid and jku in the header, as the API Pix's example of a location shows, and the x5c of
+// the Bacen's security manual when the bank has a certificate.
 func (k *signer) sign(payload []byte, jku string) (string, error) {
-	header, err := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWS", "kid": k.kid, "jku": jku})
+	fields := map[string]any{"alg": "RS256", "typ": "JWS", "kid": k.kid, "jku": jku}
+	if len(k.x5c) > 0 {
+		fields["x5c"] = k.x5c
+	}
+	header, err := json.Marshal(fields)
 	if err != nil {
 		return "", err
 	}

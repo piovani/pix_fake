@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"log/slog"
 	"net"
@@ -82,13 +83,24 @@ func main() {
 		slog.Error("listen", "addr", cfg.HTTPAddr, "api", "pix", "err", err)
 		os.Exit(1)
 	}
+	pkiOn := cfg.PKIMode == "on"
+	if pkiOn {
+		cfg.QRLocationScheme = "https"
+	}
 	accounts := customer.Ledger(pool)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
 	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...), payment.NewPostgres(pool), cfg.ISPB).WithCity(cfg.QRCity).
-		WithCharges(pix.NewLocationClient(cfg.QRLocationScheme)).WithMunicipality(cfg.PayerMunicipality).
+		WithCharges(pix.NewLocationClient(cfg.QRLocationScheme, clients.Locations...)).WithMunicipality(cfg.PayerMunicipality).
 		WithWithdrawalLimits(cfg.WithdrawalDayLimitCents, cfg.WithdrawalNightLimitCents)
-	signer, err := newSigner(cfg.QRSigningKeyFile, cfg.QRLocationScheme+"://"+cfg.PublicHost+"/qr/v2/jwks")
+	jku := cfg.QRLocationScheme + "://" + cfg.PublicHost + "/qr/v2/jwks"
+	var signer *jws.Signer
+	var site *tls.Certificate
+	if pkiOn {
+		signer, site, err = siteIdentity(cfg, jku)
+	} else {
+		signer, err = newSigner(cfg.QRSigningKeyFile, jku)
+	}
 	if err != nil {
 		slog.Error("signing key", "file", cfg.QRSigningKeyFile, "err", err)
 		os.Exit(1)
@@ -101,7 +113,7 @@ func main() {
 	schedules := schedule.New(accounts, schedule.NewPostgres(pool)).WithAllowToday(cfg.ScheduleAllowToday)
 	auto := automatic.New(accounts, schedules, payments, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...),
 		automatic.NewPostgres(pool), cfg.ISPB).WithCity(cfg.PayerMunicipality).
-		WithLocations(pix.NewLocationClient(cfg.QRLocationScheme))
+		WithLocations(pix.NewLocationClient(cfg.QRLocationScheme, clients.Locations...))
 	payments.WithRecurrences(auto)
 	auto.WithReceiver(recurrences)
 	customers := customer.New(customer.NewPostgres(pool))
@@ -127,11 +139,14 @@ func main() {
 	}
 	handler := pixServer.Handler()
 	var qrWeb *http.Server
-	if cfg.ServerMTLS == "on" {
+	if cfg.ServerMTLS == "on" || pkiOn {
 		qrLis, err := net.Listen("tcp", cfg.QRAddr)
 		if err != nil {
 			slog.Error("listen", "addr", cfg.QRAddr, "api", "qr", "err", err)
 			os.Exit(1)
+		}
+		if site != nil {
+			qrLis = tls.NewListener(qrLis, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*site}})
 		}
 		qrWeb = &http.Server{Addr: cfg.QRAddr, Handler: onlyUnder(handler, "/qr/"), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
@@ -186,6 +201,36 @@ func newSigner(file, jku string) (*jws.Signer, error) {
 		return nil, err
 	}
 	return jws.NewSignerFromPEM(data, jku)
+}
+
+// siteIdentity loads what the wallet's QR code site needs with PKI on: its CERTQRC and the certificate, with its
+// chain, that signs the payloads. An ephemeral key has no certificate, so there is none here.
+func siteIdentity(cfg config.Config, jku string) (*jws.Signer, *tls.Certificate, error) {
+	if cfg.QRAddr == "" || cfg.QRCertFile == "" || cfg.QRKeyFile == "" || cfg.QRSignCertFile == "" || cfg.QRSignKeyFile == "" {
+		return nil, nil, errors.New("WALLET_QR_ADDR, WALLET_QR_CERT, WALLET_QR_KEY, WALLET_QR_SIGN_CERT and WALLET_QR_SIGN_KEY are required with WALLET_PKI_MODE=on")
+	}
+	site, err := tls.LoadX509KeyPair(cfg.QRCertFile, cfg.QRKeyFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	pair, err := tls.LoadX509KeyPair(cfg.QRSignCertFile, cfg.QRSignKeyFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	var chain []*x509.Certificate
+	for _, der := range pair.Certificate {
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			return nil, nil, err
+		}
+		chain = append(chain, cert)
+	}
+	signer, err := newSigner(cfg.QRSignKeyFile, jku)
+	if err != nil {
+		return nil, nil, err
+	}
+	signer, err = signer.WithChain(chain)
+	return signer, &site, err
 }
 
 func flush(shutdown func(context.Context) error) {

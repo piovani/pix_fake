@@ -99,13 +99,16 @@ services:
       PKI_INTERMEDIATE: /pki/intermediate.pem
       PKI_SERVER_CERT: /pki/spi-server-chain.pem
       PKI_SERVER_KEY: /pki/keys/spi-server.key
+      SPI_QR_ADDR: ":8443"
+      SPI_QR_CERT: /pki/spi-qr-chain.pem
+      SPI_QR_KEY: /pki/keys/spi-qr.key
       PKI_SIM_DIR: /pki
       STA_URL: http://sta:8082
       STA_TOKEN: dev-proponent
       STA_ENV: ${STA_ENV:-t}
       # The DICT is told of every settled payment, so the MED can take reports and refunds on it. Empty tells no one.
       SPI_DICT_URL: ${SPI_DICT_URL-http://dict:9080}
-      # with PKI_MODE=on the QR code locations are on the admin port (make setup sets this)
+      # with PKI_MODE=on the QR code locations are the HTTPS site spi-h:8443 (make setup sets this)
       SPI_PUBLIC_URL: ${SPI_PUBLIC_URL:-http://localhost:8081}
       # How long a payment waits for the receiving participant (the Pix limit is 40 seconds), and how long a read
       # waits for a message before answering that there is none.
@@ -121,6 +124,7 @@ services:
     ports:
       - "8081:8081"
       - "9081:9081"
+      - "8443:8443"
     depends_on:
       postgres-spi:
         condition: service_healthy

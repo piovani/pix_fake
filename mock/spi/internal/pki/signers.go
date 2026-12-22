@@ -36,3 +36,22 @@ func Signers(dir string, names map[string]string, rotation *Rotation, bacen stri
 		return xmldsig.Sign(doc, xmldsig.SPI, key, cert)
 	}
 }
+
+// Chains reads, for each ISPB of names, the key and the certificate chain "<name>-chain.pem" of the pki tool's folder.
+func Chains(dir string, names map[string]string) func(ispb string) (*rsa.PrivateKey, [][]byte, error) {
+	return func(ispb string) (*rsa.PrivateKey, [][]byte, error) {
+		name, ok := names[ispb]
+		if !ok {
+			return nil, nil, fmt.Errorf("pki: no certificate for %s", ispb)
+		}
+		pair, err := tls.LoadX509KeyPair(filepath.Join(dir, name+"-chain.pem"), filepath.Join(dir, "keys", name+".key"))
+		if err != nil {
+			return nil, nil, err
+		}
+		key, ok := pair.PrivateKey.(*rsa.PrivateKey)
+		if !ok {
+			return nil, nil, fmt.Errorf("pki: the key of %s is not RSA", ispb)
+		}
+		return key, pair.Certificate, nil
+	}
+}

@@ -78,4 +78,23 @@ for entry in $PARTICIPANTS; do
   done
 done
 
+# QR code sites (CERTQRC, one host each) and the certificates that sign the payloads served there
+for site in "spi-qr:99000002:spi" "wallet-qr:99000001:wallet"; do
+  IFS=: read -r name ispb host <<<"$site"
+  if [ ! -f "$PKI_DIR/certs/$name.pem" ]; then
+    pki issue --name "$name" --type qrc --ispb "$ispb" --sisbacen 1 --env "$STA_ENV" --host "$host$host_suffix"
+  fi
+  upload CQRC "$PKI_DIR/certs/$name.pem"
+  cat "$PKI_DIR/certs/$name.pem" "$PKI_DIR/intermediate.pem" >"$PKI_DIR/$name-chain.pem"
+  chmod 644 "$PKI_DIR/keys/$name.key"
+done
+for signer in wallet:99000001 alfa:99000002 beta:99000003; do
+  IFS=: read -r name ispb <<<"$signer"
+  if [ ! -f "$PKI_DIR/certs/$name-jws.pem" ]; then
+    pki issue --name "$name-jws" --type jws --ispb "$ispb" --sisbacen 1 --env "$STA_ENV" --legal-name "PSP $name"
+  fi
+  cat "$PKI_DIR/certs/$name-jws.pem" "$PKI_DIR/intermediate.pem" "$PKI_DIR/root.pem" >"$PKI_DIR/$name-jws-chain.pem"
+  chmod 644 "$PKI_DIR/keys/$name-jws.key"
+done
+
 echo "pki-seed: server certificates for dict, spi and sta; CPIC and CPIA of $(echo "$PARTICIPANTS" | wc -w | tr -d ' ') participants uploaded to $STA_URL"

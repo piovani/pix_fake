@@ -530,3 +530,14 @@ make coverage            # repo root: e2e and unit coverage, merged
 ```
 
 `WALLET_TEST_DICT_URL` and `WALLET_TEST_SPI_URL` also run the clients against the mocks of `make setup`.
+
+## Dynamic QR codes with `WALLET_PKI_MODE=on` (phase 32.10)
+
+Locations are read and served over HTTPS only. As a payer, the wallet requires the site's certificate to be of the
+simulated chain, without a wildcard and listed in the STA's `certqrc-h.zip` (`certqrc.zip` with `WALLET_STA_ENV=p`,
+read again every `WALLET_SITES_REFRESH`, 24h), and the JWS to carry an `x5c` of that chain whose key is the one at the
+`jku`. As a receiver it needs `WALLET_QR_ADDR`, its site certificate (`WALLET_QR_CERT`, `WALLET_QR_KEY`) and the pair
+that signs the payloads (`WALLET_QR_SIGN_CERT`, a chain file, and `WALLET_QR_SIGN_KEY`).
+
+`WALLET_QR_HOSTS` (`spi-h=127.0.0.1,...`) is for development only: it says where a host name is, and lets that host
+be on a local address.

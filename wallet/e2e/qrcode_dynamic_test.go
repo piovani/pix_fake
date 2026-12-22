@@ -189,7 +189,7 @@ func (e env) removeAlfaCharge(t *testing.T, txID string) {
 // cobPayload reads a charge's location of the wallet, the way a payer's bank does, and checks its JWS.
 func (e env) cobPayload(t *testing.T, location string) pix.CobPayload {
 	t.Helper()
-	req, err := http.NewRequestWithContext(ctx(t), http.MethodGet, "http://"+location, nil)
+	req, err := http.NewRequestWithContext(ctx(t), http.MethodGet, qrScheme()+"://"+location, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func (e env) cobPayload(t *testing.T, location string) pix.CobPayload {
 		t.Fatalf("location: status %d, %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 	host, _, _ := strings.Cut(location, "/")
-	raw, err := jws.Verifier{Scheme: "http"}.Verify(ctx(t), string(token), host)
+	raw, err := jws.Verifier{Scheme: qrScheme()}.Verify(ctx(t), string(token), host)
 	if err != nil {
 		t.Fatalf("the location's JWS: %v", err)
 	}

@@ -38,6 +38,7 @@ if [ "$PKI_MODE" = "on" ]; then
   DICT_ADMIN_URL="http://localhost:$DICT_ADMIN_PORT"
   SPI_ADMIN_URL="http://localhost:$SPI_ADMIN_PORT"
 fi
+SPI_QR_PORT="${SPI_QR_PORT:-19083}"
 DICT_API="$DICT_SCHEME://localhost:$DICT_PORT"
 SPI_API="$SPI_SCHEME://localhost:$SPI_PORT"
 
@@ -108,16 +109,23 @@ if [ "$PKI_MODE" = "on" ]; then
     PKI_SIGN_CERT="$PKI/certs/bc-sign.pem" PKI_SIGN_KEY="$PKI/keys/bc-sign.key" STA_URL="http://localhost:$STA_PORT"
   export DICT_ADMIN_ADDR=":$DICT_ADMIN_PORT" SPI_ADMIN_ADDR=":$SPI_ADMIN_PORT"
   export E2E_PKI_DIR="$PKI"
+  # the QR code sites have homologation host names, mapped to this machine
+  export SPI_QR_ADDR=":$SPI_QR_PORT" SPI_QR_CERT="$PKI/spi-qr-chain.pem" SPI_QR_KEY="$PKI/keys/spi-qr.key"
 fi
 export PKI_MODE
 
 # the wallet, its worker and its ops commands
 export DICT_BASE_URL="$DICT_API/api/v2" SPI_BASE_URL="$SPI_API/api/v1"
 
+SPI_SITE="$SPI_ADMIN_URL" QR_HOST="localhost:$WALLET_QR_PORT" QR_SCHEME=http
+if [ "$PKI_MODE" = "on" ]; then
+  SPI_SITE="https://spi-h:$SPI_QR_PORT" QR_HOST="wallet-h:$WALLET_QR_PORT" QR_SCHEME=https
+fi
+
 echo "==> starting the mocks"
 DICT_ADDR=":$DICT_PORT" "$WORK/dict" >"$WORK/dict.log" 2>&1 &
 pids+=("$!")
-SPI_ADDR=":$SPI_PORT" SPI_PUBLIC_URL="$SPI_ADMIN_URL" SPI_POLL_WAIT=1s SPI_TIMEOUT="$TIMEOUT" SPI_DICT_URL="$DICT_ADMIN_URL" "$WORK/spi" >"$WORK/spi.log" 2>&1 &
+SPI_ADDR=":$SPI_PORT" SPI_PUBLIC_URL="$SPI_SITE" SPI_POLL_WAIT=1s SPI_TIMEOUT="$TIMEOUT" SPI_DICT_URL="$DICT_ADMIN_URL" "$WORK/spi" >"$WORK/spi.log" 2>&1 &
 pids+=("$!")
 wait_healthy "$DICT_ADMIN_URL" dict
 wait_healthy "$SPI_ADMIN_URL" spi
@@ -142,12 +150,14 @@ if [ "$rc" -eq 0 ]; then
   (cd "$ROOT" && make -s pki-wallet >/dev/null)
   if [ "$PKI_MODE" = "on" ]; then
     export WALLET_PKI_MODE=on WALLET_TLS_CERT="$PKI/certs/wallet-pic.pem" WALLET_TLS_KEY="$PKI/keys/wallet-pic.key" \
-      WALLET_PIA_CERT="$PKI/certs/wallet-pia.pem" WALLET_PIA_KEY="$PKI/keys/wallet-pia.key" WALLET_STA_URL="http://localhost:$STA_PORT" WALLET_TLS_SERVER_NAME=e2e-h
+      WALLET_QR_CERT="$PKI/wallet-qr-chain.pem" WALLET_QR_KEY="$PKI/keys/wallet-qr.key" \
+      WALLET_QR_SIGN_CERT="$PKI/wallet-jws-chain.pem" WALLET_QR_SIGN_KEY="$PKI/keys/wallet-jws.key" \
+      WALLET_QR_HOSTS="spi-h=127.0.0.1,wallet-h=127.0.0.1" WALLET_PIA_CERT="$PKI/certs/wallet-pia.pem" WALLET_PIA_KEY="$PKI/keys/wallet-pia.key" WALLET_STA_URL="http://localhost:$STA_PORT" WALLET_TLS_SERVER_NAME=e2e-h
   fi
   export WALLET_SERVER_MTLS=on WALLET_SERVER_CERT="$PKI/wallet-api-server-chain.pem" WALLET_SERVER_KEY="$PKI/keys/wallet-api-server.key" \
     WALLET_TLS_ROOTS="$PKI/root.pem" WALLET_QR_ADDR=":$WALLET_QR_PORT"
   "$WORK/wallet-seed"
-  WALLET_GRPC_ADDR=":$WALLET_PORT" WALLET_HTTP_ADDR=":$WALLET_HTTP_PORT" WALLET_PUBLIC_HOST="localhost:$WALLET_QR_PORT" \
+  WALLET_GRPC_ADDR=":$WALLET_PORT" WALLET_HTTP_ADDR=":$WALLET_HTTP_PORT" WALLET_PUBLIC_HOST="$QR_HOST" \
     WALLET_QR_LOCATION_SCHEME=http DICT_BASE_URL="$DICT_API/api/v2" SPI_BASE_URL="$SPI_API/api/v1" \
     "$WORK/wallet-api" >"$WORK/wallet.log" 2>&1 &
   pids+=("$!")
@@ -167,7 +177,7 @@ if [ "$rc" -eq 0 ]; then
   pids+=("$!")
 
   echo "==> running the wallet end-to-end tests"
-  (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="http://localhost:$WALLET_QR_PORT" \
+  (cd "$ROOT/wallet" && WALLET_E2E_GRPC_ADDR="localhost:$WALLET_PORT" WALLET_E2E_PIX_API_URL="https://localhost:$WALLET_HTTP_PORT" WALLET_E2E_QR_URL="$QR_SCHEME://$QR_HOST" \
     WALLET_E2E_CERT_DIR="$PKI" WALLET_E2E_TLS_SERVER_NAME=wallet-h WALLET_E2E_DICT_URL="$DICT_API/api/v2" \
     WALLET_E2E_SPI_URL="$SPI_API/api/v1" WALLET_E2E_DICT_ADMIN_URL="$DICT_ADMIN_URL" WALLET_E2E_SPI_ADMIN_URL="$SPI_ADMIN_URL" WALLET_E2E_BIN="$WORK" WALLET_E2E_DATABASE_URL="$WALLET_DATABASE_URL" \
     go test -count=1 -v ./e2e) || rc=$?

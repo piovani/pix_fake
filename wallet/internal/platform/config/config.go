@@ -47,7 +47,17 @@ type Config struct {
 	TLSRootsFile  string
 	TLSServerName string
 	STAURL        string
-	BacenRefresh  time.Duration
+	// With PKIMode on (phase 32.10): STAEnv picks the list of QR code sites, read again every SitesRefresh; QRHosts
+	// ("name=address,...") says where a host name that only exists in development is; QRCertFile and QRKeyFile are the
+	// CERTQRC of the wallet's own site, and QRSignCertFile (with its chain) and QRSignKeyFile sign the payloads.
+	STAEnv         string
+	SitesRefresh   time.Duration
+	QRHosts        string
+	QRCertFile     string
+	QRKeyFile      string
+	QRSignCertFile string
+	QRSignKeyFile  string
+	BacenRefresh   time.Duration
 	// The wallet's own servers (gRPC and API Pix) over mTLS (phase 8): ServerMTLS "on" serves them with the server
 	// certificate ServerCertFile/ServerKeyFile (a qrc certificate, with the intermediate behind it), requires a
 	// client certificate (a CERTCLI) from the root in TLSRootsFile, and takes the actor from it; "off" keeps the header
@@ -106,6 +116,13 @@ func Load() Config {
 		TLSRootsFile:     os.Getenv("WALLET_TLS_ROOTS"),
 		TLSServerName:    os.Getenv("WALLET_TLS_SERVER_NAME"),
 		STAURL:           env("WALLET_STA_URL", "http://localhost:8082"),
+		STAEnv:           env("WALLET_STA_ENV", "t"),
+		SitesRefresh:     duration("WALLET_SITES_REFRESH", 24*time.Hour),
+		QRHosts:          os.Getenv("WALLET_QR_HOSTS"),
+		QRCertFile:       os.Getenv("WALLET_QR_CERT"),
+		QRKeyFile:        os.Getenv("WALLET_QR_KEY"),
+		QRSignCertFile:   os.Getenv("WALLET_QR_SIGN_CERT"),
+		QRSignKeyFile:    os.Getenv("WALLET_QR_SIGN_KEY"),
 		BacenRefresh:     duration("WALLET_BACEN_REFRESH", time.Hour),
 		ServerMTLS:       env("WALLET_SERVER_MTLS", "off"),
 		ServerCertFile:   os.Getenv("WALLET_SERVER_CERT"),

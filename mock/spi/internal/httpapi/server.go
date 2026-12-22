@@ -95,6 +95,15 @@ func (s *Server) APIHandler() http.Handler { return s.build(false, true) }
 
 func (s *Server) AdminHandler() http.Handler { return s.build(true, false) }
 
+// SiteHandler serves only the public QR code locations, for their own HTTPS listener.
+func (s *Server) SiteHandler() http.Handler {
+	mux := http.NewServeMux()
+	if s.sites != nil {
+		mux.Handle("/qr/", s.sites)
+	}
+	return s.wrap(mux)
+}
+
 func (s *Server) build(admin, api bool) http.Handler {
 	mux := http.NewServeMux()
 	if admin {
@@ -114,6 +123,11 @@ func (s *Server) build(admin, api bool) http.Handler {
 	if admin && s.sites != nil {
 		mux.Handle("/qr/", s.sites)
 	}
+	return s.wrap(mux)
+}
+
+// wrap adds the simulated faults, the logging and the recovery of panics.
+func (s *Server) wrap(mux *http.ServeMux) http.Handler {
 	var h http.Handler = mux
 	if s.faults != nil {
 		h = s.faults.Middleware(h, []string{"/mock/", "/healthz"}, func(w http.ResponseWriter, _ *http.Request, status int) {

@@ -53,7 +53,7 @@ coverage: ## coverage of the wallet: end to end and unit tests, each and merged;
 setup: pki ## build and start PostgreSQL and the three mocks, with the seed data loaded; PKI_MODE=on turns mTLS on (needs Docker)
 	docker compose up -d --build --wait sta
 	STA_URL=$(STA_URL) ./scripts/pki-seed.sh
-	$(if $(filter on,$(PKI_MODE)),SPI_PUBLIC_URL=$(SPI_ADMIN_URL)) docker compose up -d --build --wait
+	$(if $(filter on,$(PKI_MODE)),SPI_PUBLIC_URL=https://spi-h:8443) docker compose up -d --build --wait
 	@echo
 	@echo "DICT mock  $(DICT_URL)   admin $(DICT_ADMIN_URL)"
 	@echo "SPI mock   $(SPI_URL)   admin $(SPI_ADMIN_URL)"
