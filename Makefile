@@ -1,4 +1,4 @@
-MODULES := mock/dict mock/spi mock/sta mock/notification e2e wallet simulator pki mcp
+MODULES := mock/dict mock/spi mock/sta mock/notification mock/openfinance e2e wallet simulator pki mcp
 # The environment has mTLS and signatures unless PKI_MODE=off.
 export PKI_MODE ?= on
 SCHEME := $(if $(filter on,$(PKI_MODE)),https,http)
@@ -36,13 +36,13 @@ up: setup ## start everything: both mocks (make setup) and the wallet's own data
 	$(MAKE) -C wallet up
 
 test: ## unit and HTTP tests of both mocks and of the wallet (no database needed)
-	@for m in mock/dict mock/spi mock/sta mock/notification wallet pki simulator mcp; do echo "==> $$m"; (cd $$m && go test -race ./...) || exit 1; done
+	@for m in mock/dict mock/spi mock/sta mock/notification mock/openfinance wallet pki simulator mcp; do echo "==> $$m"; (cd $$m && go test -race ./...) || exit 1; done
 
 fuzz: ## every fuzz test, one at a time, for FUZZTIME each (default 20s), see scripts/fuzz.sh
 	@./scripts/fuzz.sh
 
 test-integration: ## all tests of both mocks and the wallet, including those on PostgreSQL (needs Docker; stop make setup first, the mocks share ports with it)
-	@for m in mock/dict mock/spi mock/sta mock/notification wallet; do echo "==> $$m"; (cd $$m && $(MAKE) test-integration) || exit 1; done
+	@for m in mock/dict mock/spi mock/sta mock/notification mock/openfinance wallet; do echo "==> $$m"; (cd $$m && $(MAKE) test-integration) || exit 1; done
 
 lint: ## gofmt and go vet on every module
 	@for m in $(MODULES); do echo "==> $$m"; (cd $$m && test -z "$$(gofmt -l .)" || { gofmt -l .; echo "gofmt: the files above need formatting"; exit 1; }; go vet ./...) || exit 1; done
@@ -65,7 +65,7 @@ e2e: ## the closing test of the mocks and the wallet's end-to-end tests, on thei
 coverage: ## coverage of the wallet: end to end and unit tests, each and merged; report in .coverage/ (needs what e2e needs), see scripts/coverage.sh
 	./scripts/coverage.sh
 
-setup: pki ## build and start PostgreSQL and the three mocks, with the seed data loaded; PKI_MODE=off runs without mTLS and signatures (needs Docker)
+setup: pki ## build and start PostgreSQL and the mocks, with the seed data loaded; PKI_MODE=off runs without mTLS and signatures (needs Docker)
 	docker compose up -d --build --wait sta
 	STA_URL=$(STA_URL) ./scripts/pki-seed.sh
 	$(if $(filter on,$(PKI_MODE)),SPI_PUBLIC_URL=https://spi-h:8443) docker compose up -d --build --wait
@@ -73,6 +73,7 @@ setup: pki ## build and start PostgreSQL and the three mocks, with the seed data
 	@echo "DICT mock  $(DICT_URL)   admin $(DICT_ADMIN_URL)"
 	@echo "SPI mock   $(SPI_URL)   admin $(SPI_ADMIN_URL)"
 	@echo "STA mock   $(STA_URL)"
+	@echo "Open Finance mock http://localhost:8084"
 	@echo "PKI_MODE=$(PKI_MODE). Control API at /mock on each (make reset, make check); logs with make logs."
 
 up-wallet: setup pki-wallet ## the mocks and the wallet, all in containers (stop make sim first)

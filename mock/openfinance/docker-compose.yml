@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: openfinance
+      POSTGRES_PASSWORD: openfinance
+      POSTGRES_DB: openfinance
+    ports:
+      - "5437:5432"
+    volumes:
+      - openfinance-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openfinance -d openfinance"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  openfinance-pgdata:

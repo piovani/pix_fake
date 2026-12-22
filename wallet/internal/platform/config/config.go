@@ -107,6 +107,9 @@ type Config struct {
 	BackofficeOperators string
 	// Where the users' notifications are sent; empty sends none (phase 17).
 	NotificationURL string
+	// The account holder the wallet initiates payments at (Open Finance, phase 16), empty to turn it off: the base of its
+	// Payments API, the initiator's token and its CNPJ.
+	OpenFinanceURL, OpenFinanceToken, OpenFinanceCNPJ string
 }
 
 // Load reads the environment, with the defaults of the local environment started by `make up`.
@@ -117,6 +120,9 @@ func Load() Config {
 		BackofficeAddr:      env("WALLET_BACKOFFICE_ADDR", "127.0.0.1:9093"),
 		BackofficeOperators: os.Getenv("WALLET_BACKOFFICE_OPERATORS"),
 		NotificationURL:     os.Getenv("WALLET_NOTIFICATION_URL"),
+		OpenFinanceURL:      os.Getenv("WALLET_OPENFINANCE_URL"),
+		OpenFinanceToken:    env("WALLET_OPENFINANCE_TOKEN", "dev-initiator"),
+		OpenFinanceCNPJ:     env("WALLET_OPENFINANCE_CNPJ", "99000001000191"),
 		DatabaseURL:         env("WALLET_DATABASE_URL", "postgres://wallet:wallet@localhost:5434/wallet?sslmode=disable"),
 		DictBaseURL:         env("DICT_BASE_URL", "http://localhost:8080/api/v2"),
 		SPIBaseURL:          env("SPI_BASE_URL", "http://localhost:8081/api/v1"),

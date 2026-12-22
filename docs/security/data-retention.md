@@ -33,6 +33,7 @@ This reading of the rules was not reviewed by a lawyer.
 | `webhooks` | key, CNPJ, address | deleted after the account closes | convenience |
 | `webhook_deliveries` | key | deleted with its webhook | convenience |
 | `payments` | counterparty, message, received key | emptied | operation |
+| `openfinance_initiations` | key, payee, payer's tax id, description | emptied | operation |
 | `resolutions` | key, payee, signed charge | emptied with its payment; unpaid ones 90 days after they expire | operation / convenience |
 | `charges` | debtor, free text | emptied | operation |
 | `charge_revisions` | debtor, free text | emptied with its charge | operation |
@@ -76,9 +77,10 @@ they hold only test data; a real participant has no say in the Bacen's retention
 | SPI `accounts`, `payments`, `reported_transactions`, `charges` | names, tax ids, account numbers, keys |
 | SPI `automatic_authorizations`, `automatic_charges`, `automatic_instructions`, `automatic_recurrences`, `messages` | the same, in the messages of Pix Automático |
 | SPI `cursors` | none |
+| Open Finance `consents`, `payments` | tax ids, names, keys, accounts |
 
 ## Export
 
 `reports export-customer <id>` writes a JSON file with the customer's registration and, for each account they hold
-(not those they were only given access to), its keys, contacts and payments. The other party is masked: first name and
-initials, a CPF in part, a contact's key in part.
+(not those they were only given access to), its keys, contacts, payments and Open Finance initiations. The other party
+is masked: first name and initials, a CPF in part, a contact's or an initiation's key in part.
