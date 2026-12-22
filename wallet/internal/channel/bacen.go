@@ -22,6 +22,7 @@ type Bacen struct {
 	etag    string
 	fetched time.Time
 	active  [][]byte
+	signing []*x509.Certificate
 	err     error
 }
 
@@ -59,7 +60,7 @@ func (b *Bacen) Refresh(ctx context.Context) error {
 		return nil
 	case http.StatusNotFound:
 		b.mu.Lock()
-		b.active, b.etag, b.fetched, b.err = nil, "", b.now(), nil
+		b.active, b.signing, b.etag, b.fetched, b.err = nil, nil, "", b.now(), nil
 		b.mu.Unlock()
 		return nil
 	case http.StatusOK:
@@ -71,6 +72,7 @@ func (b *Bacen) Refresh(ctx context.Context) error {
 		return b.fail(err)
 	}
 	var list [][]byte
+	var signing []*x509.Certificate
 	for rest := body; ; {
 		var block *pem.Block
 		block, rest = pem.Decode(rest)
@@ -81,6 +83,9 @@ func (b *Bacen) Refresh(ctx context.Context) error {
 		if err != nil {
 			return b.fail(fmt.Errorf("channel: the Bacen file: %w", err))
 		}
+		if signsMessages(cert) {
+			signing = append(signing, cert)
+		}
 		for _, u := range cert.ExtKeyUsage {
 			if u == x509.ExtKeyUsageServerAuth {
 				list = append(list, cert.Raw)
@@ -89,7 +94,7 @@ func (b *Bacen) Refresh(ctx context.Context) error {
 		}
 	}
 	b.mu.Lock()
-	b.active, b.etag, b.fetched, b.err = list, resp.Header.Get("ETag"), b.now(), nil
+	b.active, b.signing, b.etag, b.fetched, b.err = list, signing, resp.Header.Get("ETag"), b.now(), nil
 	b.mu.Unlock()
 	return nil
 }

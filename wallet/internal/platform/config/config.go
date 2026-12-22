@@ -38,9 +38,12 @@ type Config struct {
 	// (the wallet's CERTPIC), check the servers against TLSRootsFile and the active certificates the STA at STAURL
 	// publishes for the Bacen, re-reading the Bacen's list every BacenRefresh. TLSServerName, when set, is the host the
 	// servers' certificates must name; it defaults to the host of each URL.
-	PKIMode       string
-	TLSCertFile   string
-	TLSKeyFile    string
+	PKIMode     string
+	TLSCertFile string
+	TLSKeyFile  string
+	// PIACertFile and PIAKeyFile are the wallet's CERTPIA, which signs its SPI messages when PKIMode is on.
+	PIACertFile   string
+	PIAKeyFile    string
 	TLSRootsFile  string
 	TLSServerName string
 	STAURL        string
@@ -98,6 +101,8 @@ func Load() Config {
 		PKIMode:          env("WALLET_PKI_MODE", "off"),
 		TLSCertFile:      os.Getenv("WALLET_TLS_CERT"),
 		TLSKeyFile:       os.Getenv("WALLET_TLS_KEY"),
+		PIACertFile:      os.Getenv("WALLET_PIA_CERT"),
+		PIAKeyFile:       os.Getenv("WALLET_PIA_KEY"),
 		TLSRootsFile:     os.Getenv("WALLET_TLS_ROOTS"),
 		TLSServerName:    os.Getenv("WALLET_TLS_SERVER_NAME"),
 		STAURL:           env("WALLET_STA_URL", "http://localhost:8082"),

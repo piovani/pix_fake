@@ -145,6 +145,10 @@ func (s *Service) Handle(ctx context.Context, m pix.Message) (err error) {
 		}
 		span.End()
 	}()
+	if m.Invalid != nil {
+		slog.ErrorContext(ctx, "skip message with a bad signature", "resource", m.ResourceID, "err", m.Invalid)
+		return nil
+	}
 	err = kerr
 	if err != nil {
 		slog.ErrorContext(ctx, "skip unreadable message", "resource", m.ResourceID, "err", err)

@@ -32,6 +32,8 @@ type SPIClient struct {
 	origin  string
 	ispb    string
 	http    *http.Client
+	sign    func([]byte) ([]byte, error)
+	verify  func(context.Context, []byte) error
 }
 
 func NewSPIClient(baseURL, ispb string, opts ...SPIOption) *SPIClient {
@@ -53,16 +55,39 @@ func WithSPITLSConfig(cfg *tls.Config) SPIOption {
 	return func(c *SPIClient) { c.http.Transport = tlsTransport(cfg) }
 }
 
+// WithSPISigner signs every message before it is sent.
+func WithSPISigner(sign func([]byte) ([]byte, error)) SPIOption {
+	return func(c *SPIClient) { c.sign = sign }
+}
+
+// WithSPIVerifier checks every message of the stream. An error wrapping ErrUnavailable fails the Pull; any other
+// marks the message as Invalid.
+func WithSPIVerifier(verify func(context.Context, []byte) error) SPIOption {
+	return func(c *SPIClient) { c.verify = verify }
+}
+
 // Message is one message of the stream. A message not acknowledged is delivered again with the same ResourceID.
 type Message struct {
 	ResourceID string
 	Body       []byte
+	Invalid    error // why its signature was refused: it must not be applied
 }
 
 // The result of a payment comes through the stream.
 func (c *SPIClient) Send(ctx context.Context, bodies ...[]byte) ([]string, error) {
 	if len(bodies) < 1 || len(bodies) > maxMessages {
 		return nil, fmt.Errorf("%w: send takes 1..%d messages, got %d", ErrBadRequest, maxMessages, len(bodies))
+	}
+	if c.sign != nil {
+		signed := make([][]byte, len(bodies))
+		for i, b := range bodies {
+			out, err := c.sign(b)
+			if err != nil {
+				return nil, fmt.Errorf("%w: sign message: %w", ErrUnavailable, err)
+			}
+			signed[i] = out
+		}
+		bodies = signed
 	}
 	body, contentType := bodies[0], xmlType
 	if len(bodies) > 1 {
@@ -103,8 +128,17 @@ func (c *SPIClient) Pull(ctx context.Context, next string) (msgs []Message, next
 	if resp.StatusCode == http.StatusNoContent {
 		return nil, nextPath, nil
 	}
-	msgs, err = readMessages(resp, raw)
-	return msgs, nextPath, err
+	if msgs, err = readMessages(resp, raw); err != nil || c.verify == nil {
+		return msgs, nextPath, err
+	}
+	for i, m := range msgs {
+		err := c.verify(ctx, m.Body)
+		if errors.Is(err, ErrUnavailable) {
+			return nil, "", err
+		}
+		msgs[i].Invalid = err
+	}
+	return msgs, nextPath, nil
 }
 
 func (c *SPIClient) Ack(ctx context.Context, next string) error {

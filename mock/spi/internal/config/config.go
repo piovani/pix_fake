@@ -28,6 +28,7 @@ type Config struct {
 	STAEnv        string
 	PKIRefresh    time.Duration
 	PKIMinRefresh time.Duration
+	PKISimDir     string
 }
 
 func Load() Config {
@@ -53,6 +54,7 @@ func Load() Config {
 		STAEnv:        getenv("STA_ENV", "t"),
 		PKIRefresh:    duration("PKI_REFRESH", time.Minute),
 		PKIMinRefresh: duration("PKI_MIN_REFRESH", 5*time.Second),
+		PKISimDir:     getenv("PKI_SIM_DIR", ".pki"),
 	}
 	if cfg.PKIMode && cfg.AdminAddr == "" {
 		cfg.AdminAddr = ":9081"

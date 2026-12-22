@@ -95,6 +95,7 @@ services:
       PKI_INTERMEDIATE: /pki/intermediate.pem
       PKI_SERVER_CERT: /pki/spi-server-chain.pem
       PKI_SERVER_KEY: /pki/keys/spi-server.key
+      PKI_SIM_DIR: /pki
       STA_URL: http://sta:8082
       STA_TOKEN: dev-proponent
       STA_ENV: ${STA_ENV:-t}

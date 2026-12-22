@@ -86,7 +86,7 @@ func TestRequireActorIsOffUnlessSetToTrue(t *testing.T) {
 }
 
 func TestTheChannelSettingsHaveSafeDefaults(t *testing.T) {
-	for _, k := range []string{"WALLET_PKI_MODE", "WALLET_TLS_CERT", "WALLET_TLS_KEY", "WALLET_TLS_ROOTS", "WALLET_TLS_SERVER_NAME", "WALLET_STA_URL", "WALLET_BACEN_REFRESH"} {
+	for _, k := range []string{"WALLET_PKI_MODE", "WALLET_TLS_CERT", "WALLET_TLS_KEY", "WALLET_PIA_CERT", "WALLET_PIA_KEY", "WALLET_TLS_ROOTS", "WALLET_TLS_SERVER_NAME", "WALLET_STA_URL", "WALLET_BACEN_REFRESH"} {
 		t.Setenv(k, "")
 	}
 
@@ -99,12 +99,14 @@ func TestTheChannelSettingsHaveSafeDefaults(t *testing.T) {
 	t.Setenv("WALLET_PKI_MODE", "on")
 	t.Setenv("WALLET_TLS_CERT", "/c.pem")
 	t.Setenv("WALLET_TLS_KEY", "/c.key")
+	t.Setenv("WALLET_PIA_CERT", "/s.pem")
+	t.Setenv("WALLET_PIA_KEY", "/s.key")
 	t.Setenv("WALLET_TLS_ROOTS", "/r.pem")
 	t.Setenv("WALLET_TLS_SERVER_NAME", "bacen")
 	t.Setenv("WALLET_STA_URL", "http://sta:8082")
 	t.Setenv("WALLET_BACEN_REFRESH", "10m")
 	c = Load()
-	if c.PKIMode != "on" || c.TLSCertFile != "/c.pem" || c.TLSKeyFile != "/c.key" || c.TLSRootsFile != "/r.pem" || c.TLSServerName != "bacen" ||
+	if c.PKIMode != "on" || c.TLSCertFile != "/c.pem" || c.TLSKeyFile != "/c.key" || c.PIACertFile != "/s.pem" || c.PIAKeyFile != "/s.key" || c.TLSRootsFile != "/r.pem" || c.TLSServerName != "bacen" ||
 		c.STAURL != "http://sta:8082" || c.BacenRefresh != 10*time.Minute {
 		t.Fatalf("%+v", c)
 	}

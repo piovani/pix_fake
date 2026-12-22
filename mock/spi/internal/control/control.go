@@ -426,7 +426,7 @@ func (c *Control) inboundPayment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The order goes through the same path as one sent by a real participant: validation, forwarding, settlement.
-	if _, err := c.Svc.Receive(ctx, req.From, [][]byte{body}); err != nil {
+	if _, err := c.Svc.Originate(ctx, req.From, body); err != nil {
 		internal(w, err)
 		return
 	}
@@ -506,7 +506,7 @@ func (c *Control) inboundReturn(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	if _, err := c.Svc.Receive(ctx, sender, [][]byte{body}); err != nil {
+	if _, err := c.Svc.Originate(ctx, sender, body); err != nil {
 		internal(w, err)
 		return
 	}

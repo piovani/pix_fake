@@ -223,6 +223,15 @@ func newFakeSTA(t *testing.T) *fakeSTA {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"ispb": r.PathValue("ispb"), "ips": f.ips[r.PathValue("ispb")]})
 	})
+	mux.HandleFunc("GET /api/v1/download/pub/cert/participants/{ispb}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, c := range f.active {
+			if got, _ := ISPB(c.cert); got == r.PathValue("ispb") {
+				_, _ = w.Write(c.pem())
+			}
+		}
+	})
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
 	return f

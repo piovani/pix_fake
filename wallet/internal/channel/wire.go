@@ -34,6 +34,13 @@ func Setup(cfg config.Config) (Clients, error) {
 	if cfg.TLSCertFile == "" || cfg.TLSKeyFile == "" || cfg.TLSRootsFile == "" {
 		return Clients{}, fmt.Errorf("channel: WALLET_TLS_CERT, WALLET_TLS_KEY and WALLET_TLS_ROOTS are required with WALLET_PKI_MODE=on")
 	}
+	if cfg.PIACertFile == "" || cfg.PIAKeyFile == "" {
+		return Clients{}, fmt.Errorf("channel: WALLET_PIA_CERT and WALLET_PIA_KEY are required with WALLET_PKI_MODE=on")
+	}
+	sign, err := NewSigner(cfg.PIACertFile, cfg.PIAKeyFile)
+	if err != nil {
+		return Clients{}, err
+	}
 	bacen := NewBacen(cfg.STAURL, nil, cfg.BacenRefresh, nil)
 	ch, err := New(Config{CertFile: cfg.TLSCertFile, KeyFile: cfg.TLSKeyFile, RootsFile: cfg.TLSRootsFile,
 		ServerName: cfg.TLSServerName, Active: bacen.Active})
@@ -42,7 +49,7 @@ func Setup(cfg config.Config) (Clients, error) {
 	}
 	return Clients{
 		Dict:    []pix.DictOption{pix.WithTLSConfig(ch.TLSConfig(hosts["DICT_BASE_URL"]))},
-		SPI:     []pix.SPIOption{pix.WithSPITLSConfig(ch.TLSConfig(hosts["SPI_BASE_URL"]))},
+		SPI:     []pix.SPIOption{pix.WithSPITLSConfig(ch.TLSConfig(hosts["SPI_BASE_URL"])), pix.WithSPISigner(sign), pix.WithSPIVerifier(bacen.VerifyMessage)},
 		Channel: ch,
 		Bacen:   bacen,
 	}, nil
