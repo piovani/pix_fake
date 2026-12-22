@@ -59,6 +59,7 @@ type GetEntryParams struct {
 	Key        string
 	PayerID    string // CPF or CNPJ of who is paying
 	EndToEndID string // created before the lookup and reused in the pacs.008 (see NewEndToEndID)
+	Statistics bool   // ask for the anti-fraud counters too
 }
 
 // ErrBookTransfer means the wallet holds the key itself.
@@ -71,11 +72,17 @@ func (c *DictClient) GetEntry(ctx context.Context, p GetEntryParams) (Entry, err
 	h.Set("PI-PayerId", p.PayerID)
 	h.Set("PI-EndToEndId", p.EndToEndID)
 
+	path := "/entries/" + escapeKey(p.Key)
+	if p.Statistics {
+		path += "?IncludeStatistics=true"
+	}
 	var out entryResponseXML
-	if err := c.do(ctx, http.MethodGet, "/entries/"+escapeKey(p.Key), h, nil, http.StatusOK, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, path, h, nil, http.StatusOK, &out); err != nil {
 		return Entry{}, err
 	}
-	return out.Entry.toEntry(), nil
+	entry := out.Entry.toEntry()
+	entry.OwnerStatistics, entry.KeyStatistics = out.OwnerStatistics.toStatistics(), out.KeyStatistics.toStatistics()
+	return entry, nil
 }
 
 // For KeyEVP leave Entry.Key empty and the DICT generates it.

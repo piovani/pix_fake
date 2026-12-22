@@ -22,6 +22,58 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type RiskLevel int32
+
+const (
+	RiskLevel_RISK_LEVEL_UNSPECIFIED RiskLevel = 0
+	RiskLevel_RISK_LEVEL_WARN        RiskLevel = 1 // show the payer
+	RiskLevel_RISK_LEVEL_CONFIRM     RiskLevel = 2 // CreatePayment needs acknowledge_risk
+	RiskLevel_RISK_LEVEL_REFUSE      RiskLevel = 3 // CreatePayment refuses
+)
+
+// Enum value maps for RiskLevel.
+var (
+	RiskLevel_name = map[int32]string{
+		0: "RISK_LEVEL_UNSPECIFIED",
+		1: "RISK_LEVEL_WARN",
+		2: "RISK_LEVEL_CONFIRM",
+		3: "RISK_LEVEL_REFUSE",
+	}
+	RiskLevel_value = map[string]int32{
+		"RISK_LEVEL_UNSPECIFIED": 0,
+		"RISK_LEVEL_WARN":        1,
+		"RISK_LEVEL_CONFIRM":     2,
+		"RISK_LEVEL_REFUSE":      3,
+	}
+)
+
+func (x RiskLevel) Enum() *RiskLevel {
+	p := new(RiskLevel)
+	*p = x
+	return p
+}
+
+func (x RiskLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RiskLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_wallet_v1_payment_proto_enumTypes[0].Descriptor()
+}
+
+func (RiskLevel) Type() protoreflect.EnumType {
+	return &file_wallet_v1_payment_proto_enumTypes[0]
+}
+
+func (x RiskLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RiskLevel.Descriptor instead.
+func (RiskLevel) EnumDescriptor() ([]byte, []int) {
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{0}
+}
+
 type WithdrawalKind int32
 
 const (
@@ -55,11 +107,11 @@ func (x WithdrawalKind) String() string {
 }
 
 func (WithdrawalKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_wallet_v1_payment_proto_enumTypes[0].Descriptor()
+	return file_wallet_v1_payment_proto_enumTypes[1].Descriptor()
 }
 
 func (WithdrawalKind) Type() protoreflect.EnumType {
-	return &file_wallet_v1_payment_proto_enumTypes[0]
+	return &file_wallet_v1_payment_proto_enumTypes[1]
 }
 
 func (x WithdrawalKind) Number() protoreflect.EnumNumber {
@@ -68,7 +120,7 @@ func (x WithdrawalKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WithdrawalKind.Descriptor instead.
 func (WithdrawalKind) EnumDescriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{0}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{1}
 }
 
 type PaymentDirection int32
@@ -104,11 +156,11 @@ func (x PaymentDirection) String() string {
 }
 
 func (PaymentDirection) Descriptor() protoreflect.EnumDescriptor {
-	return file_wallet_v1_payment_proto_enumTypes[1].Descriptor()
+	return file_wallet_v1_payment_proto_enumTypes[2].Descriptor()
 }
 
 func (PaymentDirection) Type() protoreflect.EnumType {
-	return &file_wallet_v1_payment_proto_enumTypes[1]
+	return &file_wallet_v1_payment_proto_enumTypes[2]
 }
 
 func (x PaymentDirection) Number() protoreflect.EnumNumber {
@@ -117,7 +169,7 @@ func (x PaymentDirection) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PaymentDirection.Descriptor instead.
 func (PaymentDirection) EnumDescriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{1}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{2}
 }
 
 type PaymentType int32
@@ -156,11 +208,11 @@ func (x PaymentType) String() string {
 }
 
 func (PaymentType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wallet_v1_payment_proto_enumTypes[2].Descriptor()
+	return file_wallet_v1_payment_proto_enumTypes[3].Descriptor()
 }
 
 func (PaymentType) Type() protoreflect.EnumType {
-	return &file_wallet_v1_payment_proto_enumTypes[2]
+	return &file_wallet_v1_payment_proto_enumTypes[3]
 }
 
 func (x PaymentType) Number() protoreflect.EnumNumber {
@@ -169,7 +221,7 @@ func (x PaymentType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PaymentType.Descriptor instead.
 func (PaymentType) EnumDescriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{2}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{3}
 }
 
 type PaymentStatus int32
@@ -208,11 +260,11 @@ func (x PaymentStatus) String() string {
 }
 
 func (PaymentStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_wallet_v1_payment_proto_enumTypes[3].Descriptor()
+	return file_wallet_v1_payment_proto_enumTypes[4].Descriptor()
 }
 
 func (PaymentStatus) Type() protoreflect.EnumType {
-	return &file_wallet_v1_payment_proto_enumTypes[3]
+	return &file_wallet_v1_payment_proto_enumTypes[4]
 }
 
 func (x PaymentStatus) Number() protoreflect.EnumNumber {
@@ -221,7 +273,7 @@ func (x PaymentStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PaymentStatus.Descriptor instead.
 func (PaymentStatus) EnumDescriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{3}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{4}
 }
 
 // The other side of a payment. A client should show the tax id masked.
@@ -376,7 +428,9 @@ type ResolveKeyResponse struct {
 	ResolutionId string `protobuf:"bytes,1,opt,name=resolution_id,json=resolutionId,proto3" json:"resolution_id,omitempty"`
 	Payee        *Payee `protobuf:"bytes,2,opt,name=payee,proto3" json:"payee,omitempty"`
 	// The payee is a customer of the wallet: the payment will not go through the SPI.
-	BookTransfer  bool `protobuf:"varint,3,opt,name=book_transfer,json=bookTransfer,proto3" json:"book_transfer,omitempty"`
+	BookTransfer bool `protobuf:"varint,3,opt,name=book_transfer,json=bookTransfer,proto3" json:"book_transfer,omitempty"`
+	// Absent when nothing speaks against the payment.
+	Risk          *Risk `protobuf:"bytes,4,opt,name=risk,proto3" json:"risk,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -432,6 +486,66 @@ func (x *ResolveKeyResponse) GetBookTransfer() bool {
 	return false
 }
 
+func (x *ResolveKeyResponse) GetRisk() *Risk {
+	if x != nil {
+		return x.Risk
+	}
+	return nil
+}
+
+type Risk struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Level RiskLevel              `protobuf:"varint,1,opt,name=level,proto3,enum=wallet.v1.RiskLevel" json:"level,omitempty"`
+	// FRAUD_MARKER, REPORTED_PAYEE, NEW_KEY or UNUSUAL_AMOUNT.
+	Reasons       []string `protobuf:"bytes,2,rep,name=reasons,proto3" json:"reasons,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Risk) Reset() {
+	*x = Risk{}
+	mi := &file_wallet_v1_payment_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Risk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Risk) ProtoMessage() {}
+
+func (x *Risk) ProtoReflect() protoreflect.Message {
+	mi := &file_wallet_v1_payment_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Risk.ProtoReflect.Descriptor instead.
+func (*Risk) Descriptor() ([]byte, []int) {
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Risk) GetLevel() RiskLevel {
+	if x != nil {
+		return x.Level
+	}
+	return RiskLevel_RISK_LEVEL_UNSPECIFIED
+}
+
+func (x *Risk) GetReasons() []string {
+	if x != nil {
+		return x.Reasons
+	}
+	return nil
+}
+
 type ResolveQRCodeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
@@ -442,7 +556,7 @@ type ResolveQRCodeRequest struct {
 
 func (x *ResolveQRCodeRequest) Reset() {
 	*x = ResolveQRCodeRequest{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[3]
+	mi := &file_wallet_v1_payment_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -454,7 +568,7 @@ func (x *ResolveQRCodeRequest) String() string {
 func (*ResolveQRCodeRequest) ProtoMessage() {}
 
 func (x *ResolveQRCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[3]
+	mi := &file_wallet_v1_payment_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -467,7 +581,7 @@ func (x *ResolveQRCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveQRCodeRequest.ProtoReflect.Descriptor instead.
 func (*ResolveQRCodeRequest) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{3}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ResolveQRCodeRequest) GetAccountId() string {
@@ -512,13 +626,14 @@ type ResolveQRCodeResponse struct {
 	Withdrawal *Withdrawal `protobuf:"bytes,12,opt,name=withdrawal,proto3" json:"withdrawal,omitempty"`
 	// Of a composite code: accept it with AutomaticService.AcceptRecurrenceOffer.
 	Recurrence    *RecurrenceOffer `protobuf:"bytes,13,opt,name=recurrence,proto3" json:"recurrence,omitempty"`
+	Risk          *Risk            `protobuf:"bytes,14,opt,name=risk,proto3" json:"risk,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ResolveQRCodeResponse) Reset() {
 	*x = ResolveQRCodeResponse{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[4]
+	mi := &file_wallet_v1_payment_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -530,7 +645,7 @@ func (x *ResolveQRCodeResponse) String() string {
 func (*ResolveQRCodeResponse) ProtoMessage() {}
 
 func (x *ResolveQRCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[4]
+	mi := &file_wallet_v1_payment_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -543,7 +658,7 @@ func (x *ResolveQRCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveQRCodeResponse.ProtoReflect.Descriptor instead.
 func (*ResolveQRCodeResponse) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{4}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ResolveQRCodeResponse) GetResolutionId() string {
@@ -637,6 +752,13 @@ func (x *ResolveQRCodeResponse) GetRecurrence() *RecurrenceOffer {
 	return nil
 }
 
+func (x *ResolveQRCodeResponse) GetRisk() *Risk {
+	if x != nil {
+		return x.Risk
+	}
+	return nil
+}
+
 // Pix Saque or Pix Troco: cash handed to the payer by an agent of a withdrawal service facilitator.
 type Withdrawal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -657,7 +779,7 @@ type Withdrawal struct {
 
 func (x *Withdrawal) Reset() {
 	*x = Withdrawal{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[5]
+	mi := &file_wallet_v1_payment_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -669,7 +791,7 @@ func (x *Withdrawal) String() string {
 func (*Withdrawal) ProtoMessage() {}
 
 func (x *Withdrawal) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[5]
+	mi := &file_wallet_v1_payment_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -682,7 +804,7 @@ func (x *Withdrawal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Withdrawal.ProtoReflect.Descriptor instead.
 func (*Withdrawal) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{5}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Withdrawal) GetKind() WithdrawalKind {
@@ -742,7 +864,7 @@ type DueAmount struct {
 
 func (x *DueAmount) Reset() {
 	*x = DueAmount{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[6]
+	mi := &file_wallet_v1_payment_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -754,7 +876,7 @@ func (x *DueAmount) String() string {
 func (*DueAmount) ProtoMessage() {}
 
 func (x *DueAmount) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[6]
+	mi := &file_wallet_v1_payment_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -767,7 +889,7 @@ func (x *DueAmount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DueAmount.ProtoReflect.Descriptor instead.
 func (*DueAmount) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{6}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DueAmount) GetOriginalCents() int64 {
@@ -832,7 +954,7 @@ type CreateStaticQRCodeRequest struct {
 
 func (x *CreateStaticQRCodeRequest) Reset() {
 	*x = CreateStaticQRCodeRequest{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[7]
+	mi := &file_wallet_v1_payment_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -844,7 +966,7 @@ func (x *CreateStaticQRCodeRequest) String() string {
 func (*CreateStaticQRCodeRequest) ProtoMessage() {}
 
 func (x *CreateStaticQRCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[7]
+	mi := &file_wallet_v1_payment_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -857,7 +979,7 @@ func (x *CreateStaticQRCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateStaticQRCodeRequest.ProtoReflect.Descriptor instead.
 func (*CreateStaticQRCodeRequest) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{7}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CreateStaticQRCodeRequest) GetAccountId() string {
@@ -912,7 +1034,7 @@ type CreateStaticQRCodeResponse struct {
 
 func (x *CreateStaticQRCodeResponse) Reset() {
 	*x = CreateStaticQRCodeResponse{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[8]
+	mi := &file_wallet_v1_payment_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -924,7 +1046,7 @@ func (x *CreateStaticQRCodeResponse) String() string {
 func (*CreateStaticQRCodeResponse) ProtoMessage() {}
 
 func (x *CreateStaticQRCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[8]
+	mi := &file_wallet_v1_payment_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -937,7 +1059,7 @@ func (x *CreateStaticQRCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateStaticQRCodeResponse.ProtoReflect.Descriptor instead.
 func (*CreateStaticQRCodeResponse) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{8}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CreateStaticQRCodeResponse) GetPayload() string {
@@ -952,14 +1074,16 @@ type CreatePaymentRequest struct {
 	ResolutionId string                 `protobuf:"bytes,1,opt,name=resolution_id,json=resolutionId,proto3" json:"resolution_id,omitempty"`
 	AmountCents  int64                  `protobuf:"varint,2,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"`
 	// Up to 140 characters.
-	Message       string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Message string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	// The payer saw the risk and pays anyway. It does not lift a refusal.
+	AcknowledgeRisk bool `protobuf:"varint,4,opt,name=acknowledge_risk,json=acknowledgeRisk,proto3" json:"acknowledge_risk,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CreatePaymentRequest) Reset() {
 	*x = CreatePaymentRequest{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[9]
+	mi := &file_wallet_v1_payment_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -971,7 +1095,7 @@ func (x *CreatePaymentRequest) String() string {
 func (*CreatePaymentRequest) ProtoMessage() {}
 
 func (x *CreatePaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[9]
+	mi := &file_wallet_v1_payment_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -984,7 +1108,7 @@ func (x *CreatePaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePaymentRequest.ProtoReflect.Descriptor instead.
 func (*CreatePaymentRequest) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{9}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreatePaymentRequest) GetResolutionId() string {
@@ -1008,6 +1132,13 @@ func (x *CreatePaymentRequest) GetMessage() string {
 	return ""
 }
 
+func (x *CreatePaymentRequest) GetAcknowledgeRisk() bool {
+	if x != nil {
+		return x.AcknowledgeRisk
+	}
+	return false
+}
+
 type CreatePaymentResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Payment       *Payment               `protobuf:"bytes,1,opt,name=payment,proto3" json:"payment,omitempty"`
@@ -1017,7 +1148,7 @@ type CreatePaymentResponse struct {
 
 func (x *CreatePaymentResponse) Reset() {
 	*x = CreatePaymentResponse{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[10]
+	mi := &file_wallet_v1_payment_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1029,7 +1160,7 @@ func (x *CreatePaymentResponse) String() string {
 func (*CreatePaymentResponse) ProtoMessage() {}
 
 func (x *CreatePaymentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[10]
+	mi := &file_wallet_v1_payment_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1042,7 +1173,7 @@ func (x *CreatePaymentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePaymentResponse.ProtoReflect.Descriptor instead.
 func (*CreatePaymentResponse) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{10}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CreatePaymentResponse) GetPayment() *Payment {
@@ -1061,7 +1192,7 @@ type GetPaymentRequest struct {
 
 func (x *GetPaymentRequest) Reset() {
 	*x = GetPaymentRequest{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[11]
+	mi := &file_wallet_v1_payment_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1073,7 +1204,7 @@ func (x *GetPaymentRequest) String() string {
 func (*GetPaymentRequest) ProtoMessage() {}
 
 func (x *GetPaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[11]
+	mi := &file_wallet_v1_payment_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1086,7 +1217,7 @@ func (x *GetPaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPaymentRequest.ProtoReflect.Descriptor instead.
 func (*GetPaymentRequest) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{11}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetPaymentRequest) GetPaymentId() string {
@@ -1105,7 +1236,7 @@ type GetPaymentResponse struct {
 
 func (x *GetPaymentResponse) Reset() {
 	*x = GetPaymentResponse{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[12]
+	mi := &file_wallet_v1_payment_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1117,7 +1248,7 @@ func (x *GetPaymentResponse) String() string {
 func (*GetPaymentResponse) ProtoMessage() {}
 
 func (x *GetPaymentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[12]
+	mi := &file_wallet_v1_payment_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1130,7 +1261,7 @@ func (x *GetPaymentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPaymentResponse.ProtoReflect.Descriptor instead.
 func (*GetPaymentResponse) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{12}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetPaymentResponse) GetPayment() *Payment {
@@ -1153,7 +1284,7 @@ type ListPaymentsRequest struct {
 
 func (x *ListPaymentsRequest) Reset() {
 	*x = ListPaymentsRequest{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[13]
+	mi := &file_wallet_v1_payment_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1165,7 +1296,7 @@ func (x *ListPaymentsRequest) String() string {
 func (*ListPaymentsRequest) ProtoMessage() {}
 
 func (x *ListPaymentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[13]
+	mi := &file_wallet_v1_payment_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1178,7 +1309,7 @@ func (x *ListPaymentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPaymentsRequest.ProtoReflect.Descriptor instead.
 func (*ListPaymentsRequest) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{13}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListPaymentsRequest) GetAccountId() string {
@@ -1219,7 +1350,7 @@ type ListPaymentsResponse struct {
 
 func (x *ListPaymentsResponse) Reset() {
 	*x = ListPaymentsResponse{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[14]
+	mi := &file_wallet_v1_payment_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1231,7 +1362,7 @@ func (x *ListPaymentsResponse) String() string {
 func (*ListPaymentsResponse) ProtoMessage() {}
 
 func (x *ListPaymentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[14]
+	mi := &file_wallet_v1_payment_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1244,7 +1375,7 @@ func (x *ListPaymentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPaymentsResponse.ProtoReflect.Descriptor instead.
 func (*ListPaymentsResponse) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{14}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListPaymentsResponse) GetPayments() []*Payment {
@@ -1273,7 +1404,7 @@ type ReturnPaymentRequest struct {
 
 func (x *ReturnPaymentRequest) Reset() {
 	*x = ReturnPaymentRequest{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[15]
+	mi := &file_wallet_v1_payment_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1285,7 +1416,7 @@ func (x *ReturnPaymentRequest) String() string {
 func (*ReturnPaymentRequest) ProtoMessage() {}
 
 func (x *ReturnPaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[15]
+	mi := &file_wallet_v1_payment_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1298,7 +1429,7 @@ func (x *ReturnPaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReturnPaymentRequest.ProtoReflect.Descriptor instead.
 func (*ReturnPaymentRequest) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{15}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ReturnPaymentRequest) GetPaymentId() string {
@@ -1331,7 +1462,7 @@ type ReturnPaymentResponse struct {
 
 func (x *ReturnPaymentResponse) Reset() {
 	*x = ReturnPaymentResponse{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[16]
+	mi := &file_wallet_v1_payment_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1343,7 +1474,7 @@ func (x *ReturnPaymentResponse) String() string {
 func (*ReturnPaymentResponse) ProtoMessage() {}
 
 func (x *ReturnPaymentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[16]
+	mi := &file_wallet_v1_payment_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1356,7 +1487,7 @@ func (x *ReturnPaymentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReturnPaymentResponse.ProtoReflect.Descriptor instead.
 func (*ReturnPaymentResponse) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{16}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ReturnPaymentResponse) GetPayment() *Payment {
@@ -1400,7 +1531,7 @@ type Payment struct {
 
 func (x *Payment) Reset() {
 	*x = Payment{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[17]
+	mi := &file_wallet_v1_payment_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1412,7 +1543,7 @@ func (x *Payment) String() string {
 func (*Payment) ProtoMessage() {}
 
 func (x *Payment) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[17]
+	mi := &file_wallet_v1_payment_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1425,7 +1556,7 @@ func (x *Payment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Payment.ProtoReflect.Descriptor instead.
 func (*Payment) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{17}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Payment) GetId() string {
@@ -1563,7 +1694,7 @@ type GetReceiptRequest struct {
 
 func (x *GetReceiptRequest) Reset() {
 	*x = GetReceiptRequest{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[18]
+	mi := &file_wallet_v1_payment_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1575,7 +1706,7 @@ func (x *GetReceiptRequest) String() string {
 func (*GetReceiptRequest) ProtoMessage() {}
 
 func (x *GetReceiptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[18]
+	mi := &file_wallet_v1_payment_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1588,7 +1719,7 @@ func (x *GetReceiptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReceiptRequest.ProtoReflect.Descriptor instead.
 func (*GetReceiptRequest) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{18}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetReceiptRequest) GetPaymentId() string {
@@ -1610,7 +1741,7 @@ type Party struct {
 
 func (x *Party) Reset() {
 	*x = Party{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[19]
+	mi := &file_wallet_v1_payment_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1622,7 +1753,7 @@ func (x *Party) String() string {
 func (*Party) ProtoMessage() {}
 
 func (x *Party) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[19]
+	mi := &file_wallet_v1_payment_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1635,7 +1766,7 @@ func (x *Party) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Party.ProtoReflect.Descriptor instead.
 func (*Party) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{19}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Party) GetName() string {
@@ -1671,7 +1802,7 @@ type GetReceiptResponse struct {
 
 func (x *GetReceiptResponse) Reset() {
 	*x = GetReceiptResponse{}
-	mi := &file_wallet_v1_payment_proto_msgTypes[20]
+	mi := &file_wallet_v1_payment_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1683,7 +1814,7 @@ func (x *GetReceiptResponse) String() string {
 func (*GetReceiptResponse) ProtoMessage() {}
 
 func (x *GetReceiptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_v1_payment_proto_msgTypes[20]
+	mi := &file_wallet_v1_payment_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1696,7 +1827,7 @@ func (x *GetReceiptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReceiptResponse.ProtoReflect.Descriptor instead.
 func (*GetReceiptResponse) Descriptor() ([]byte, []int) {
-	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{20}
+	return file_wallet_v1_payment_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetReceiptResponse) GetPayment() *Payment {
@@ -1736,15 +1867,19 @@ const file_wallet_v1_payment_proto_rawDesc = "" +
 	"\x11ResolveKeyRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key\"\x86\x01\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key\"\xab\x01\n" +
 	"\x12ResolveKeyResponse\x12#\n" +
 	"\rresolution_id\x18\x01 \x01(\tR\fresolutionId\x12&\n" +
 	"\x05payee\x18\x02 \x01(\v2\x10.wallet.v1.PayeeR\x05payee\x12#\n" +
-	"\rbook_transfer\x18\x03 \x01(\bR\fbookTransfer\"O\n" +
+	"\rbook_transfer\x18\x03 \x01(\bR\fbookTransfer\x12#\n" +
+	"\x04risk\x18\x04 \x01(\v2\x0f.wallet.v1.RiskR\x04risk\"L\n" +
+	"\x04Risk\x12*\n" +
+	"\x05level\x18\x01 \x01(\x0e2\x14.wallet.v1.RiskLevelR\x05level\x12\x18\n" +
+	"\areasons\x18\x02 \x03(\tR\areasons\"O\n" +
 	"\x14ResolveQRCodeRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x18\n" +
-	"\apayload\x18\x02 \x01(\tR\apayload\"\xae\x04\n" +
+	"\apayload\x18\x02 \x01(\tR\apayload\"\xd3\x04\n" +
 	"\x15ResolveQRCodeResponse\x12#\n" +
 	"\rresolution_id\x18\x01 \x01(\tR\fresolutionId\x12&\n" +
 	"\x05payee\x18\x02 \x01(\v2\x10.wallet.v1.PayeeR\x05payee\x12#\n" +
@@ -1764,7 +1899,8 @@ const file_wallet_v1_payment_proto_rawDesc = "" +
 	"withdrawal\x12:\n" +
 	"\n" +
 	"recurrence\x18\r \x01(\v2\x1a.wallet.v1.RecurrenceOfferR\n" +
-	"recurrence\"\xe7\x01\n" +
+	"recurrence\x12#\n" +
+	"\x04risk\x18\x0e \x01(\v2\x0f.wallet.v1.RiskR\x04risk\"\xe7\x01\n" +
 	"\n" +
 	"Withdrawal\x12-\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x19.wallet.v1.WithdrawalKindR\x04kind\x12\x1d\n" +
@@ -1795,11 +1931,12 @@ const file_wallet_v1_payment_proto_rawDesc = "" +
 	"withdrawal\x18\x06 \x01(\bR\n" +
 	"withdrawal\"6\n" +
 	"\x1aCreateStaticQRCodeResponse\x12\x18\n" +
-	"\apayload\x18\x01 \x01(\tR\apayload\"x\n" +
+	"\apayload\x18\x01 \x01(\tR\apayload\"\xa3\x01\n" +
 	"\x14CreatePaymentRequest\x12#\n" +
 	"\rresolution_id\x18\x01 \x01(\tR\fresolutionId\x12!\n" +
 	"\famount_cents\x18\x02 \x01(\x03R\vamountCents\x12\x18\n" +
-	"\amessage\x18\x03 \x01(\tR\amessage\"E\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\x12)\n" +
+	"\x10acknowledge_risk\x18\x04 \x01(\bR\x0facknowledgeRisk\"E\n" +
 	"\x15CreatePaymentResponse\x12,\n" +
 	"\apayment\x18\x01 \x01(\v2\x12.wallet.v1.PaymentR\apayment\"2\n" +
 	"\x11GetPaymentRequest\x12\x1d\n" +
@@ -1864,7 +2001,12 @@ const file_wallet_v1_payment_proto_rawDesc = "" +
 	"\x12GetReceiptResponse\x12,\n" +
 	"\apayment\x18\x01 \x01(\v2\x12.wallet.v1.PaymentR\apayment\x12&\n" +
 	"\x05payer\x18\x02 \x01(\v2\x10.wallet.v1.PartyR\x05payer\x12&\n" +
-	"\x05payee\x18\x03 \x01(\v2\x10.wallet.v1.PartyR\x05payee*g\n" +
+	"\x05payee\x18\x03 \x01(\v2\x10.wallet.v1.PartyR\x05payee*k\n" +
+	"\tRiskLevel\x12\x1a\n" +
+	"\x16RISK_LEVEL_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fRISK_LEVEL_WARN\x10\x01\x12\x16\n" +
+	"\x12RISK_LEVEL_CONFIRM\x10\x02\x12\x15\n" +
+	"\x11RISK_LEVEL_REFUSE\x10\x03*g\n" +
 	"\x0eWithdrawalKind\x12\x1f\n" +
 	"\x1bWITHDRAWAL_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15WITHDRAWAL_KIND_SAQUE\x10\x01\x12\x19\n" +
@@ -1908,81 +2050,86 @@ func file_wallet_v1_payment_proto_rawDescGZIP() []byte {
 	return file_wallet_v1_payment_proto_rawDescData
 }
 
-var file_wallet_v1_payment_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_wallet_v1_payment_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_wallet_v1_payment_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_wallet_v1_payment_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_wallet_v1_payment_proto_goTypes = []any{
-	(WithdrawalKind)(0),                // 0: wallet.v1.WithdrawalKind
-	(PaymentDirection)(0),              // 1: wallet.v1.PaymentDirection
-	(PaymentType)(0),                   // 2: wallet.v1.PaymentType
-	(PaymentStatus)(0),                 // 3: wallet.v1.PaymentStatus
-	(*Payee)(nil),                      // 4: wallet.v1.Payee
-	(*ResolveKeyRequest)(nil),          // 5: wallet.v1.ResolveKeyRequest
-	(*ResolveKeyResponse)(nil),         // 6: wallet.v1.ResolveKeyResponse
-	(*ResolveQRCodeRequest)(nil),       // 7: wallet.v1.ResolveQRCodeRequest
-	(*ResolveQRCodeResponse)(nil),      // 8: wallet.v1.ResolveQRCodeResponse
-	(*Withdrawal)(nil),                 // 9: wallet.v1.Withdrawal
-	(*DueAmount)(nil),                  // 10: wallet.v1.DueAmount
-	(*CreateStaticQRCodeRequest)(nil),  // 11: wallet.v1.CreateStaticQRCodeRequest
-	(*CreateStaticQRCodeResponse)(nil), // 12: wallet.v1.CreateStaticQRCodeResponse
-	(*CreatePaymentRequest)(nil),       // 13: wallet.v1.CreatePaymentRequest
-	(*CreatePaymentResponse)(nil),      // 14: wallet.v1.CreatePaymentResponse
-	(*GetPaymentRequest)(nil),          // 15: wallet.v1.GetPaymentRequest
-	(*GetPaymentResponse)(nil),         // 16: wallet.v1.GetPaymentResponse
-	(*ListPaymentsRequest)(nil),        // 17: wallet.v1.ListPaymentsRequest
-	(*ListPaymentsResponse)(nil),       // 18: wallet.v1.ListPaymentsResponse
-	(*ReturnPaymentRequest)(nil),       // 19: wallet.v1.ReturnPaymentRequest
-	(*ReturnPaymentResponse)(nil),      // 20: wallet.v1.ReturnPaymentResponse
-	(*Payment)(nil),                    // 21: wallet.v1.Payment
-	(*GetReceiptRequest)(nil),          // 22: wallet.v1.GetReceiptRequest
-	(*Party)(nil),                      // 23: wallet.v1.Party
-	(*GetReceiptResponse)(nil),         // 24: wallet.v1.GetReceiptResponse
-	(*timestamppb.Timestamp)(nil),      // 25: google.protobuf.Timestamp
-	(*RecurrenceOffer)(nil),            // 26: wallet.v1.RecurrenceOffer
+	(RiskLevel)(0),                     // 0: wallet.v1.RiskLevel
+	(WithdrawalKind)(0),                // 1: wallet.v1.WithdrawalKind
+	(PaymentDirection)(0),              // 2: wallet.v1.PaymentDirection
+	(PaymentType)(0),                   // 3: wallet.v1.PaymentType
+	(PaymentStatus)(0),                 // 4: wallet.v1.PaymentStatus
+	(*Payee)(nil),                      // 5: wallet.v1.Payee
+	(*ResolveKeyRequest)(nil),          // 6: wallet.v1.ResolveKeyRequest
+	(*ResolveKeyResponse)(nil),         // 7: wallet.v1.ResolveKeyResponse
+	(*Risk)(nil),                       // 8: wallet.v1.Risk
+	(*ResolveQRCodeRequest)(nil),       // 9: wallet.v1.ResolveQRCodeRequest
+	(*ResolveQRCodeResponse)(nil),      // 10: wallet.v1.ResolveQRCodeResponse
+	(*Withdrawal)(nil),                 // 11: wallet.v1.Withdrawal
+	(*DueAmount)(nil),                  // 12: wallet.v1.DueAmount
+	(*CreateStaticQRCodeRequest)(nil),  // 13: wallet.v1.CreateStaticQRCodeRequest
+	(*CreateStaticQRCodeResponse)(nil), // 14: wallet.v1.CreateStaticQRCodeResponse
+	(*CreatePaymentRequest)(nil),       // 15: wallet.v1.CreatePaymentRequest
+	(*CreatePaymentResponse)(nil),      // 16: wallet.v1.CreatePaymentResponse
+	(*GetPaymentRequest)(nil),          // 17: wallet.v1.GetPaymentRequest
+	(*GetPaymentResponse)(nil),         // 18: wallet.v1.GetPaymentResponse
+	(*ListPaymentsRequest)(nil),        // 19: wallet.v1.ListPaymentsRequest
+	(*ListPaymentsResponse)(nil),       // 20: wallet.v1.ListPaymentsResponse
+	(*ReturnPaymentRequest)(nil),       // 21: wallet.v1.ReturnPaymentRequest
+	(*ReturnPaymentResponse)(nil),      // 22: wallet.v1.ReturnPaymentResponse
+	(*Payment)(nil),                    // 23: wallet.v1.Payment
+	(*GetReceiptRequest)(nil),          // 24: wallet.v1.GetReceiptRequest
+	(*Party)(nil),                      // 25: wallet.v1.Party
+	(*GetReceiptResponse)(nil),         // 26: wallet.v1.GetReceiptResponse
+	(*timestamppb.Timestamp)(nil),      // 27: google.protobuf.Timestamp
+	(*RecurrenceOffer)(nil),            // 28: wallet.v1.RecurrenceOffer
 }
 var file_wallet_v1_payment_proto_depIdxs = []int32{
-	4,  // 0: wallet.v1.ResolveKeyResponse.payee:type_name -> wallet.v1.Payee
-	4,  // 1: wallet.v1.ResolveQRCodeResponse.payee:type_name -> wallet.v1.Payee
-	25, // 2: wallet.v1.ResolveQRCodeResponse.charge_expires_at:type_name -> google.protobuf.Timestamp
-	10, // 3: wallet.v1.ResolveQRCodeResponse.due_amount:type_name -> wallet.v1.DueAmount
-	9,  // 4: wallet.v1.ResolveQRCodeResponse.withdrawal:type_name -> wallet.v1.Withdrawal
-	26, // 5: wallet.v1.ResolveQRCodeResponse.recurrence:type_name -> wallet.v1.RecurrenceOffer
-	0,  // 6: wallet.v1.Withdrawal.kind:type_name -> wallet.v1.WithdrawalKind
-	21, // 7: wallet.v1.CreatePaymentResponse.payment:type_name -> wallet.v1.Payment
-	21, // 8: wallet.v1.GetPaymentResponse.payment:type_name -> wallet.v1.Payment
-	3,  // 9: wallet.v1.ListPaymentsRequest.statuses:type_name -> wallet.v1.PaymentStatus
-	21, // 10: wallet.v1.ListPaymentsResponse.payments:type_name -> wallet.v1.Payment
-	21, // 11: wallet.v1.ReturnPaymentResponse.payment:type_name -> wallet.v1.Payment
-	1,  // 12: wallet.v1.Payment.direction:type_name -> wallet.v1.PaymentDirection
-	2,  // 13: wallet.v1.Payment.type:type_name -> wallet.v1.PaymentType
-	3,  // 14: wallet.v1.Payment.status:type_name -> wallet.v1.PaymentStatus
-	4,  // 15: wallet.v1.Payment.counterparty:type_name -> wallet.v1.Payee
-	25, // 16: wallet.v1.Payment.created_at:type_name -> google.protobuf.Timestamp
-	25, // 17: wallet.v1.Payment.finished_at:type_name -> google.protobuf.Timestamp
-	9,  // 18: wallet.v1.Payment.withdrawal:type_name -> wallet.v1.Withdrawal
-	21, // 19: wallet.v1.GetReceiptResponse.payment:type_name -> wallet.v1.Payment
-	23, // 20: wallet.v1.GetReceiptResponse.payer:type_name -> wallet.v1.Party
-	23, // 21: wallet.v1.GetReceiptResponse.payee:type_name -> wallet.v1.Party
-	5,  // 22: wallet.v1.PaymentService.ResolveKey:input_type -> wallet.v1.ResolveKeyRequest
-	7,  // 23: wallet.v1.PaymentService.ResolveQRCode:input_type -> wallet.v1.ResolveQRCodeRequest
-	11, // 24: wallet.v1.PaymentService.CreateStaticQRCode:input_type -> wallet.v1.CreateStaticQRCodeRequest
-	13, // 25: wallet.v1.PaymentService.CreatePayment:input_type -> wallet.v1.CreatePaymentRequest
-	15, // 26: wallet.v1.PaymentService.GetPayment:input_type -> wallet.v1.GetPaymentRequest
-	22, // 27: wallet.v1.PaymentService.GetReceipt:input_type -> wallet.v1.GetReceiptRequest
-	17, // 28: wallet.v1.PaymentService.ListPayments:input_type -> wallet.v1.ListPaymentsRequest
-	19, // 29: wallet.v1.PaymentService.ReturnPayment:input_type -> wallet.v1.ReturnPaymentRequest
-	6,  // 30: wallet.v1.PaymentService.ResolveKey:output_type -> wallet.v1.ResolveKeyResponse
-	8,  // 31: wallet.v1.PaymentService.ResolveQRCode:output_type -> wallet.v1.ResolveQRCodeResponse
-	12, // 32: wallet.v1.PaymentService.CreateStaticQRCode:output_type -> wallet.v1.CreateStaticQRCodeResponse
-	14, // 33: wallet.v1.PaymentService.CreatePayment:output_type -> wallet.v1.CreatePaymentResponse
-	16, // 34: wallet.v1.PaymentService.GetPayment:output_type -> wallet.v1.GetPaymentResponse
-	24, // 35: wallet.v1.PaymentService.GetReceipt:output_type -> wallet.v1.GetReceiptResponse
-	18, // 36: wallet.v1.PaymentService.ListPayments:output_type -> wallet.v1.ListPaymentsResponse
-	20, // 37: wallet.v1.PaymentService.ReturnPayment:output_type -> wallet.v1.ReturnPaymentResponse
-	30, // [30:38] is the sub-list for method output_type
-	22, // [22:30] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	5,  // 0: wallet.v1.ResolveKeyResponse.payee:type_name -> wallet.v1.Payee
+	8,  // 1: wallet.v1.ResolveKeyResponse.risk:type_name -> wallet.v1.Risk
+	0,  // 2: wallet.v1.Risk.level:type_name -> wallet.v1.RiskLevel
+	5,  // 3: wallet.v1.ResolveQRCodeResponse.payee:type_name -> wallet.v1.Payee
+	27, // 4: wallet.v1.ResolveQRCodeResponse.charge_expires_at:type_name -> google.protobuf.Timestamp
+	12, // 5: wallet.v1.ResolveQRCodeResponse.due_amount:type_name -> wallet.v1.DueAmount
+	11, // 6: wallet.v1.ResolveQRCodeResponse.withdrawal:type_name -> wallet.v1.Withdrawal
+	28, // 7: wallet.v1.ResolveQRCodeResponse.recurrence:type_name -> wallet.v1.RecurrenceOffer
+	8,  // 8: wallet.v1.ResolveQRCodeResponse.risk:type_name -> wallet.v1.Risk
+	1,  // 9: wallet.v1.Withdrawal.kind:type_name -> wallet.v1.WithdrawalKind
+	23, // 10: wallet.v1.CreatePaymentResponse.payment:type_name -> wallet.v1.Payment
+	23, // 11: wallet.v1.GetPaymentResponse.payment:type_name -> wallet.v1.Payment
+	4,  // 12: wallet.v1.ListPaymentsRequest.statuses:type_name -> wallet.v1.PaymentStatus
+	23, // 13: wallet.v1.ListPaymentsResponse.payments:type_name -> wallet.v1.Payment
+	23, // 14: wallet.v1.ReturnPaymentResponse.payment:type_name -> wallet.v1.Payment
+	2,  // 15: wallet.v1.Payment.direction:type_name -> wallet.v1.PaymentDirection
+	3,  // 16: wallet.v1.Payment.type:type_name -> wallet.v1.PaymentType
+	4,  // 17: wallet.v1.Payment.status:type_name -> wallet.v1.PaymentStatus
+	5,  // 18: wallet.v1.Payment.counterparty:type_name -> wallet.v1.Payee
+	27, // 19: wallet.v1.Payment.created_at:type_name -> google.protobuf.Timestamp
+	27, // 20: wallet.v1.Payment.finished_at:type_name -> google.protobuf.Timestamp
+	11, // 21: wallet.v1.Payment.withdrawal:type_name -> wallet.v1.Withdrawal
+	23, // 22: wallet.v1.GetReceiptResponse.payment:type_name -> wallet.v1.Payment
+	25, // 23: wallet.v1.GetReceiptResponse.payer:type_name -> wallet.v1.Party
+	25, // 24: wallet.v1.GetReceiptResponse.payee:type_name -> wallet.v1.Party
+	6,  // 25: wallet.v1.PaymentService.ResolveKey:input_type -> wallet.v1.ResolveKeyRequest
+	9,  // 26: wallet.v1.PaymentService.ResolveQRCode:input_type -> wallet.v1.ResolveQRCodeRequest
+	13, // 27: wallet.v1.PaymentService.CreateStaticQRCode:input_type -> wallet.v1.CreateStaticQRCodeRequest
+	15, // 28: wallet.v1.PaymentService.CreatePayment:input_type -> wallet.v1.CreatePaymentRequest
+	17, // 29: wallet.v1.PaymentService.GetPayment:input_type -> wallet.v1.GetPaymentRequest
+	24, // 30: wallet.v1.PaymentService.GetReceipt:input_type -> wallet.v1.GetReceiptRequest
+	19, // 31: wallet.v1.PaymentService.ListPayments:input_type -> wallet.v1.ListPaymentsRequest
+	21, // 32: wallet.v1.PaymentService.ReturnPayment:input_type -> wallet.v1.ReturnPaymentRequest
+	7,  // 33: wallet.v1.PaymentService.ResolveKey:output_type -> wallet.v1.ResolveKeyResponse
+	10, // 34: wallet.v1.PaymentService.ResolveQRCode:output_type -> wallet.v1.ResolveQRCodeResponse
+	14, // 35: wallet.v1.PaymentService.CreateStaticQRCode:output_type -> wallet.v1.CreateStaticQRCodeResponse
+	16, // 36: wallet.v1.PaymentService.CreatePayment:output_type -> wallet.v1.CreatePaymentResponse
+	18, // 37: wallet.v1.PaymentService.GetPayment:output_type -> wallet.v1.GetPaymentResponse
+	26, // 38: wallet.v1.PaymentService.GetReceipt:output_type -> wallet.v1.GetReceiptResponse
+	20, // 39: wallet.v1.PaymentService.ListPayments:output_type -> wallet.v1.ListPaymentsResponse
+	22, // 40: wallet.v1.PaymentService.ReturnPayment:output_type -> wallet.v1.ReturnPaymentResponse
+	33, // [33:41] is the sub-list for method output_type
+	25, // [25:33] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_wallet_v1_payment_proto_init() }
@@ -1996,8 +2143,8 @@ func file_wallet_v1_payment_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wallet_v1_payment_proto_rawDesc), len(file_wallet_v1_payment_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   21,
+			NumEnums:      5,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

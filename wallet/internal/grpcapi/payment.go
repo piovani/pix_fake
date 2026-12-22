@@ -16,6 +16,7 @@ import (
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/risk"
 )
 
 // Payments is what the API needs from the payment module.
@@ -42,7 +43,8 @@ func (s *paymentService) ResolveKey(ctx context.Context, req *walletv1.ResolveKe
 	if err != nil {
 		return nil, paymentError("resolve key", err)
 	}
-	return &walletv1.ResolveKeyResponse{ResolutionId: r.ID, Payee: toProtoPayee(r.Payee), BookTransfer: r.BookTransfer}, nil
+	return &walletv1.ResolveKeyResponse{ResolutionId: r.ID, Payee: toProtoPayee(r.Payee), BookTransfer: r.BookTransfer,
+		Risk: toProtoRisk(r.Risk)}, nil
 }
 
 func (s *paymentService) ResolveQRCode(ctx context.Context, req *walletv1.ResolveQRCodeRequest) (*walletv1.ResolveQRCodeResponse, error) {
@@ -53,6 +55,7 @@ func (s *paymentService) ResolveQRCode(ctx context.Context, req *walletv1.Resolv
 	out := &walletv1.ResolveQRCodeResponse{
 		ResolutionId: r.ID, Payee: toProtoPayee(r.Payee), BookTransfer: r.BookTransfer, AmountCents: r.AmountCents,
 		TxId: r.TxID, Info: r.Info, PayerRequest: r.PayerRequest, AmountEditable: r.AmountCents == 0,
+		Risk: toProtoRisk(r.Risk),
 	}
 	if out.AmountEditable {
 		out.AmountCents = r.SuggestedCents
@@ -94,6 +97,7 @@ func (s *paymentService) CreateStaticQRCode(ctx context.Context, req *walletv1.C
 func (s *paymentService) CreatePayment(ctx context.Context, req *walletv1.CreatePaymentRequest) (*walletv1.CreatePaymentResponse, error) {
 	p, err := s.payments.Pay(ctx, payment.PayInput{
 		ResolutionID: req.GetResolutionId(), AmountCents: req.GetAmountCents(), Message: req.GetMessage(),
+		AcknowledgeRisk: req.GetAcknowledgeRisk(),
 	})
 	if err != nil {
 		return nil, paymentError("create payment", err)
@@ -167,6 +171,10 @@ func paymentError(op string, err error) error {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, ledger.ErrAccountNotActive):
 		return status.Error(codes.FailedPrecondition, "account blocked or closed")
+	case errors.Is(err, payment.ErrRiskRefused):
+		return riskError(err, "RISK_REFUSED")
+	case errors.Is(err, payment.ErrRiskConfirmation):
+		return riskError(err, "RISK_CONFIRMATION_REQUIRED")
 	case errors.Is(err, pix.ErrRateLimited):
 		return status.Error(codes.ResourceExhausted, "dict rate limit, try again later")
 	case errors.Is(err, pix.ErrUnavailable):
@@ -201,6 +209,21 @@ func chargeUnavailable(err error) error {
 		}
 	}
 	return st.Err()
+}
+
+func riskError(err error, reason string) error {
+	st := status.New(codes.FailedPrecondition, err.Error())
+	if d, derr := st.WithDetails(&errdetails.ErrorInfo{Reason: reason, Domain: ErrorDomain}); derr == nil {
+		st = d
+	}
+	return st.Err()
+}
+
+func toProtoRisk(v risk.Verdict) *walletv1.Risk {
+	if v.Level == risk.Allow {
+		return nil
+	}
+	return &walletv1.Risk{Level: walletv1.RiskLevel(v.Level), Reasons: v.Reasons} // the levels have the same numbers
 }
 
 func toProtoPayee(p payment.Payee) *walletv1.Payee {

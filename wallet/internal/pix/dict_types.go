@@ -59,6 +59,14 @@ type Entry struct {
 	Owner            Owner
 	CreationDate     time.Time // answers only
 	KeyOwnershipDate time.Time // answers only
+	// Of a query that asks for them: what the DICT counts of the owner and of the key. Nil when it sent none.
+	OwnerStatistics, KeyStatistics *Statistics
+}
+
+// Statistics is the part of the anti-fraud counters the wallet reads.
+type Statistics struct {
+	FraudMarkers  int // registered in the last 90 days or 12 months, of every type
+	OpenReporters int // participants with an open infraction report
 }
 
 type KeyStatus struct {
@@ -139,8 +147,41 @@ type checkKeysRequestXML struct {
 
 // entryResponseXML reads the create, get and update answers.
 type entryResponseXML struct {
-	CorrelationID string   `xml:"CorrelationId"`
-	Entry         entryXML `xml:"Entry"`
+	CorrelationID   string         `xml:"CorrelationId"`
+	Entry           entryXML       `xml:"Entry"`
+	OwnerStatistics *statisticsXML `xml:"OwnerStatistics"`
+	KeyStatistics   *statisticsXML `xml:"KeyStatistics"`
+}
+
+type statisticsXML struct {
+	FraudMarkers struct {
+		ApplicationFrauds windowXML `xml:"ApplicationFrauds"`
+		MuleAccounts      windowXML `xml:"MuleAccounts"`
+		ScammerAccounts   windowXML `xml:"ScammerAccounts"`
+		OtherFrauds       windowXML `xml:"OtherFrauds"`
+		UnknownFrauds     windowXML `xml:"UnknownFrauds"`
+	} `xml:"FraudMarkers"`
+	OpenReporters int `xml:"InfractionReports>OpenReportsDistinctReporters"`
+}
+
+type windowXML struct {
+	D90 int `xml:"d90,attr"`
+	M12 int `xml:"m12,attr"`
+}
+
+// m12 counts closed months only, so what happened this month is in d90 alone.
+func (w windowXML) recent() int { return max(w.D90, w.M12) }
+
+func (s *statisticsXML) toStatistics() *Statistics {
+	if s == nil {
+		return nil
+	}
+	f := s.FraudMarkers
+	return &Statistics{
+		FraudMarkers: f.ApplicationFrauds.recent() + f.MuleAccounts.recent() + f.ScammerAccounts.recent() + f.OtherFrauds.recent() +
+			f.UnknownFrauds.recent(),
+		OpenReporters: s.OpenReporters,
+	}
 }
 
 type deleteEntryResponseXML struct {

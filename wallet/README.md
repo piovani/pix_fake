@@ -137,6 +137,11 @@ describes a payment, with CPFs shown as `***.123.456-**` (the payee of a transfe
 entry but no receipt of its own). `go run ./cmd/reports statement <account> --from 2026-12-01 --to 2027-01-01` writes the
 statement as CSV, in reais, with cells that a spreadsheet would run escaped.
 
+## Payer risk
+
+Resolving a key brings the DICT's anti-fraud counters: a payee with a fraud marker is refused, and other signs warn or ask
+the payer to confirm ([rules and settings](docs/risk.md)).
+
 ## Audit trail and logs
 
 Keys registered and removed, payments made, limits changed, contests opened and schedules created or cancelled are

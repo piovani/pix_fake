@@ -18,7 +18,7 @@ type KeyPayments interface {
 // before paying, and one resolution makes at most one payment, so a run cut short gives back the same payment.
 func PayKey(payments KeyPayments) Executor {
 	return ExecutorFunc(func(ctx context.Context, run Run) (string, error) {
-		in := payment.PayInput{AmountCents: run.Occurrence.AmountCents, Message: run.Schedule.Message}
+		in := payment.PayInput{AmountCents: run.Occurrence.AmountCents, Message: run.Schedule.Message, AcknowledgeRisk: true} // confirmed when scheduled
 		if run.Occurrence.Progress != "" {
 			in.ResolutionID = run.Occurrence.Progress
 			p, err := payments.Pay(ctx, in)
@@ -52,6 +52,8 @@ func keyFailure(err error) error {
 		return Fail(ReasonKeyNotFound)
 	case errors.Is(err, ledger.ErrInsufficientFunds):
 		return Fail(ReasonInsufficientFunds)
+	case errors.Is(err, payment.ErrRiskRefused):
+		return Fail(ReasonRiskRefused)
 	case errors.Is(err, ledger.ErrLimitExceeded):
 		return Fail(ReasonLimitExceeded)
 	case errors.Is(err, ledger.ErrAccountNotActive), errors.Is(err, ledger.ErrAccountNotFound):
