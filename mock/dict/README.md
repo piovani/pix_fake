@@ -1,8 +1,8 @@
 # DICT mock
 
 The Bacen **DICT** (Pix key directory and MED), following the [DICT API v2.13.0](docs/openapi.json): same paths, XML
-bodies, field names, validation and `problem+xml` errors, under `/api/v2`. Spec taken from the Bacen site on
-2026-11-11 (https://www.bcb.gov.br/content/estabilidadefinanceira/pix/API-DICT.html).
+bodies, field names, validation and `problem+xml` errors, under `/api/v2`. Where the spec comes from and when it was read:
+[`docs/specs.md`](../../docs/specs.md).
 
 ## Running
 

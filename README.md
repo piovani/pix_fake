@@ -118,7 +118,7 @@ docs/                   architecture, integration guide, roadmap
 - Bacen Pix API (OpenAPI): https://github.com/bacen/pix-api
 - ISO 20022 messages: https://www.iso20022.org/iso-20022-message-definitions
 
-Each mock keeps the spec it was built from in its `docs/`, with version and date.
+The versions followed and when each was read are in [`docs/specs.md`](docs/specs.md).
 
 ## License
 

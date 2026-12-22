@@ -19,7 +19,7 @@ WALLET_COVERDIR="$OUT/e2e" "$ROOT/scripts/e2e.sh" >"$OUT/e2e.log" 2>&1 || { tail
 
 echo "==> unit and PostgreSQL tests"
 (cd "$ROOT/wallet" && WALLET_TEST_DATABASE_URL="${WALLET_TEST_DATABASE_URL:-postgres://wallet:wallet@localhost:5434/wallet?sslmode=disable}" \
-  go test -count=1 -cover -coverpkg=./internal/...,./cmd/... ./internal/... ./cmd/... -args -test.gocoverdir="$OUT/unit" >"$OUT/unit.log" 2>&1) \
+  go test -race -count=1 -cover -coverpkg=./internal/...,./cmd/... ./internal/... ./cmd/... -args -test.gocoverdir="$OUT/unit" >"$OUT/unit.log" 2>&1) \
   || { tail -n 40 "$OUT/unit.log"; exit 1; }
 
 go tool covdata merge -i="$OUT/e2e,$OUT/unit" -o "$OUT/all"

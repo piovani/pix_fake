@@ -1,0 +1,27 @@
+# The Bacen site blocks automated clients, so a person re-reads the specs: this only reminds them.
+name: specs
+
+on:
+  schedule:
+    - cron: "0 12 1 * *" # the 1st of the month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: open the issue, unless one is open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="re-check the Bacen specs"
+          open="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq length)"
+          if [ "$open" = "0" ]; then
+            gh issue create --title "$title" --body "Compare each row of [docs/specs.md](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/main/docs/specs.md) with what the Bacen publishes today, and update the date checked."
+          fi
