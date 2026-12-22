@@ -522,16 +522,16 @@ func TestDynamicQRCodeRevised(t *testing.T) {
 	wantCode(t, "the amount before the revision", err, codes.InvalidArgument)
 }
 
-// A charge of Bruno expires one second after it was made.
+// A charge of Bruno that lasts an hour is refused after it.
 func TestDynamicQRCodeExpired(t *testing.T) {
 	e := needPixAPI(t)
 	txID := uniqueTxID("brunoexp")
 	var c walletCob
-	body := `{"calendario":{"expiracao":1},"valor":{"original":"1.00"},"chave":"` + brunoPhone + `"}`
+	body := `{"calendario":{"expiracao":3600},"valor":{"original":"1.00"},"chave":"` + brunoPhone + `"}`
 	if st := e.pixAPIDo(t, http.MethodPut, "/api/v2/cob/"+txID, seed.BrunoID, body, &c); st != http.StatusCreated {
 		t.Fatalf("PUT: status %d", st)
 	}
-	time.Sleep(2 * time.Second)
+	moveClock(t, 2*time.Hour)
 	_, err := e.payments.ResolveQRCode(ctx(t), &walletv1.ResolveQRCodeRequest{AccountId: seed.AnaID, Payload: c.PixCopiaECola})
 	wantCode(t, "an expired charge", err, codes.FailedPrecondition)
 }

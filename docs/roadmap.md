@@ -480,27 +480,27 @@ customer pays a key with a fraud marker as if nothing was known. After phase 18,
   checked in the same transaction as the limits of phase 18. Done when: a PostgreSQL test with concurrent payments, as
   in 18.3.
 
-## Phase 25: Time control and scenario library (planned)
+## Phase 25: Time control and scenario library (done)
 
 Pix Automático, scheduled payments, limits (night, daily), charge due dates and MED deadlines all depend on the clock.
 Tests wait for real time or inject a clock in unit tests only, and no mock can be told that "tomorrow" has come.
 
-- [ ] **25.1 [judgment] Design.** One way to move time in the whole environment: a control endpoint in each mock
+- [x] **25.1 [judgment] Design.** One way to move time in the whole environment: a control endpoint in each mock
   (`POST /mock/clock` with a fixed instant or an offset, `DELETE` to go back to the real clock), and the same for the
   wallet processes through an env var read at startup plus an ops command. Decide whether the wallet takes the time from
   the mocks or has its own. Write it in `docs/architecture.md`. Done when: the doc answers how each deadline kind
   (SPI timeouts, charge due dates, claim and MED deadlines, schedule sweeps) sees the controlled time.
-- [ ] **25.2 Mock clocks.** The `now` already injected in the services reads the controlled clock, in `mock/dict` and
+- [x] **25.2 Mock clocks.** The `now` already injected in the services reads the controlled clock, in `mock/dict` and
   `mock/spi` (the `charge` package already has `Today`). Done when: control API tests, and `make reset` also puts the
   clock back.
-- [ ] **25.3 Wallet clock.** The same for `cmd/api` and `cmd/worker` (the `now` field each service has), with a clear
+- [x] **25.3 Wallet clock.** The same for `cmd/api` and `cmd/worker` (the `now` field each service has), with a clear
   failure when a controlled clock is set outside the dev environment (a config flag that is off by default). Done
   when: tests that move the clock and see a schedule and a limit change react.
-- [ ] **25.4 Scenarios.** A `scenarios/` folder of named, versioned scripts (JSON or Go) the simulator and the e2e
+- [x] **25.4 Scenarios.** A `scenarios/` folder of named, versioned scripts (JSON or Go) the simulator and the e2e
   tests both run: "scheduled payment on a holiday", "Pix Automático without balance, then with", "contest then funds
   recovery", "night limit". A `make scenario NAME=...` target and a list in the simulator. Done when: every scenario
-  runs green on `make e2e` and is listed in the simulator.
-- [ ] **25.5 Remove sleeps.** The end-to-end tests use waits and polling in several places (`wallet/e2e`); replace them
+  runs green on `make e2e` and is listed in the simulator. (In `simulator/scenarios`, so there is one interpreter.)
+- [x] **25.5 Remove sleeps.** The end-to-end tests use waits and polling in several places (`wallet/e2e`); replace them
   with clock moves where the wait was for time to pass. Done when: no `time.Sleep` for business time is left in
   `wallet/e2e`.
 

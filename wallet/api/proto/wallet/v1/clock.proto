@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package wallet.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "pixfake/wallet/gen/wallet/v1;walletv1";
+
+// ClockService moves the wallet's clock to make deadlines come. Development only: it is served when the wallet runs
+// with WALLET_CLOCK_CONTROL=true, and only to operators.
+service ClockService {
+  rpc GetClock(GetClockRequest) returns (GetClockResponse);
+  rpc SetClock(SetClockRequest) returns (SetClockResponse);
+}
+
+message GetClockRequest {}
+
+message GetClockResponse {
+  google.protobuf.Timestamp now = 1;
+  int64 offset_seconds = 2;
+}
+
+message SetClockRequest {
+  // Neither goes back to the real time.
+  oneof to {
+    google.protobuf.Timestamp instant = 1; // it keeps running from there
+    int64 offset_seconds = 2;              // from the real time
+  }
+}
+
+message SetClockResponse {
+  google.protobuf.Timestamp now = 1;
+}

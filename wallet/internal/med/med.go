@@ -11,6 +11,7 @@ import (
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/clock"
 )
 
 var (
@@ -131,7 +132,7 @@ type Service struct {
 }
 
 func New(dict Directory, accounts Accounts, payments Payments, store Store, contact Contact) *Service {
-	return &Service{dict: dict, accounts: accounts, payments: payments, store: store, contact: contact, now: time.Now}
+	return &Service{dict: dict, accounts: accounts, payments: payments, store: store, contact: contact, now: clock.Now}
 }
 
 const listLimit = 200

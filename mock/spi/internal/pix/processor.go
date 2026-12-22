@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"pixfake/mock/spi/internal/clock"
 	"pixfake/mock/spi/internal/iso"
 	"pixfake/mock/spi/internal/spi"
 )
@@ -61,7 +62,7 @@ const DefaultTimeout = 40 * time.Second
 func NewProcessor(svc *spi.Service, store Storage, participants Participants, responder Responder, log *slog.Logger) *Processor {
 	return &Processor{
 		Timeout: DefaultTimeout,
-		svc:     svc, payments: store, reports: store, participants: participants, responder: responder, log: log, now: time.Now,
+		svc:     svc, payments: store, reports: store, participants: participants, responder: responder, log: log, now: clock.Now,
 	}
 }
 

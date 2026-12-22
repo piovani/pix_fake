@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"pixfake/mock/dict/internal/clock"
 	"pixfake/mock/dict/internal/dict"
 )
 
@@ -29,7 +30,7 @@ func scope(participant string, kt dict.KeyType) string { return participant + "/
 
 func (s *Store) event(e dict.Entry, typ dict.CIDEventType) {
 	k := scope(e.Account.Participant, e.KeyType)
-	s.events[k] = append(s.events[k], dict.CIDEvent{Type: typ, CID: e.CID, Timestamp: time.Now().UTC().Truncate(time.Millisecond)})
+	s.events[k] = append(s.events[k], dict.CIDEvent{Type: typ, CID: e.CID, Timestamp: clock.Now().UTC().Truncate(time.Millisecond)})
 }
 
 func rid(participant, requestID string) string { return participant + "/" + requestID }

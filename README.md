@@ -52,6 +52,7 @@ make down
 | Target | |
 |--------|-|
 | `make sim` | wallet API + worker + simulator on :8090 (after `make up`) |
+| `make scenario NAME=...` | runs a scenario on the running `make sim` (without NAME, lists them) |
 | `make setup` / `make reset` | only the mocks, seeded / back to the seed |
 | `make check` | closing test against `make setup` |
 | `make test` / `make test-integration` | unit tests / everything on PostgreSQL |

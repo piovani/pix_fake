@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"pixfake/wallet/internal/platform/audit"
+	"pixfake/wallet/internal/platform/clock"
 )
 
 // Postgres is the Store in the wallet's database.
@@ -271,12 +272,13 @@ func (p *Postgres) ContestsOf(ctx context.Context, accountID string) ([]Contest,
 }
 
 func (p *Postgres) ContestsToSubmit(ctx context.Context, limit int) ([]Contest, error) {
-	return p.contests(ctx, `status IN ('OPENING', 'AGREED') AND updated_at < now() - interval '10 seconds' ORDER BY updated_at LIMIT $1`, limit)
+	return p.contests(ctx, `status IN ('OPENING', 'AGREED') AND updated_at < $2 ORDER BY updated_at LIMIT $1`,
+		limit, clock.Now().Add(-10*time.Second))
 }
 
 func (p *Postgres) RecoveriesToCheck(ctx context.Context, limit int) ([]Contest, error) {
-	return p.contests(ctx, `funds_recovery_id <> '' AND status IN ('REPORTED', 'REFUND_REQUESTED') AND updated_at < now() - interval '1 hour'
-		ORDER BY updated_at LIMIT $1`, limit)
+	return p.contests(ctx, `funds_recovery_id <> '' AND status IN ('REPORTED', 'REFUND_REQUESTED') AND updated_at < $2
+		ORDER BY updated_at LIMIT $1`, limit, clock.Now().Add(-time.Hour))
 }
 
 func (p *Postgres) SaveContest(ctx context.Context, c Contest) error {

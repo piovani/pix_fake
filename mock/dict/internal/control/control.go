@@ -3,6 +3,7 @@
 // JSON, to be easy to call from a script.
 //
 //	GET    /mock/entries[?participant=&limit=]   the registered keys, ordered by key
+//	GET|POST|DELETE /mock/clock                 reads, moves ({"offset":"24h"} or {"instant":...}) or restores the clock
 //	POST   /mock/reset                           removes every entry and loads the seed data again
 //	GET    /mock/faults, POST /mock/faults, DELETE /mock/faults[/{id}]   make the API answer 429/503 or late
 //	GET    /mock/transactions, POST /mock/transactions   the transactions settled in the SPI that the DICT knows (MED)
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"time"
 
+	"pixfake/mock/dict/internal/clock"
 	"pixfake/mock/dict/internal/dict"
 	"pixfake/mock/dict/internal/fault"
 )
@@ -62,6 +64,9 @@ func (c *Control) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /mock/entries", c.entries)
 	mux.HandleFunc("POST /mock/reset", c.reset)
+	mux.HandleFunc("GET /mock/clock", clock.Handler)
+	mux.HandleFunc("POST /mock/clock", clock.Handler)
+	mux.HandleFunc("DELETE /mock/clock", clock.Handler)
 	mux.HandleFunc("GET /mock/faults", c.listFaults)
 	mux.HandleFunc("POST /mock/faults", c.addFault)
 	mux.HandleFunc("DELETE /mock/faults", c.clearFaults)
@@ -130,6 +135,7 @@ func (c *Control) entries(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Control) reset(w http.ResponseWriter, r *http.Request) {
+	clock.Set(0)
 	if err := c.Store.DeleteAll(r.Context()); err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return

@@ -18,6 +18,7 @@ import (
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/clock"
 )
 
 var (
@@ -145,7 +146,7 @@ type Service struct {
 // New serves locations at host ("pix.wallet.example" or "localhost:9091"), signed by signer.
 func New(accounts Accounts, keys Keys, payments Payments, store Store, signer Signer, host, city string) *Service {
 	return &Service{
-		accounts: accounts, keys: keys, payments: payments, store: store, signer: signer, host: host, city: city, now: time.Now,
+		accounts: accounts, keys: keys, payments: payments, store: store, signer: signer, host: host, city: city, now: clock.Now,
 	}
 }
 

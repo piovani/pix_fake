@@ -75,7 +75,8 @@ func dialWallet(t *testing.T, who string) *grpc.ClientConn {
 	if cfg := clientTLS(t, who); cfg != nil {
 		creds = credentials.NewTLS(cfg)
 	}
-	conn, err := grpc.NewClient(os.Getenv("WALLET_E2E_GRPC_ADDR"), grpc.WithTransportCredentials(creds))
+	conn, err := grpc.NewClient(os.Getenv("WALLET_E2E_GRPC_ADDR"), grpc.WithTransportCredentials(creds),
+		grpc.WithDisableServiceConfig()) // no TXT lookup, which some networks take seconds to answer
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func (e env) asCustomer(t *testing.T, name string) env {
 // dialPlain opens a gRPC connection in plain text, to see that the wallet does not answer it.
 func dialPlain(t *testing.T) *grpc.ClientConn {
 	t.Helper()
-	conn, err := grpc.NewClient(os.Getenv("WALLET_E2E_GRPC_ADDR"), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(os.Getenv("WALLET_E2E_GRPC_ADDR"), grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithDisableServiceConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

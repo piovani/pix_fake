@@ -217,6 +217,15 @@
   </div>
 </section>
 
+<section class="tab" data-tab="scenarios" data-title="Scenarios">
+  <div class="card">
+    <h2>Scenarios</h2>
+    <p class="hint">Each one moves the controlled clock of the wallet, the DICT and the SPI, and puts it back at the end. Needs make sim.</p>
+    <table><thead><tr><th>Name</th><th>What it shows</th><th></th></tr></thead><tbody id="scenarios"></tbody></table>
+    <pre id="scn-out"></pre>
+  </div>
+</section>
+
 <section class="tab" data-tab="ops" data-title="Accounts &amp; ops">
   <div class="card">
     <h2>Wallet account status and limit</h2>
@@ -677,6 +686,23 @@ async function addFault(btn) {
   });
 }
 async function clearFaults(btn) { await busy(btn, async () => { const { trace } = await api("POST", "/api/faults/clear"); event("ok", "Faults cleared", "", trace); loadFaults(); }); }
+async function loadScenarios() {
+  try {
+    const { data } = await api("GET", "/api/scenarios");
+    $("scenarios").innerHTML = data.map((s) => `<tr><td class="mono">${esc(s.name)} v${Number(s.version)}</td><td>${esc(s.title)}</td>
+      <td><button class="btn small" onclick="runScenario('${esc(s.name)}', this)">Run</button></td></tr>`).join("");
+  } catch (e) { $("scn-out").textContent = e.message; }
+}
+async function runScenario(name, btn) {
+  await busy(btn, async () => {
+    $("scn-out").textContent = "running " + name + "…";
+    try {
+      const { data } = await api("POST", `/api/scenarios/${name}`);
+      $("scn-out").textContent = (data.steps || []).join("\n") + (data.error ? "\nFAILED: " + data.error : "\ndone");
+    } catch (e) { $("scn-out").textContent = e.message; }
+    refresh();
+  });
+}
 async function resetMocks(btn) {
   if (!confirm("Put both mocks back to their seed data? Keys registered and SPI payments are dropped; the wallet's own data stays.")) return;
   await busy(btn, async () => { try { const { trace } = await api("POST", "/api/reset"); event("ok", "Both mocks are back to their seed", "", trace); } catch (e) { event("bad", "Reset failed", esc(e.message), e.trace); } refresh(); loadDictKeys(); });
@@ -746,6 +772,7 @@ function tabs() {
     if (t === "qr") loadQRKeys();
     if (t === "ops") loadSpiAccounts();
     if (t === "faults") loadFaults();
+    if (t === "scenarios") loadScenarios();
     if (t === "messages") loadMessages();
     if (t === "certs") loadCertificates();
     if (t === "grafana" && !$("dash").src) $("dash").src = CFG.grafana + "/d/pix-overview/pix-overview?kiosk&refresh=10s&from=now-30m&to=now";

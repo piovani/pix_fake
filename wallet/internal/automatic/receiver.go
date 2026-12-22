@@ -13,6 +13,7 @@ import (
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/clock"
 	"pixfake/wallet/internal/schedule"
 )
 
@@ -271,7 +272,7 @@ func NewReceiver(accounts Accounts, payments ReceivedPayments, bank Bank, store 
 	if err != nil {
 		panic(err) // embedded by time/tzdata
 	}
-	return &Receiver{accounts: accounts, payments: payments, bank: bank, store: store, ispb: ispb, loc: loc, now: time.Now}
+	return &Receiver{accounts: accounts, payments: payments, bank: bank, store: store, ispb: ispb, loc: loc, now: clock.Now}
 }
 
 // WithAllowToday accepts charges due today or tomorrow, for tests and demos; the payer's PSP asks for two days (FCD2).

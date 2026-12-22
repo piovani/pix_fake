@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/clock"
 )
 
 var (
@@ -138,7 +138,7 @@ func (s *Service) SweepClaims(ctx context.Context) (acted int, _ error) {
 	}
 	for _, c := range claims {
 		var err error
-		lapsed := !c.ResolutionPeriodEnd.IsZero() && time.Now().After(c.ResolutionPeriodEnd)
+		lapsed := !c.ResolutionPeriodEnd.IsZero() && clock.Now().After(c.ResolutionPeriodEnd)
 		switch {
 		case c.Status == pix.ClaimOpen:
 			_, err = s.claimDict.AcknowledgeClaim(ctx, c.ID)

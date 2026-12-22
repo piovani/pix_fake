@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"pixfake/wallet/internal/pix"
+	"pixfake/wallet/internal/platform/clock"
 	"pixfake/wallet/internal/platform/db"
 )
 
@@ -318,7 +319,7 @@ func (p *Postgres) UpdateCharge(ctx context.Context, c Charge) (bool, error) {
 			return err
 		}
 		updated = true
-		return insertRevision(ctx, tx, c, time.Now())
+		return insertRevision(ctx, tx, c, clock.Now())
 	})
 	if isCode(err, "23505") {
 		return false, nil

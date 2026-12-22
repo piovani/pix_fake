@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"time"
 
+	"pixfake/mock/dict/internal/clock"
 	"pixfake/mock/dict/internal/dict"
 	"pixfake/mock/dict/internal/fault"
 )
@@ -65,7 +66,7 @@ func (s *Server) WithSignatures(sig Signatures) *Server {
 
 // New creates the server. health is called on GET /healthz (it may be nil).
 func New(svc *dict.Service, log *slog.Logger, health func(context.Context) error) *Server {
-	return &Server{svc: svc, log: log, health: health, now: time.Now}
+	return &Server{svc: svc, log: log, health: health, now: clock.Now}
 }
 
 // WithFaults makes the API apply the fault rules (429, 503, delays) that a test adds through the control API.
@@ -289,7 +290,7 @@ func (s *Server) withCorrelationID(next http.Handler) http.Handler {
 		var b [16]byte
 		_, _ = rand.Read(b[:])
 		ctx := context.WithValue(r.Context(), ctxKey{}, hex.EncodeToString(b[:]))
-		start := s.now()
+		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r.WithContext(ctx))
 		s.log.InfoContext(ctx, "request", "method", r.Method, "path", r.URL.Path, "status", rec.status,

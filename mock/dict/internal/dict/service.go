@@ -3,6 +3,7 @@ package dict
 import (
 	"context"
 	"errors"
+	"pixfake/mock/dict/internal/clock"
 	"time"
 )
 
@@ -42,7 +43,7 @@ type Service struct {
 }
 
 func NewService(repo Repository) *Service {
-	return &Service{repo: repo, now: time.Now, newEVP: NewEVP, newID: NewEVP}
+	return &Service{repo: repo, now: clock.Now, newEVP: NewEVP, newID: NewEVP}
 }
 
 // WithClaims holds the entry of a claimed key as it is, and keeps others from registering the key meanwhile.

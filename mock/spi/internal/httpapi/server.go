@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"pixfake/mock/spi/internal/clock"
 	"pixfake/mock/spi/internal/fault"
 	"pixfake/mock/spi/internal/spi"
 )
@@ -49,7 +50,7 @@ func (s *Server) WithAuth(a Authenticator) *Server {
 
 // New creates the server. health is called on GET /healthz (it may be nil).
 func New(svc *spi.Service, log *slog.Logger, health func(context.Context) error) *Server {
-	return &Server{svc: svc, log: log, health: health, now: time.Now}
+	return &Server{svc: svc, log: log, health: health, now: clock.Now}
 }
 
 // WithParticipants makes the API refuse (403) a path ISPB that is not a registered participant, as the real SPI
@@ -207,7 +208,7 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := s.now()
+		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		s.log.InfoContext(r.Context(), "request", "method", r.Method, "path", r.URL.Path, "status", rec.status,

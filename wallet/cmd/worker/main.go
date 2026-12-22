@@ -28,6 +28,7 @@ import (
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixkey"
+	"pixfake/wallet/internal/platform/clock"
 	"pixfake/wallet/internal/platform/config"
 	"pixfake/wallet/internal/platform/db"
 	"pixfake/wallet/internal/platform/telemetry"
@@ -72,6 +73,10 @@ func main() {
 		os.Exit(1)
 	}
 	defer pool.Close()
+	if err := clock.Start(context.Background(), pool, cfg.ClockControl, cfg.ClockOffset); err != nil {
+		log.Error("clock", "err", err)
+		os.Exit(1)
+	}
 
 	accounts := customer.Ledger(pool).WithLimits(cfg.Limits)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)

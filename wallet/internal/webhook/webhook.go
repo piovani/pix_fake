@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"pixfake/wallet/internal/platform/clock"
 	"strings"
 	"syscall"
 	"time"
@@ -100,7 +101,7 @@ func New(store Store, keys Keys, opts Options) *Service {
 	}
 	client := &http.Client{Transport: t, Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Service{store: store, keys: keys, opts: opts, client: client, now: time.Now}
+	return &Service{store: store, keys: keys, opts: opts, client: client, now: clock.Now}
 }
 
 // WithRender sets how the body posted for a payment is made; only what delivers needs it.

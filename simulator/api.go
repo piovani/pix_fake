@@ -22,10 +22,12 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"pixfake/simulator/scenarios"
 	walletv1 "pixfake/wallet/gen/wallet/v1"
 )
 
 type sim struct {
+	world    scenarios.World
 	cfg      config
 	http     *http.Client
 	accounts walletv1.AccountServiceClient
@@ -36,8 +38,10 @@ type sim struct {
 
 func newSim(cfg config, conn *grpc.ClientConn, client *http.Client) *sim {
 	return &sim{
-		cfg:      cfg,
-		http:     client,
+		cfg:  cfg,
+		http: client,
+		world: scenarios.World{Wallet: conn, SPI: cfg.SPI,
+			DICT: scenarios.DICT{URL: cfg.DICT, APIURL: cfg.DICTAPI, PKIDir: cfg.PKIDir, ServerName: cfg.DICTServerName}},
 		accounts: walletv1.NewAccountServiceClient(conn),
 		keys:     walletv1.NewKeyServiceClient(conn),
 		payments: walletv1.NewPaymentServiceClient(conn),
@@ -48,6 +52,8 @@ func newSim(cfg config, conn *grpc.ClientConn, client *http.Client) *sim {
 func (s *sim) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/config", s.config)
 	m.HandleFunc("GET /api/status", s.status)
+	m.HandleFunc("GET /api/scenarios", s.scenarioList)
+	m.HandleFunc("POST /api/scenarios/{name}", s.scenarioRun)
 
 	m.HandleFunc("GET /api/wallet/accounts", s.walletAccounts)
 	m.HandleFunc("GET /api/wallet/accounts/{id}/payments", s.walletPayments)
