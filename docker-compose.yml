@@ -65,6 +65,22 @@ services:
       timeout: 3s
       retries: 15
 
+  postgres-openfinance:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: openfinance
+      POSTGRES_PASSWORD: openfinance
+      POSTGRES_DB: openfinance
+    ports:
+      - "5437:5432"
+    volumes:
+      - openfinance-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openfinance -d openfinance"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   dict:
     build: ./mock/dict
     environment:
@@ -195,6 +211,23 @@ services:
       timeout: 3s
       retries: 15
 
+  # The Open Finance mock: the institution that holds the payer's account, for the wallet as payment initiator.
+  openfinance:
+    build: ./mock/openfinance
+    environment:
+      OPENFINANCE_DATABASE_URL: postgres://openfinance:openfinance@postgres-openfinance:5432/openfinance?sslmode=disable
+    # a static token and an open control API: this machine only
+    ports:
+      - "127.0.0.1:8084:8084"
+    depends_on:
+      postgres-openfinance:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/healthz >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   # Grafana with Prometheus (metrics), Loki (logs) and Tempo (traces) behind an OpenTelemetry collector, in one image
   # meant for development. The wallet, run with go run, sends to localhost:4318.
   lgtm:
@@ -229,6 +262,7 @@ services:
       WALLET_QR_ADDR: ":9092"
       WALLET_PUBLIC_HOST: wallet-h:9092
       WALLET_NOTIFICATION_URL: http://notification:8083
+      WALLET_OPENFINANCE_URL: http://openfinance:8084/open-banking/payments/v4
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
     volumes:
       - ./.pki:/pki:ro
@@ -287,3 +321,4 @@ volumes:
   spi-pgdata:
   sta-pgdata:
   notification-pgdata:
+  openfinance-pgdata:

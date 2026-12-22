@@ -15,3 +15,4 @@ The kept copies have their SHA-256 in the README beside them.
 | Manual de Segurança do SFN, Vol. I and II | 6.01 | 2026-12-11 | bcb.gov.br, [notes](../mock/sta/docs/README.md) | `mock/sta`, `pki`, signing everywhere |
 | Manual do Módulo SPI do SPB-Web; Informe SPI 007/2026 | 4.0; 007 | 2026-12-11 | bcb.gov.br, [notes](../mock/sta/docs/README.md) | `mock/sta` |
 | Payer limits: IN BCB 669/2025 (read); Res. BCB 1/2020 and IN BCB 512/2024 (**not read**) | - | 2026-12-22 | [notes](../wallet/docs/limits.md) | `wallet` |
+| Open Finance Brasil, API Payment Initiation (OpenAPI) | 4.0.0 | 2026-12-22 | [OpenBanking-Brasil/openapi](https://github.com/OpenBanking-Brasil/openapi), [kept copy](../mock/openfinance/docs/README.md) | `mock/openfinance`, `wallet` |

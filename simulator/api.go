@@ -79,6 +79,10 @@ func (s *sim) routes(m *http.ServeMux) {
 
 	m.HandleFunc("GET /api/notifications", s.proxy(s.cfg.Notification, "/mock/notifications"))
 	m.HandleFunc("POST /api/notifications/faults", s.forward(s.cfg.Notification, "/mock/faults"))
+	// the account holder of Open Finance: the wallet's side is its OpenFinanceService, through /api/wallet/rpc
+	m.HandleFunc("POST /api/openfinance/authorise", s.forward(s.cfg.OpenFinance, "/mock/consents/authorise"))
+	m.HandleFunc("POST /api/openfinance/reject", s.forward(s.cfg.OpenFinance, "/mock/consents/reject"))
+	m.HandleFunc("POST /api/openfinance/status", s.forward(s.cfg.OpenFinance, "/mock/payments/status"))
 	m.HandleFunc("GET /api/spi/pi-accounts", s.proxy(s.cfg.SPI, "/mock/pi-accounts"))
 	m.HandleFunc("PUT /api/spi/pi-accounts/{ispb}", s.setPIAccount)
 	m.HandleFunc("GET /api/spi/accounts", s.proxy(s.cfg.SPI, "/mock/accounts"))
@@ -271,6 +275,7 @@ func (s *sim) status(w http.ResponseWriter, r *http.Request) {
 		"wallet":       err == nil && res.Status == grpc_health_v1.HealthCheckResponse_SERVING,
 		"grafana":      up(s.cfg.Grafana + "/api/health"),
 		"notification": up(s.cfg.Notification + "/healthz"),
+		"openfinance":  up(s.cfg.OpenFinance + "/healthz"),
 	})
 }
 

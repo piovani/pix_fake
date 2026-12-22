@@ -325,6 +325,22 @@
   </div>
 </section>
 
+<section class="tab" data-tab="openfinance" data-title="Open Finance">
+  <div class="card">
+    <h2>Pay from an account at another institution</h2>
+    <p class="hint">The wallet is the payment initiator: it asks the holder (the Open Finance mock) for a consent, the user authorises it there, and only then is the payment made. No money moves in the SPI or in the wallet.</p>
+    <div class="row">
+      <label>Customer<select id="of-account"></select></label>
+      <label>Pix key to pay<input id="of-key" value="+5521999990003"></label>
+      <label>Amount (R$)<input id="of-amount" value="10.00"></label>
+      <button class="btn" onclick="ofCreate(this)">Ask for the consent</button>
+      <button class="btn ghost" onclick="loadOpenFinance(this)">Refresh</button>
+    </div>
+    <div class="err" id="of-err"></div>
+    <table><thead><tr><th>Payee</th><th>Amount</th><th>Consent</th><th>Payment</th><th>At the holder, as the user</th><th>At the wallet</th></tr></thead><tbody id="of-list"></tbody></table>
+  </div>
+</section>
+
 <section class="tab" data-tab="messages" data-title="SPI messages">
   <div class="card">
     <h2>What the SPI exchanged with the wallet</h2>
@@ -516,6 +532,42 @@ async function failNotifications(btn) {
     catch (e) { $("n-err").textContent = e.message; }
   });
 }
+
+// --- Open Finance ---
+const OF_RPC = "/api/wallet/rpc/OpenFinanceService/";
+let OF_LIST = [];
+
+async function ofDo(btn, fn) {
+  $("of-err").textContent = "";
+  await busy(btn, async () => {
+    try { await fn(); await ofList(); } catch (e) { $("of-err").textContent = e.message; }
+  });
+}
+async function ofList() {
+  const account_id = $("of-account").value;
+  const { data } = await api("POST", OF_RPC + "ListInitiations", { account_id });
+  // GetInitiation is what asks the holder
+  OF_LIST = await Promise.all((data.initiations || []).map(async (i) =>
+    (await api("POST", OF_RPC + "GetInitiation", { account_id, initiation_id: i.id })).data.initiation));
+  $("of-list").innerHTML = OF_LIST.map((i, n) => {
+    const settled = ["ACSC", "RJCT", "CANC"].includes(i.payment_status);
+    const holder = i.consent_status === "AWAITING_AUTHORISATION"
+      ? `<button class="btn small" onclick="ofHolder(${n}, 'authorise', this)">Authorise</button> <button class="btn small ghost" onclick="ofHolder(${n}, 'reject', this)">Reject</button>`
+      : i.payment_id && !settled
+        ? `<button class="btn small" onclick="ofStatus(${n}, 'ACSC', this)">Settle</button> <button class="btn small ghost" onclick="ofStatus(${n}, 'RJCT', this)">Refuse</button>`
+        : "";
+    const pay = i.consent_status === "AUTHORISED" ? `<button class="btn small" onclick="ofSubmit(${n}, this)">Pay</button>` : "";
+    return `<tr><td>${esc(i.creditor_name)} <span class="mono">${esc(i.key)}</span></td><td>${money(Number(i.amount_cents))}</td>
+      <td>${esc(i.consent_status)}</td><td>${esc(i.payment_status)} <span class="hint">${esc(i.rejection_code)}</span></td><td>${holder}</td><td>${pay}</td></tr>`;
+  }).join("") || `<tr><td colspan="6" class="hint">nothing yet</td></tr>`;
+}
+const loadOpenFinance = (btn) => ofDo(btn, async () => {});
+const ofCreate = (btn) => ofDo(btn, () => api("POST", OF_RPC + "CreateInitiation", { account_id: $("of-account").value,
+  request_id: "sim-" + Date.now(), key: $("of-key").value.trim(), amount_cents: cents($("of-amount").value) }));
+const ofHolder = (n, verb, btn) => ofDo(btn, () => api("POST", "/api/openfinance/" + verb, { consentId: OF_LIST[n].consent_id }));
+const ofStatus = (n, status, btn) => ofDo(btn, () => api("POST", "/api/openfinance/status", { paymentId: OF_LIST[n].payment_id, status }));
+const ofSubmit = (n, btn) => ofDo(btn, () => api("POST", OF_RPC + "SubmitInitiation", { account_id: OF_LIST[n].account_id,
+  initiation_id: OF_LIST[n].id, amount_cents: OF_LIST[n].amount_cents }));
 
 async function loadPI(btn) {
   $("pi-err").textContent = "";
@@ -950,6 +1002,7 @@ function tabs() {
     if (t === "all") loadOperations();
     if (t === "backoffice") loadBackoffice();
     if (t === "messages") loadMessages();
+    if (t === "openfinance") loadOpenFinance();
     if (t === "certs") loadCertificates();
     if (t === "grafana" && !$("dash").src) $("dash").src = CFG.grafana + "/d/pix-overview/pix-overview?kiosk&refresh=10s&from=now-30m&to=now";
   };
@@ -962,7 +1015,8 @@ function tabs() {
   try { CFG = (await api("GET", "/api/config")).data; } catch { }
   $("grafana-link").href = CFG.grafana + "/d/pix-overview/pix-overview";
   const opts = CFG.accounts.map((a) => `<option value="${a.ID}" data-number="${a.Number}">${esc(a.Name)}</option>`).join("");
-  for (const id of ["ov-account", "pay-account", "recv-account", "ret-account", "wk-account", "sq-account", "cob-account", "pq-account"]) $(id).innerHTML = opts;
+  for (const id of ["ov-account", "pay-account", "recv-account", "ret-account", "wk-account", "sq-account", "cob-account", "pq-account", "of-account"]) $(id).innerHTML = opts;
+  $("of-account").onchange = () => loadOpenFinance();
   presets(); opsTable(); tabs(); refresh();
   try { await loadSpiAccounts(); } catch { }
   setInterval(refresh, 5000);

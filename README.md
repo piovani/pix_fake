@@ -23,6 +23,7 @@ The wallet talks to them as it would to the real thing: going live is a config c
 | `mock/dict` | DICT API v2.13.0: keys, reconciliation, MED (reports, refunds, funds recovery), HTTP + XML | [README](mock/dict/README.md) |
 | `mock/spi` | SPI: ISO 20022 payments, returns, reports; tells the DICT what settled | [README](mock/spi/README.md) |
 | `mock/notification` | Stands in for a push, SMS and e-mail provider: keeps what it is asked to send | [README](mock/notification/README.md) |
+| `mock/openfinance` | The institution that holds a payer's account, in Open Finance: consents and payments, with the wallet as initiator | [README](mock/openfinance/README.md) |
 | `wallet` | The wallet: Go + gRPC, its own database, independent of the mocks; keys, MED, QR codes, Pix Agendado, Cobrança, Saque/Troco and Automático (as payer's and receiver's PSP) | [README](wallet/README.md) |
 | `mcp` | MCP server: an AI agent works on one account, with the person confirming payments | [README](mcp/README.md) |
 | `simulator` | A web page to drive every situation and watch it happen | [below](#simulator) |
@@ -111,6 +112,7 @@ path (SPI), which is what plain `curl` and the examples of the integration guide
 ```
 mock/dict, mock/spi     the mocks, each with its own module, database and README
 mock/notification       the notification mock
+mock/openfinance        the Open Finance account holder mock
 wallet/                 the wallet; shares nothing with mock/
 simulator/              web page to drive and watch every situation (make sim)
 mcp/                    MCP server over the wallet's gRPC API

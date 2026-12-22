@@ -30,6 +30,7 @@ var web embed.FS
 type config struct {
 	Addr, Wallet, PixAPI, DICT, SPI, Grafana, WalletDir, OTLP string
 	Notification                                              string
+	OpenFinance                                               string
 	// The operator certificate the wallet requires (phase 8), the roots that sign the wallet's server certificate and its host name.
 	TLSCert, TLSKey, TLSRoots, TLSServerName string
 	// With the mocks in PKI mode (phase 32): DICT and SPI are the admin ports, and a call to the DICT API goes to DICTAPI
@@ -50,6 +51,7 @@ func load() config {
 		DICT:            env("SIM_DICT_URL", "http://localhost:8080"),
 		SPI:             env("SIM_SPI_URL", "http://localhost:8081"),
 		Notification:    env("SIM_NOTIFICATION_URL", "http://localhost:8083"),
+		OpenFinance:     env("SIM_OPENFINANCE_URL", "http://localhost:8084"),
 		Grafana:         env("SIM_GRAFANA_URL", "http://localhost:3000"),
 		WalletDir:       env("SIM_WALLET_DIR", "../wallet"),
 		OTLP:            env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),

@@ -6,6 +6,7 @@ updates:
       - /mock/dict
       - /mock/spi
       - /mock/notification
+      - /mock/openfinance
       - /wallet
       - /mcp
     schedule:

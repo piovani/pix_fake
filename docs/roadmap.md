@@ -283,7 +283,8 @@ Today it is docker-compose only. This phase is the operational side, not a Pix p
 
 On the Bacen's agenda but with incomplete specs, so this waits like phase 5.
 
-- [ ] Open Finance payment initiation (PISP), the wallet as initiator
+- [x] Open Finance payment initiation (PISP), the wallet as initiator: single immediate payments to a DICT key, on
+  Payments API 4.0.0, against `mock/openfinance` with a simplified security profile (no OAuth, JWS or mTLS)
 - [ ] Pix Internacional (cross-border), once a spec is published
 
 ## Phase 17: Notification mock (done)

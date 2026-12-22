@@ -59,6 +59,7 @@ turns it off.
 | `KeyService` | `RegisterKey`, `ListKeys`, `RemoveKey`, `ClaimKey`, `ListClaims`, `ConfirmClaim`, `CancelClaim`, `CompleteClaim` |
 | `PaymentService` | `ResolveKey`, `ResolveQRCode`, `CreateStaticQRCode`, `CreatePayment`, `GetPayment`, `GetReceipt`, `ListPayments`, `ReturnPayment` |
 | `ContactService` | `AddContact`, `ListContacts`, `RemoveContact` |
+| `OpenFinanceService` | `CreateInitiation`, `SubmitInitiation`, `GetInitiation`, `ListInitiations` |
 | `ContestService` | `ContestPayment`, `GetContest`, `ListContests`, `CancelContest` |
 | `ScheduleService` | `SchedulePayment`, `ListScheduledPayments`, `GetScheduledPayment`, `CancelScheduledPayment` |
 | `AutomaticService` | `ListAuthorizations`, `GetAuthorization`, `AcceptAuthorization`, `RejectAuthorization`, `CancelAuthorization` |
@@ -601,6 +602,23 @@ make coverage            # repo root: e2e and unit coverage, merged
 
 With `WALLET_NOTIFICATION_URL` set, the worker tells the [notification mock](../mock/notification/README.md) of the
 users' Pix, contests and blocked money. Empty sends nothing, and the outbox still fills.
+
+## Open Finance payment initiation (phase 16)
+
+With `WALLET_OPENFINANCE_URL` set (the base of the holder's Payments API, up to `/open-banking/payments/v4`), a customer
+pays a Pix key from an account held at another institution, and the wallet is the initiator (PISP). The holder here is
+the [Open Finance mock](../mock/openfinance/README.md), which also lists how the security profile is simplified.
+
+1. `CreateInitiation`: the wallet resolves the key (its own accounts, the customer's included, or the DICT) and asks the
+   holder for a consent.
+2. The customer authorises it at the holder (the mock's control API).
+3. `SubmitInitiation`, confirming the amount: the wallet asks for the payment, with the `endToEndId` it used in the DICT.
+4. `GetInitiation` reads the status at the holder, until `ACSC` or `RJCT`. Nothing polls in the background.
+
+The wallet's ledger, limits and risk checks take no part: the money is the holder's. Repeating a call with the same
+`request_id` sends the holder the same request and idempotency key, which finishes an answer that was lost. Only
+accounts held with a CPF can initiate, only single immediate payments to a DICT key, and there is no cancelling.
+`WALLET_OPENFINANCE_TOKEN` and `WALLET_OPENFINANCE_CNPJ` are the initiator's identity.
 
 ## Dynamic QR codes with `WALLET_PKI_MODE=on` (phase 32.10)
 

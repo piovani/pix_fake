@@ -43,6 +43,8 @@ fi
 # the users' notifications, to the mock of make setup
 export WALLET_NOTIFICATION_URL="${WALLET_NOTIFICATION_URL:-http://localhost:8083}"
 
+# the account holder the wallet initiates payments at, the mock of make setup
+export WALLET_OPENFINANCE_URL="${WALLET_OPENFINANCE_URL:-http://localhost:8084/open-banking/payments/v4}"
 # webhooks may point at a receiver on this machine
 export WALLET_WEBHOOK_ALLOW_HTTP=true WALLET_WEBHOOK_ALLOW_PRIVATE=true
 # scenarios move the clock to make deadlines come
