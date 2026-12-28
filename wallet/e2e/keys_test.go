@@ -4,7 +4,8 @@
 //	WALLET_E2E_GRPC_ADDR  the wallet API, such as localhost:9090
 //	WALLET_E2E_DICT_URL   the DICT, such as http://localhost:8080/api/v2
 //	WALLET_E2E_SPI_URL    the SPI, such as http://localhost:8081/api/v1 (optional: without it the test that makes the SPI fail is skipped)
-//	WALLET_E2E_PIX_API_URL  the wallet's API Pix, such as http://localhost:9091 (optional: without it the tests of charges are skipped)
+//	WALLET_E2E_PIX_API_URL  the wallet's API Pix, such as https://localhost:9091 (optional: without it the tests of charges are skipped)
+//	WALLET_E2E_CERT_DIR, WALLET_E2E_TLS_SERVER_NAME, WALLET_E2E_QR_URL  the certificates and the QR locations, see clients_test.go
 //	WALLET_E2E_BIN        where the built cmd/accounts, cmd/reports, cmd/keys and cmd/med are, as wallet-accounts, wallet-reports, wallet-keys and wallet-med (optional)
 //	WALLET_E2E_DATABASE_URL  the wallet's database, for those commands and to read report statuses (optional)
 //
@@ -21,9 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	walletv1 "pixfake/wallet/gen/wallet/v1"
@@ -43,6 +42,8 @@ type env struct {
 	payments walletv1.PaymentServiceClient
 	accounts walletv1.AccountServiceClient
 	contests walletv1.ContestServiceClient
+	http     *http.Client    // the API Pix client, with the certificate the suite acts with
+	qr       string          // where the public locations of the QR codes are served, empty when they share the API Pix's address
 	spi      string          // the SPI mock's control API, empty when not given
 	pixAPI   string          // the wallet's API Pix, empty when not given
 	bank     *pix.DictClient // Banco Alfa looking keys up, the way a payer's bank does
@@ -56,11 +57,7 @@ func setup(t *testing.T) env {
 	if addr == "" || dictURL == "" {
 		t.Skip("WALLET_E2E_GRPC_ADDR and WALLET_E2E_DICT_URL are not set; run `make e2e` at the repository root")
 	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
+	conn := dialWallet(t, operator)
 
 	e := env{
 		keys:     walletv1.NewKeyServiceClient(conn),
@@ -72,6 +69,8 @@ func setup(t *testing.T) env {
 		control:  strings.TrimSuffix(dictURL, "/api/v2"),
 		spi:      strings.TrimSuffix(os.Getenv("WALLET_E2E_SPI_URL"), "/api/v1"),
 		pixAPI:   strings.TrimSuffix(os.Getenv("WALLET_E2E_PIX_API_URL"), "/"),
+		http:     httpClient(t, operator),
+		qr:       strings.TrimSuffix(os.Getenv("WALLET_E2E_QR_URL"), "/"),
 	}
 	e.clearFaults(t)
 	t.Cleanup(func() { e.clearFaults(t) })

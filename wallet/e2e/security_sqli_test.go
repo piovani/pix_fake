@@ -31,7 +31,7 @@ func (e env) pixAPIGet(t *testing.T, target, account string) (int, string) {
 	if account != "" {
 		req.Header.Set("X-Account-Id", account)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := e.http.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

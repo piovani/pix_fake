@@ -3,12 +3,14 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"pixfake/wallet/internal/cob"
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/grpcapi"
+	"pixfake/wallet/internal/identity"
 	"pixfake/wallet/internal/jws"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/med"
@@ -101,10 +104,45 @@ func main() {
 		WithLocations(pix.NewLocationClient(cfg.QRLocationScheme))
 	payments.WithRecurrences(auto)
 	auto.WithReceiver(recurrences)
-	web := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).WithRecurrences(recurrences).Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
+	customers := customer.New(customer.NewPostgres(pool))
+	contests := med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone})
+	if err := cfg.CheckServerMTLS(); err != nil {
+		slog.Error("server identity", "err", err)
+		os.Exit(1)
 	}
+	grpcOptions := []grpc.ServerOption{grpc.StatsHandler(otelgrpc.NewServerHandler())}
+	pixServer := pixapi.New(charges, payments, signer.JWKS()).WithAccounts(accounts).WithRecurrences(recurrences)
+	if cfg.ServerMTLS == "on" {
+		verifier, err := identity.NewVerifier(identity.Config{RootsFile: cfg.TLSRootsFile, CertFile: cfg.ServerCertFile, KeyFile: cfg.ServerKeyFile, Env: cfg.PKIEnv})
+		if err != nil {
+			slog.Error("server identity", "err", err)
+			os.Exit(1)
+		}
+		grpcOptions = append(grpcOptions, grpcapi.Identity(verifier)...)
+		pixServer.WithIdentity(verifier, customers)
+		httpLis = tls.NewListener(httpLis, verifier.TLSConfig())
+		slog.Info("the servers require a client certificate", "env", cfg.PKIEnv)
+	} else {
+		slog.Warn("the identity of a caller is a header: WALLET_SERVER_MTLS is off")
+	}
+	handler := pixServer.Handler()
+	var qrWeb *http.Server
+	if cfg.ServerMTLS == "on" {
+		qrLis, err := net.Listen("tcp", cfg.QRAddr)
+		if err != nil {
+			slog.Error("listen", "addr", cfg.QRAddr, "api", "qr", "err", err)
+			os.Exit(1)
+		}
+		qrWeb = &http.Server{Addr: cfg.QRAddr, Handler: onlyUnder("/qr/", handler), ReadHeaderTimeout: 5 * time.Second}
+		go func() {
+			slog.Info("listening", "addr", cfg.QRAddr, "api", "qr")
+			if err := qrWeb.Serve(qrLis); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("serve qr", "err", err)
+			}
+		}()
+		handler = onlyUnder("/api/", handler)
+	}
+	web := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		slog.Info("listening", "addr", cfg.HTTPAddr, "api", "pix")
 		if err := web.Serve(httpLis); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -112,9 +150,8 @@ func main() {
 		}
 	}()
 
-	customers := customer.New(customer.NewPostgres(pool))
-	contests := med.New(dict, accounts, payments, med.NewPostgres(pool), med.Contact{Email: cfg.MEDContactEmail, Phone: cfg.MEDContactPhone})
-	srv := grpcapi.New(accounts, keys, payments, grpc.StatsHandler(otelgrpc.NewServerHandler()), grpcapi.Authorization(customers, grpcapi.NewOwners(payments, contests, schedules), cfg.RequireActor))
+	grpcOptions = append(grpcOptions, grpcapi.Authorization(customers, grpcapi.NewOwners(payments, contests, schedules), cfg.RequireActor))
+	srv := grpcapi.New(accounts, keys, payments, grpcOptions...)
 	grpcapi.RegisterContests(srv, contests)
 	grpcapi.RegisterSchedules(srv, schedules)
 	grpcapi.RegisterAutomatic(srv, auto)
@@ -127,6 +164,9 @@ func main() {
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = web.Shutdown(shut)
+		if qrWeb != nil {
+			_ = qrWeb.Shutdown(shut)
+		}
 		srv.GracefulStop()
 	}()
 
@@ -154,4 +194,16 @@ func flush(shutdown func(context.Context) error) {
 	if err := shutdown(ctx); err != nil {
 		slog.Warn("telemetry flush", "err", err)
 	}
+}
+
+// onlyUnder serves h for the paths that start with prefix and answers 404 to the rest, so a listener carries one of the two
+// halves of the API Pix server.
+func onlyUnder(prefix string, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, prefix) {
+			http.NotFound(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }

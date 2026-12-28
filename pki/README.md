@@ -20,7 +20,8 @@ go run . list   --dir ../.pki
 ```
 
 Types (`--type`): `pic` (channel, mTLS client), `pia` (message signing), `qrc` (QR code site), `jws` (QR code payload
-signer), `bc-channel` and `bc-sign` (the simulated Bacen's). `--env` is `t` (homologation, the default) or `p`.
+signer), `bc-channel` and `bc-sign` (the simulated Bacen's), and `cli` (the client certificate of a customer or an operator of the
+wallet's own servers; it needs `--principal urn:pixfake:customer:<uuid>` or `urn:pixfake:operator:<name>`). `--env` is `t` (homologation, the default) or `p`.
 
 What it refuses: a key that is not RSA 2048 with exponent 65537, a public key or a request that was already certified
 (across purposes and environments), a wildcard host, a homologation site host that does not end in `-h` (and a production

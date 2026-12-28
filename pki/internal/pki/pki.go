@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -25,9 +26,12 @@ const (
 	JWS       Purpose = "jws"
 	BCChannel Purpose = "bc-channel"
 	BCSign    Purpose = "bc-sign"
+	// CLI is the client certificate of a customer or an operator of the wallet (ours, not an SPB type): its URI SAN names
+	// the principal.
+	CLI Purpose = "cli"
 )
 
-var Purposes = []Purpose{PIC, PIA, QRC, JWS, BCChannel, BCSign}
+var Purposes = []Purpose{PIC, PIA, QRC, JWS, BCChannel, BCSign, CLI}
 
 var FileCodes = map[Purpose]string{PIC: "CPIC", PIA: "CPIA", QRC: "CQRC"}
 
@@ -79,6 +83,7 @@ type Options struct {
 	Name      string
 	Control   int
 	Host      string
+	Principal string // CLI only: urn:pixfake:customer:<uuid> or urn:pixfake:operator:<name>
 	NotBefore time.Time
 	NotAfter  time.Time
 }
@@ -192,6 +197,8 @@ func fingerprint(b []byte) string {
 var (
 	ispbPattern = regexp.MustCompile(`^\d{8}$`)
 	codePattern = regexp.MustCompile(`^\d+$`)
+	// principalPattern is the grammar of the URI SAN of a CLI certificate.
+	principalPattern = regexp.MustCompile(`^urn:pixfake:(customer:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|operator:[a-z][a-z0-9-]{1,30})$`)
 )
 
 func validate(o Options) error {
@@ -204,7 +211,7 @@ func validate(o Options) error {
 	if !ispbPattern.MatchString(o.ISPB) {
 		return fmt.Errorf("%w: ISPB has 8 digits", ErrInvalid)
 	}
-	if o.Purpose != BCChannel && o.Purpose != BCSign && o.Purpose != QRC && !codePattern.MatchString(o.Sisbacen) {
+	if o.Purpose != BCChannel && o.Purpose != BCSign && o.Purpose != QRC && o.Purpose != CLI && !codePattern.MatchString(o.Sisbacen) {
 		return fmt.Errorf("%w: SISBACEN code is numeric", ErrInvalid)
 	}
 	if strings.TrimSpace(o.Name) == "" && o.Purpose != QRC && o.Purpose != BCChannel {
@@ -213,9 +220,17 @@ func validate(o Options) error {
 	if o.Control < 0 || o.Control > 999 {
 		return fmt.Errorf("%w: control number is 0 to 999", ErrInvalid)
 	}
+	if o.Purpose != CLI && o.Principal != "" {
+		return fmt.Errorf("%w: only a %s certificate names a principal", ErrInvalid, CLI)
+	}
 	switch o.Purpose {
 	case QRC, BCChannel:
 		return validateHost(o)
+	case CLI:
+		if !principalPattern.MatchString(o.Principal) {
+			return fmt.Errorf("%w: principal %q is urn:pixfake:customer:<uuid> or urn:pixfake:operator:<name>", ErrInvalid, o.Principal)
+		}
+		return nil
 	case PIC, PIA, JWS, BCSign:
 		return nil
 	}
@@ -240,7 +255,7 @@ func validateHost(o Options) error {
 func subjectOf(o Options) pkix.Name {
 	name := pkix.Name{Country: []string{"BR"}, Organization: []string{Organization}}
 	name.OrganizationalUnit = []string{"ISPB-" + o.ISPB}
-	if o.Purpose != BCChannel && o.Purpose != BCSign && o.Purpose != QRC {
+	if o.Purpose != BCChannel && o.Purpose != BCSign && o.Purpose != QRC && o.Purpose != CLI {
 		name.OrganizationalUnit = append(name.OrganizationalUnit, "SISBACEN-"+o.Sisbacen)
 	}
 	switch o.Purpose {
@@ -287,9 +302,16 @@ func Issue(ca *Authority, reg *Registry, csrDER []byte, o Options) ([]byte, erro
 		Policies:              []x509.OID{policyOID},
 	}
 	switch o.Purpose {
-	case PIC:
+	case PIC, CLI:
 		tmpl.KeyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment
 		tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
+		if o.Purpose == CLI {
+			u, err := url.Parse(o.Principal)
+			if err != nil {
+				return nil, fmt.Errorf("%w: principal: %v", ErrInvalid, err)
+			}
+			tmpl.URIs = []*url.URL{u}
+		}
 	case QRC, BCChannel:
 		tmpl.KeyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment
 		tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
@@ -389,7 +411,7 @@ func checkPurpose(cert *x509.Certificate, purpose Purpose) error {
 	var eku []x509.ExtKeyUsage
 	var encipherment bool
 	switch purpose {
-	case PIC:
+	case PIC, CLI:
 		eku, encipherment = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, true
 	case QRC, BCChannel:
 		eku, encipherment = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, true
@@ -397,6 +419,10 @@ func checkPurpose(cert *x509.Certificate, purpose Purpose) error {
 		eku, encipherment = nil, false
 	default:
 		return fmt.Errorf("%w: purpose %q", ErrInvalid, purpose)
+	}
+	principal, named := PrincipalOf(cert)
+	if (purpose == CLI) != named || (purpose == CLI && principal == "") || (!named && len(cert.URIs) != 0) {
+		return fmt.Errorf("%w: principal", ErrWrongPurpose)
 	}
 	if len(cert.ExtKeyUsage) != len(eku) || (len(eku) == 1 && cert.ExtKeyUsage[0] != eku[0]) {
 		return fmt.Errorf("%w: extended key usage", ErrWrongPurpose)
@@ -414,6 +440,14 @@ func checkPurpose(cert *x509.Certificate, purpose Purpose) error {
 		return fmt.Errorf("%w: environment letter", ErrWrongPurpose)
 	}
 	return nil
+}
+
+// PrincipalOf is the principal a CLI certificate names: its only URI SAN, when that follows the grammar.
+func PrincipalOf(cert *x509.Certificate) (string, bool) {
+	if len(cert.URIs) != 1 || !principalPattern.MatchString(cert.URIs[0].String()) {
+		return "", false
+	}
+	return cert.URIs[0].String(), true
 }
 
 func hasPolicy(cert *x509.Certificate) bool {

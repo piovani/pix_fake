@@ -52,6 +52,9 @@ func opts(p Purpose) Options {
 	if p == BCChannel || p == BCSign {
 		o.ISPB, o.Sisbacen = BacenISPB, ""
 	}
+	if p == CLI {
+		o.Sisbacen, o.Principal = "", "urn:pixfake:customer:0a1b2c3d-0001-4000-8000-000000000001"
+	}
 	return o
 }
 

@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"pixfake/wallet/internal/customer"
+	"pixfake/wallet/internal/identity"
 )
 
 const ActorHeader = "x-customer-id"
@@ -112,13 +113,13 @@ func AuthorizationInterceptor(a Authorizer, owners Owners, require bool) grpc.Un
 		if !onAccount && !onObject {
 			return next(ctx, req)
 		}
-		var actor string
-		if md, ok := metadata.FromIncomingContext(ctx); ok {
-			if values := md.Get(ActorHeader); len(values) > 0 {
-				actor = values[0]
-			}
+		actor, operator, certified := actorOf(ctx)
+		if operator {
+			// An operator is allowed everywhere (phase 8); the call is logged with who made it.
+			slog.InfoContext(ctx, "operator call", "method", info.FullMethod, "operator", actor)
+			return next(ctx, req)
 		}
-		if actor == "" {
+		if actor == "" && !certified {
 			if require {
 				return nil, status.Error(codes.Unauthenticated, "the caller must say which customer it acts as")
 			}
@@ -157,6 +158,21 @@ func AuthorizationInterceptor(a Authorizer, owners Owners, require bool) grpc.Un
 		}
 		return next(ctx, req)
 	}
+}
+
+// actorOf is who the call acts as. With a principal from a client certificate, a customer acts as itself and the
+// x-customer-id header is not read at all; an operator is allowed everywhere. Without one (mTLS off) the header is the
+// stand-in of phase 27.
+func actorOf(ctx context.Context) (actor string, operator, certified bool) {
+	if p, ok := identity.FromContext(ctx); ok {
+		return p.ID, p.Kind == identity.Operator, true
+	}
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		if values := md.Get(ActorHeader); len(values) > 0 {
+			return values[0], false, false
+		}
+	}
+	return "", false, false
 }
 
 func denied() error { return status.Error(codes.PermissionDenied, "access denied") }

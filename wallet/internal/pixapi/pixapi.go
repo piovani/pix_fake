@@ -1,7 +1,8 @@
 // Package pixapi serves a subset of the API Pix 2.10.0 of the Banco Central (HTTP and JSON): immediate charges (/cob),
 // charges with a due date (/cobv), their locations (/loc) and the Pix received (/pix), plus the public location payers read a dynamic QR code at.
 //
-// The real API takes OAuth 2.0 over mTLS; here the account is named by the X-Account-Id header, as a stand-in.
+// The real API takes OAuth 2.0 over mTLS. Here the account is named by the X-Account-Id header, and who may use it comes from
+// the client certificate (WithIdentity); without one (header mode) the header alone is the stand-in.
 package pixapi
 
 import (
@@ -19,6 +20,8 @@ import (
 	"time"
 
 	"pixfake/wallet/internal/cob"
+	"pixfake/wallet/internal/customer"
+	"pixfake/wallet/internal/identity"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
@@ -57,7 +60,14 @@ type Accounts interface {
 	Account(ctx context.Context, accountID string) (ledger.Account, error)
 }
 
+// Authorizer says whether a customer may do an action on an account: the customer module.
+type Authorizer interface {
+	Authorize(ctx context.Context, actor, accountID string, action customer.Action, amountCents int64) error
+}
+
 type Server struct {
+	verifier    *identity.Verifier
+	authorizer  Authorizer
 	charges     Charges
 	payments    Payments
 	accounts    Accounts
@@ -72,6 +82,14 @@ func New(charges Charges, payments Payments, jwks []byte) *Server {
 // WithAccounts makes every authenticated route deny an account a does not know (or an id that is not a UUID).
 func (s *Server) WithAccounts(a Accounts) *Server {
 	s.accounts = a
+	return s
+}
+
+// WithIdentity makes the server take who is calling from the client certificate of the TLS connection v accepted, and not
+// from a header: a customer certificate reaches only the accounts a allows that customer, an operator certificate any
+// existing account. X-Account-Id still names the account. The server must be served with v.TLSConfig().
+func (s *Server) WithIdentity(v *identity.Verifier, a Authorizer) *Server {
+	s.verifier, s.authorizer = v, a
 	return s
 }
 
@@ -134,6 +152,12 @@ type handler func(w http.ResponseWriter, r *http.Request, accountID string)
 func (s *Server) auth(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSpace(r.Header.Get(AccountHeader))
+		if s.verifier != nil {
+			if s.certified(w, r, id) {
+				h(w, r, id)
+			}
+			return
+		}
 		if id == "" {
 			problem(w, http.StatusForbidden, "AcessoNegado", "Acesso Negado", "header "+AccountHeader+" required")
 			return
@@ -151,6 +175,50 @@ func (s *Server) auth(h handler) http.HandlerFunc {
 		}
 		h(w, r, id)
 	}
+}
+
+// certified reports whether the certificate of the connection may act on account id, and answers 403 when it may not. Every
+// refusal reads the same, so it tells nothing about whether the account exists.
+func (s *Server) certified(w http.ResponseWriter, r *http.Request, id string) bool {
+	refuse := func() bool {
+		problem(w, http.StatusForbidden, "AcessoNegado", "Acesso Negado", "access denied")
+		return false
+	}
+	if r.TLS == nil || id == "" {
+		return refuse()
+	}
+	p, err := s.verifier.Principal(*r.TLS)
+	if err != nil {
+		return refuse()
+	}
+	switch p.Kind {
+	case identity.Operator:
+		slog.InfoContext(r.Context(), "operator call", "method", r.Method, "path", r.URL.Path, "operator", p.ID, "account", id)
+		if s.accounts == nil {
+			return true
+		}
+		if _, err := s.accounts.Account(r.Context(), id); errors.Is(err, ledger.ErrAccountNotFound) {
+			return refuse()
+		} else if err != nil {
+			internal(w, r, err)
+			return false
+		}
+		return true
+	case identity.Customer:
+		action := customer.Manage
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			action = customer.Read
+		}
+		switch err := s.authorizer.Authorize(r.Context(), p.ID, id, action, 0); {
+		case errors.Is(err, customer.ErrDenied):
+			return refuse()
+		case err != nil:
+			internal(w, r, err)
+			return false
+		}
+		return true
+	}
+	return refuse()
 }
 
 // Request bodies and responses, as the API Pix names them.

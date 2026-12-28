@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 
 	"pixfake/simulator/internal/telemetry"
@@ -28,6 +29,8 @@ var web embed.FS
 
 type config struct {
 	Addr, Wallet, PixAPI, DICT, SPI, Grafana, WalletDir, OTLP string
+	// The operator certificate the wallet requires (phase 8), the roots that sign the wallet's server certificate and its host name.
+	TLSCert, TLSKey, TLSRoots, TLSServerName string
 }
 
 func load() config {
@@ -40,6 +43,11 @@ func load() config {
 		Grafana:   env("SIM_GRAFANA_URL", "http://localhost:3000"),
 		WalletDir: env("SIM_WALLET_DIR", "../wallet"),
 		OTLP:      env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
+
+		TLSCert:       os.Getenv("SIM_WALLET_TLS_CERT"),
+		TLSKey:        os.Getenv("SIM_WALLET_TLS_KEY"),
+		TLSRoots:      os.Getenv("SIM_WALLET_TLS_ROOTS"),
+		TLSServerName: os.Getenv("SIM_WALLET_TLS_SERVER_NAME"),
 	}
 }
 
@@ -64,7 +72,16 @@ func main() {
 		_ = shutdown(ctx)
 	}()
 
-	conn, err := grpc.NewClient(cfg.Wallet, grpc.WithTransportCredentials(insecure.NewCredentials()),
+	tc, err := tlsConfig(cfg)
+	if err != nil {
+		slog.Error("wallet tls", "err", err)
+		os.Exit(1)
+	}
+	creds := credentials.TransportCredentials(insecure.NewCredentials())
+	if tc != nil {
+		creds = credentials.NewTLS(tc)
+	}
+	conn, err := grpc.NewClient(cfg.Wallet, grpc.WithTransportCredentials(creds),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()))
 	if err != nil {
 		slog.Error("wallet client", "err", err)
@@ -72,7 +89,7 @@ func main() {
 	}
 	defer conn.Close()
 
-	sim := newSim(cfg, conn)
+	sim := newSim(cfg, conn, newHTTPClient(tc))
 	static, _ := fs.Sub(web, "web")
 	mux := http.NewServeMux()
 	sim.routes(mux)
