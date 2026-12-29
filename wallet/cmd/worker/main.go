@@ -20,7 +20,7 @@ import (
 	"pixfake/wallet/internal/automatic"
 	"pixfake/wallet/internal/channel"
 	"pixfake/wallet/internal/cob"
-	"pixfake/wallet/internal/ledger"
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/med"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
@@ -70,7 +70,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	accounts := ledger.New(pool)
+	accounts := customer.Ledger(pool)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)
 	spi := pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)

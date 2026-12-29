@@ -1,13 +1,10 @@
 package e2e
 
 import (
-	"os"
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	walletv1 "pixfake/wallet/gen/wallet/v1"
@@ -16,12 +13,7 @@ import (
 
 func scheduleClient(t *testing.T) walletv1.ScheduleServiceClient {
 	t.Helper()
-	conn, err := grpc.NewClient(os.Getenv("WALLET_E2E_GRPC_ADDR"), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	return walletv1.NewScheduleServiceClient(conn)
+	return walletv1.NewScheduleServiceClient(dialWallet(t, operator))
 }
 
 func brasiliaDay(t *testing.T, plusDays int) string {

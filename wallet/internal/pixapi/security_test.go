@@ -20,29 +20,15 @@ func newTwoAccountFixture() *fixture {
 	return f
 }
 
-func TestExploitA5_AnyCallerWhoKnowsAnAccountIDActsAsItsOwner(t *testing.T) {
-	requests := map[string]struct {
-		method, path, body string
-		reached            func(f *fixture) string
-	}{
-		"read a charge":   {http.MethodGet, "/api/v2/cob/" + txID, "", func(f *fixture) string { return f.charges.accountID }},
-		"list charges":    {http.MethodGet, "/api/v2/cob" + window, "", func(f *fixture) string { return f.charges.accountID }},
-		"list Pix":        {http.MethodGet, "/api/v2/pix" + window, "", func(f *fixture) string { return f.payments.q.AccountID }},
-		"create a charge": {http.MethodPut, "/api/v2/cob/" + txID, putCobBody, func(f *fixture) string { return f.charges.accountID }},
-	}
-	for name, r := range requests {
-		t.Run(name, func(t *testing.T) {
-			f := newTwoAccountFixture()
+// In header mode (WALLET_SERVER_MTLS=off) the account is still named by X-Account-Id alone, as a stand-in: the finding A5
+// stands there and is closed over mTLS (see identity_test.go).
+func TestHeaderModeStillTakesTheAccountFromTheHeaderAlone(t *testing.T) {
+	f := newTwoAccountFixture()
 
-			rec := f.doAs(t, r.method, r.path, r.body, brunoID)
+	rec := f.doAs(t, http.MethodGet, "/api/v2/cob/"+txID, "", brunoID)
 
-			if rec.Code >= 400 {
-				t.Fatalf("answer %d %s", rec.Code, rec.Body)
-			}
-			if got := r.reached(f); got != brunoID {
-				t.Fatalf("the handlers acted for %q; the finding is that the header alone makes the caller %s", got, brunoID)
-			}
-		})
+	if rec.Code >= 400 || f.charges.accountID != brunoID {
+		t.Fatalf("answer %d %s, handlers acted for %q; header mode is today's behaviour", rec.Code, rec.Body, f.charges.accountID)
 	}
 }
 

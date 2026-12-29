@@ -83,8 +83,11 @@ func (p *Postgres) TxIDTaken(ctx context.Context, accountID, txID string) (bool,
 	err := p.pool.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM charges c
-			JOIN accounts holder ON holder.tax_id = (SELECT tax_id FROM accounts WHERE id = $1)
-			WHERE c.account_id = holder.id AND c.tx_id = $2)`, accountID, txID).Scan(&taken)
+			WHERE c.tx_id = $2 AND (c.account_id = $1 OR c.account_id IN (
+				SELECT h.account_id FROM account_access h JOIN customers k ON k.id = h.customer_id
+				WHERE h.is_holder AND k.tax_id = (
+					SELECT k2.tax_id FROM account_access h2 JOIN customers k2 ON k2.id = h2.customer_id
+					WHERE h2.account_id = $1 AND h2.is_holder))))`, accountID, txID).Scan(&taken)
 	return taken, err
 }
 

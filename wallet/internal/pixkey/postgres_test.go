@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixkey"
@@ -19,7 +20,7 @@ const (
 func TestPostgresStore(t *testing.T) {
 	ctx := context.Background()
 	pool := dbtest.NewPool(t)
-	l := ledger.New(pool)
+	l := customer.Ledger(pool)
 	store := pixkey.NewPostgres(pool)
 
 	acct, err := l.Open(ctx, ledger.Account{Branch: "0001", Number: "1", HolderName: "Ana", TaxID: "52998224725"})

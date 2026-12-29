@@ -17,7 +17,7 @@ import (
 	"os"
 
 	"pixfake/wallet/internal/channel"
-	"pixfake/wallet/internal/ledger"
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/pixkey"
 	"pixfake/wallet/internal/platform/config"
@@ -43,7 +43,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	keys := pixkey.New(ledger.New(pool), pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...), pixkey.NewPostgres(pool), cfg.ISPB)
+	keys := pixkey.New(customer.Ledger(pool), pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...), pixkey.NewPostgres(pool), cfg.ISPB)
 	findings, err := keys.Check(ctx)
 	if err != nil {
 		slog.Error("check", "err", err)

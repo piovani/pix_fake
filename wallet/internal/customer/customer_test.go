@@ -29,7 +29,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := dbtest.NewPool(t)
-	accounts := ledger.New(pool)
+	accounts := ledger.New(pool, noHolders{})
 	ctx := context.Background()
 	for i, id := range []string{jointID, soloID} {
 		if _, err := accounts.Open(ctx, ledger.Account{ID: id, Branch: "0001", Number: fmt.Sprintf("0000000%d", i), HolderName: "Casa", TaxID: cpfAna}); err != nil {
@@ -278,7 +278,7 @@ func TestChangingARoleKeepsOneRowAndMovesTheCeiling(t *testing.T) {
 func TestTwoOwnersLeavingAtOnceLeaveOne(t *testing.T) {
 	const accounts = 25
 	pool := dbtest.NewPool(t)
-	ledgerAccounts := ledger.New(pool)
+	ledgerAccounts := ledger.New(pool, noHolders{})
 	svc := New(NewPostgres(pool))
 	ctx := context.Background()
 	ana, err := svc.Create(ctx, Customer{Kind: Person, Name: "Ana", TaxID: cpfAna})

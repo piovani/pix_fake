@@ -103,7 +103,11 @@ func (e env) pixAPIDo(t *testing.T, method, path, account, body string, out any)
 	if body != "" {
 		r = strings.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx(t), method, e.pixAPI+path, r)
+	base, client := e.pixAPI, e.http
+	if strings.HasPrefix(path, "/qr/") && e.qr != "" { // the public locations have their own listener, with no certificate
+		base, client = e.qr, http.DefaultClient
+	}
+	req, err := http.NewRequestWithContext(ctx(t), method, base+path, r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +117,7 @@ func (e env) pixAPIDo(t *testing.T, method, path, account, body string, out any)
 	if account != "" {
 		req.Header.Set("X-Account-Id", account)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

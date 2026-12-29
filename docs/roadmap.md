@@ -10,7 +10,7 @@ flowchart LR
     P4 --> P5["5. Pix Offline<br/>Later"]
     P5 --> P6["6. More Pix products<br/>Done"]
     P6 --> P7["7. Security testing<br/>In progress"]
-    P7 --> P8["8. Real security<br/>Planned"]
+    P7 --> P8["8. Real security<br/>Done"]
     P8 --> P9["9. Key claims<br/>Planned"]
     P9 --> P10["10. API Pix completion<br/>In progress"]
     P10 --> P11["11. Simulator refresh<br/>Planned"]
@@ -48,7 +48,7 @@ flowchart LR
 | 5 | Pix Offline: paying with no internet | Later (no spec yet) |
 | 6 | More Pix products: BR Code, charges, Pix Automático... | Done (Pix Automático as the payer's participant; the receiver's journey 1 is already in phase 10) |
 | 7 | Security testing: attack plan against the wallet and mocks | In progress (waves 1 to 4 done) |
-| 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Planned |
+| 8 | Real security: mTLS, ICP-Brasil, XML signatures, wallet auth | Done (mTLS on the wallet, OAuth 2.0 scopes and object-level authorization; the mTLS between participants, the chain and XMLDSig are phase 32) |
 | 9 | Key claims and portability in the DICT | Planned |
 | 10 | API Pix completion: webhooks and devolutions | In progress (Pix Automático as the receiver, journey 1, is done) |
 | 11 | Simulator / control dashboard refresh | Planned |
@@ -67,12 +67,12 @@ flowchart LR
 | 24 | Payer risk signals: fraud markers, statistics, velocity | Planned |
 | 25 | Time control and a scenario library | Planned |
 | 26 | API Pix conformance to the official OpenAPI, and a client kit | Planned |
-| 27 | Customers and accounts model (before phase 8) | Planned |
+| 27 | Customers and accounts model (before phase 8) | In progress (27.1 to 27.3 and 27.5 done; 27.4 partly) |
 | 28 | Back office: MED queue and operations | Planned |
 | 29 | Data lifecycle (LGPD): retention, export, anonymization | Planned |
 | 30 | Performance baseline | Planned |
 | 31 | Release engineering: images, versions, SBOM | Planned |
-| 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | Planned |
+| 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | In progress (32.1 to 32.6, 32.9 done; 32.7, 32.8 and 32.10 to 32.13 open) |
 
 Phase 17 is the notification mock; the numbers 18 and up were chosen to not collide with it. Phases 18 to 32 are independent of each other and of phases 7 to 16, with these
 exceptions: 21 after 20, 24 after 18, 26 after 10, 28 and 29 after 22. Phase 32 comes **before phase 8** and takes over
@@ -161,7 +161,7 @@ published yet (checked 2026-11-23), so this phase waits for one.
 
 The wallet as the receiver of Pix Automático is in phase 10.
 
-## Phase 7: Security testing (planned)
+## Phase 7: Security testing (in progress, waves 1 to 4 done)
 
 An authorized penetration test of the wallet and the mocks, run locally and in isolation, using
 [The-Art-of-Hacking/h4cker](https://github.com/The-Art-of-Hacking/h4cker) as the methodology reference
@@ -179,7 +179,7 @@ withdrawal limits and the charge-settlement races hold up.
 - [x] Wave 4 (low/verify): SQLi (queries are parameterized — confirm), CORS and security headers; findings in `docs/reviews/2026-12-15-phase-7-wave-4.md`
 - [ ] Turn each confirmed finding into a `docs/reviews/` item (severity, file:line, repro, fix); done for waves 1 to 4
 
-## Phase 8: Real security (planned)
+## Phase 8: Real security (done)
 
 Undo the simplifications that are "on purpose" today, so the security layer matches Bacen too and the
 Phase 7 findings are closed. This flips the **"Security is simplified on purpose"** principle, so it keeps
@@ -188,10 +188,11 @@ a local-dev switch that still runs without certificates.
 - [ ] mTLS between the wallet and the DICT/SPI (and between participants), replacing the header/path identity: **moved to phase 32**
 - [ ] ICP-Brasil certificate chain validation (the real trust anchor): **moved to phase 32**, with a simulated chain
 - [ ] XML digital signatures (XMLDSig) on the DICT and SPI messages: **moved to phase 32**
-- [ ] OAuth 2.0 over mTLS on the API Pix, replacing the `X-Account-Id` stand-in (on the chain and tools of phase 32)
+- [x] OAuth 2.0 with scopes on the API Pix (stage 2), as built (spec `docs/superpowers/specs/2026-12-20-wallet-oauth-design.md`, findings in `docs/reviews/2026-12-20-phase-8-oauth.md`): with `WALLET_SERVER_MTLS=on`, `POST /oauth/token` (client credentials, the client being its certificate, RFC 8705) issues a one hour bearer token bound to the certificate, and every `/api/v2` route requires the scope the OpenAPI gives it (a test checks each route against the spec). No token, an expired one or one over another certificate is 401; a missing scope is 403
 - [x] Fixes of the findings that need no identity: H1, H2, G5, K1, J4, C1 and J3; see `docs/reviews/2026-12-15-phase-8-independent-fixes.md`
-- [ ] Real authentication and object-level authorization in the wallet (closes the BOLA findings of phase 7: A1 to A5, L1), after phase 27
-- [ ] A local-dev switch to keep `make up`/`make sim` working without certificates (phase 32 builds it: `PKI_MODE=off`)
+- [x] Object-level authorization on the 8 gRPC methods that carry an object id and no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `ContestPayment`, `GetContest`, `CancelContest`, `GetScheduledPayment`, `CancelScheduledPayment`): the object says which account it belongs to (`grpcapi.Owners`), and the same `Authorize` of phase 27 decides. An unknown id is refused like an object of someone else. Every gRPC method is now covered; the actor is still the `x-customer-id` stand-in, so a caller that names no actor still passes until `WALLET_REQUIRE_ACTOR` is the default
+- [x] Real authentication in the wallet, as built (spec `docs/superpowers/specs/2026-12-19-wallet-mtls-identity-design.md`, findings in `docs/reviews/2026-12-19-phase-8-wallet-mtls.md`): with `WALLET_SERVER_MTLS=on` the gRPC API and the API Pix require a client certificate of the simulated PKI (purpose `cli`, principal in a URI SAN), the actor comes from it and the headers decide nothing; an operator certificate is allowed on every account. Planned as: an identity the caller cannot forge (replaces `x-customer-id` and `X-Account-Id`), `WALLET_REQUIRE_ACTOR` on by default with an opt-out for `make up`/`make sim`, and the exploit tests of A1 to A5 and L1 turned into refusal tests (closes the BOLA findings of phase 7)
+- [x] A local-dev switch: `WALLET_SERVER_MTLS` is `off` by default (the header mode, with `WALLET_REQUIRE_ACTOR` as before); `make e2e` and `make sim` turn it on with the certificates of `make pki-wallet`
 
 ## Phase 9: Key claims and portability (planned)
 
@@ -206,7 +207,7 @@ transitions, visible only to donor and claimer.
 - [ ] Wallet side: open, confirm, cancel and complete a claim; follow the DICT's notifications
 - [ ] Closing e2e test, as the other phases have
 
-## Phase 10: API Pix completion (planned)
+## Phase 10: API Pix completion (in progress)
 
 Fill the gaps of the wallet's API Pix: today it has `/cob`, `/cobv`, `/loc`, `/pix` (read only) and, for Pix Automático,
 `/rec`, `/solicrec` and `/cobr`. The main missing pieces of the real contract are webhooks, devolutions and `/locrec`.
@@ -516,7 +517,7 @@ the wallet against it. After phase 10, so webhooks and devolutions are in the ch
   with `curl` and `grpcurl` for each flow of the integration guide), kept running by a CI job that runs them against
   `make up`. Done when: the job is green and a broken example fails it.
 
-## Phase 27: Customers and accounts model (planned)
+## Phase 27: Customers and accounts model (in progress)
 
 The wallet has accounts that carry the holder (`holder_name`, `tax_id` in `accounts`). There is no customer, so no one
 person with two accounts, no joint account and no company with people allowed to act for it. Phase 8 needs this to say
@@ -532,8 +533,7 @@ who is authenticated and what they may do, so it comes first.
 - [x] **27.3 Module.** A `customer` module (own repository, no access to other modules' tables) with create, read,
   link account, grant and revoke access. The ledger reads the holder through it. Done when: unit and PostgreSQL tests,
   including a joint account and a delegate.
-- [ ] **27.4 Use it.** *Partly done: the seed creates the customers, a joint account, a company and a delegate, and an end-to-end test pays from and to the joint account. Not done: `ResolveKey` and the statement still read the holder from the account's own columns, which stay until a later migration drops them.* `ResolveKey` and the statement show the holder from the customer, the seed creates customers
-  and a joint account and a company, and the old columns are dropped in a later migration. Done when: all existing
+- [x] **27.4 Use it.** *Done in three PRs: every read of an account takes its holder (name and tax id: `ResolveKey`, statements, QR codes, DICT owner, charges) from the customer module, through the account's holder (`account_access.is_holder`, migration 30); `ledger.Open` makes the account's customer or links one; and migration 31 drops `accounts.holder_name` and `tax_id`. `ledger.New` now takes the `Holders` it reads and opens holders through, so no ledger can make an account without one; the binaries build it with `customer.Ledger`. The seed creates the customers, a joint account, a company and a delegate, and an end-to-end test pays from and to the joint account.* Done when: all existing
   tests pass without edits to their expectations (if one needs an edit, the PR says why), and an end-to-end test pays
   from and to a joint account.
 - [x] **27.5 Authorization hook.** *Done as a gRPC interceptor (`grpcapi.Authorization`) that covers the 19 RPCs with an `account_id`; the 8 without one are phase 8's. Off until `WALLET_REQUIRE_ACTOR=true`.* One function `Authorize(ctx, actor, account, action)` in the module, returning
@@ -604,7 +604,7 @@ published. This matters when other teams run the mocks as their own test environ
 - [ ] **31.4 Consumer guide.** In the integration guide, how another project runs only the mocks from the published
   images with the seed and the control API. Done when: the commands in it were run from an empty folder.
 
-## Phase 32: Simulated PKI, production-like certificates (planned)
+## Phase 32: Simulated PKI, production-like certificates (in progress)
 
 Production Pix is secured in three layers: **mTLS** over the RSFN, **XMLDSig** on the SPI and DICT messages, and
 **ICP-Brasil certificates in the SPB standard, one per purpose**. This project does none of it: the caller is a header or

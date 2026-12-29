@@ -372,6 +372,21 @@ func (s *Service) Get(ctx context.Context, id string) (Schedule, error) {
 	return sch, nil
 }
 
+// OccurrenceAccount is the account of the series an occurrence belongs to.
+func (s *Service) OccurrenceAccount(ctx context.Context, occurrenceID string) (string, error) {
+	if !uuidLike(occurrenceID) {
+		return "", ErrNotFound
+	}
+	sch, found, err := s.store.ScheduleOf(ctx, occurrenceID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", ErrNotFound
+	}
+	return sch.AccountID, nil
+}
+
 // List lists the series of kind of an account, newest first.
 func (s *Service) List(ctx context.Context, accountID string, kind Kind) ([]Schedule, error) {
 	if accountID == "" {

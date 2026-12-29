@@ -501,6 +501,21 @@ func (s *Service) orderOf(ctx context.Context, p Payment) ([]byte, error) {
 	return body, err
 }
 
+// ResolutionAccount is the account a resolution was made for, the one that pays with it.
+func (s *Service) ResolutionAccount(ctx context.Context, id string) (string, error) {
+	if id == "" {
+		return "", ErrResolutionNotFound
+	}
+	res, found, err := s.store.Resolution(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", ErrResolutionNotFound
+	}
+	return res.AccountID, nil
+}
+
 func (s *Service) Get(ctx context.Context, id string) (Payment, error) {
 	if id == "" {
 		return Payment{}, fmt.Errorf("%w: payment required", ErrInvalid)

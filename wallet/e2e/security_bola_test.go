@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"time"
 
 	"testing"
 
@@ -14,67 +13,44 @@ import (
 	"pixfake/wallet/internal/seed"
 )
 
-func TestExploitA2_StatementAndPaymentsOfAnotherAccount(t *testing.T) {
+// A2 to A4 were the findings that any caller read and moved any account. Over mTLS a customer's certificate reaches only
+// the accounts that customer has access to.
+func TestA2_AnotherCustomersStatementAndPaymentsAreRefused(t *testing.T) {
 	e := setup(t)
-	r := e.resolve(t, brunoPhone)
-	paid, err := e.pay(t, r.ResolutionId, 3, "bola statement")
-	if err != nil {
-		t.Fatalf("CreatePayment: %v", err)
-	}
+	needMTLS(t)
+	ana, bruno := e.asCustomer(t, "ana"), e.asCustomer(t, "bruno")
 
-	statement, err := e.accounts.GetStatement(ctx(t), &walletv1.GetStatementRequest{AccountId: seed.BrunoID, PageSize: 100})
-	if err != nil {
-		t.Fatalf("GetStatement(Bruno): %v", err)
-	}
-	if len(statement.Entries) == 0 {
-		t.Fatal("the statement of Bruno, read with no credential, is empty")
-	}
-	newest := statement.Entries[0]
-	if newest.Type != walletv1.EntryType_ENTRY_TYPE_CREDIT || newest.AmountCents != 3 || newest.CounterpartyName != "Ana Souza" {
-		t.Fatalf("the newest entry of Bruno's statement is %v; want the credit of 3 centavos from Ana Souza", newest)
-	}
-
-	list, err := e.payments.ListPayments(ctx(t), &walletv1.ListPaymentsRequest{AccountId: seed.AnaID, PageSize: 100})
-	if err != nil {
-		t.Fatalf("ListPayments(Ana): %v", err)
-	}
-	found := false
-	for _, p := range list.Payments {
-		found = found || p.Id == paid.Id
-	}
-	if !found {
-		t.Fatalf("the payments of Ana, listed with no credential, do not include %s", paid.Id)
+	_, err := ana.accounts.GetStatement(ctx(t), &walletv1.GetStatementRequest{AccountId: seed.BrunoID, PageSize: 100})
+	wantRefused(t, "GetStatement of Bruno as Ana", err, codes.PermissionDenied)
+	_, err = bruno.payments.ListPayments(ctx(t), &walletv1.ListPaymentsRequest{AccountId: seed.AnaID, PageSize: 100})
+	wantRefused(t, "ListPayments of Ana as Bruno", err, codes.PermissionDenied)
+	if _, err := ana.accounts.GetStatement(ctx(t), &walletv1.GetStatementRequest{AccountId: seed.AnaID, PageSize: 10}); err != nil {
+		t.Errorf("GetStatement of her own account as Ana: %v", err)
 	}
 }
 
-func TestExploitA3_PayFromAnotherAccount(t *testing.T) {
+func TestA3_PayingFromAnotherCustomersAccountIsRefused(t *testing.T) {
 	e := setup(t)
-	ana, bruno := e.balance(t), e.balanceOf(t, seed.BrunoID)
+	needMTLS(t)
+	ana := e.asCustomer(t, "ana")
+	before := e.balanceOf(t, seed.BrunoID)
 
-	r, err := e.payments.ResolveKey(ctx(t), &walletv1.ResolveKeyRequest{AccountId: seed.BrunoID, Key: carlosPhone})
-	if err != nil {
-		t.Fatalf("ResolveKey as Bruno: %v", err)
-	}
-	p, err := e.pay(t, r.ResolutionId, 1, "bola pay")
-	if err != nil {
-		t.Fatalf("CreatePayment: %v", err)
-	}
-	e.waitFinished(t, p.Id, 30*time.Second)
+	_, err := ana.payments.ResolveKey(ctx(t), &walletv1.ResolveKeyRequest{AccountId: seed.BrunoID, Key: carlosPhone})
 
-	if got := e.balanceOf(t, seed.BrunoID); got.AvailableCents != bruno.AvailableCents-1 {
-		t.Fatalf("Bruno: %v -> %v; the finding is that money left his account on a request from nobody", bruno, got)
-	}
-	if got := e.balance(t); got.AvailableCents != ana.AvailableCents {
-		t.Fatalf("Ana: %v -> %v; she took no part", ana, got)
+	wantRefused(t, "ResolveKey from Bruno's account as Ana", err, codes.PermissionDenied)
+	if got := e.balanceOf(t, seed.BrunoID); got.AvailableCents != before.AvailableCents {
+		t.Errorf("Bruno: %v -> %v; nothing may leave his account on Ana's request", before, got)
 	}
 }
 
-func TestExploitA4_KeysOfAnotherAccount(t *testing.T) {
+func TestA4_AnotherCustomersKeysAreRefused(t *testing.T) {
 	e := setup(t)
+	needMTLS(t)
+	ana := e.asCustomer(t, "ana")
 
-	if keys := e.list(t, seed.BrunoID); !contains(keys, brunoPhone) {
-		t.Fatalf("the keys of Bruno, listed with no credential, are %v; want %s among them", keys, brunoPhone)
-	}
+	_, err := ana.keys.ListKeys(ctx(t), &walletv1.ListKeysRequest{AccountId: seed.BrunoID})
+
+	wantRefused(t, "ListKeys of Bruno as Ana", err, codes.PermissionDenied)
 }
 
 func TestADefense_UnknownAccountIDIsNotFoundOnEveryAccountCall(t *testing.T) {

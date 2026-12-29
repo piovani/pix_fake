@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/platform/db"
 	"pixfake/wallet/internal/platform/db/dbtest"
 )
@@ -91,5 +92,26 @@ func TestMigrationRollsBackAndForwardAgain(t *testing.T) {
 	var customers int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM customers`).Scan(&customers); err != nil || customers != 1 {
 		t.Fatalf("customers after going forward again = %d (%v)", customers, err)
+	}
+}
+
+func TestMigrationDropsTheHolderColumnsAndTheHolderStaysTheCustomers(t *testing.T) {
+	pool := dbtest.NewPoolAt(t, 28)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO accounts (id, branch, number, holder_name, tax_id) VALUES ('a0000000-0000-4000-8000-000000000001', '0001', '00000001', 'Ana Souza', '52998224725')`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Migrate(pool.Config().ConnString()); err != nil {
+		t.Fatal(err)
+	}
+
+	var columns int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'accounts' AND column_name IN ('holder_name', 'tax_id')`).Scan(&columns); err != nil || columns != 0 {
+		t.Errorf("columns left on accounts = %d, %v; want none", columns, err)
+	}
+	a, err := ledger.New(pool, LedgerHolders(New(NewPostgres(pool)))).Account(ctx, "a0000000-0000-4000-8000-000000000001")
+	if err != nil || a.HolderName != "Ana Souza" || a.TaxID != "52998224725" {
+		t.Errorf("account = %+v, %v; want the holder Ana Souza read from her customer", a, err)
 	}
 }

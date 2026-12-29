@@ -342,18 +342,18 @@ accounts, no joint account, no company with people allowed to act for it.
     contest management.
   - `READ_ONLY`: read.
 - The account stays where it is (`accounts`, with its balance and its keys). `holder_name` and `tax_id` stay on it until
-  a later migration drops them, once everything reads the holder through the customer.
+  a later migration drops them. Since 27.4 nothing reads them but as a fallback: the ledger takes the holder of every account it returns through the customer module (see **The holder** below).
+- **The holder** (27.4). An account has one holder, the customer it is named after to the world: the DICT owner of its keys, the name on its QR codes, statements and `ResolveKey`. It is an OWNER marked `account_access.is_holder` (one per account, a partial unique index). The first OWNER an account gets is its holder; `customer.Service.SetHolder` moves it to another owner; when the holder leaves or stops being an owner it passes to the oldest remaining owner. A delegate or a reader is never the holder. Migration 30 marks the oldest owner of every existing account, and `ledger.Open` (with the holders the binaries give it, `customer.Ledger`) makes the customer of a new account, with the account's id and its name and tax id, its owner and so its holder; `Account.HolderID` links an existing customer instead, and a failed link takes the new account back. The joint account of the seed therefore shows Ana, not "Ana Souza e Bruno Lima".
 - An account always has at least one `OWNER` (the module refuses to revoke the last one).
 
 **Actions.** `read` (balance, statement, lists, resolving a key or a QR code), `pay` (a payment or a scheduled payment,
 checked against the delegate's ceiling) and `manage` (keys, mandates, offers, contests, static QR codes). A role allows:
 OWNER all three, DELEGATE `read` and `pay`, READ_ONLY `read`.
 
-**Who is the actor.** The caller sends the id of the customer it acts as in the gRPC metadata `x-customer-id`: a stand-in,
-as `X-Account-Id` is on the API Pix, and it proves nothing until phase 8 puts authentication behind it. The interceptor
+**Who is the actor.** With `WALLET_SERVER_MTLS=on` (phase 8) the actor is the principal of the client certificate (`internal/identity`): a customer certificate acts only as that customer, an operator certificate is allowed on every account, and `x-customer-id` and `X-Account-Id` decide nothing. The API Pix also takes an OAuth 2.0 bearer token (`POST /oauth/token`, client credentials over the same certificate, `internal/oauth`) with the scope of each route, bound to the certificate that asked for it. With it off (the default, for `make up`) the caller sends the id of the customer it acts as in the gRPC metadata `x-customer-id`, a stand-in that proves nothing. The interceptor
 `grpcapi.Authorization` reads the account of the request (every request with an `account_id`) and asks
 `customer.Service.Authorize(ctx, actor, account, action, amountCents)`. Without the option the server behaves as before,
-for the callers that send no actor; with `Require`, a call without an actor is refused. Phase 8 turns `Require` on.
+for the callers that send no actor; with `Require`, a call without an actor is refused. `Require` matters only with mTLS off, since a certificate always names an actor.
 Eight RPCs take no account (`CreatePayment`, `GetPayment`, `ReturnPayment`, `GetScheduledPayment`,
 `CancelScheduledPayment`, `ContestPayment`, `GetContest`, `CancelContest`) and are not covered: they are the findings
 A1 to A4 and L1 and need the account looked up from the resolution, the payment, the schedule or the contest, which is

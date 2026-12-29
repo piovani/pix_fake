@@ -37,17 +37,17 @@ func (s *Server) recurrenceRoutes(mux *http.ServeMux) {
 	if s.recurrences == nil {
 		return
 	}
-	mux.HandleFunc("POST /api/v2/rec", s.auth(s.postRec))
-	mux.HandleFunc("GET /api/v2/rec/{idRec}", s.auth(s.getRec))
-	mux.HandleFunc("PATCH /api/v2/rec/{idRec}", s.auth(s.patchRec))
-	mux.HandleFunc("GET /api/v2/rec", s.auth(s.listRec))
-	mux.HandleFunc("POST /api/v2/solicrec", s.auth(s.postSolicRec))
-	mux.HandleFunc("GET /api/v2/solicrec/{idSolicRec}", s.auth(s.getSolicRec))
-	mux.HandleFunc("PUT /api/v2/cobr/{txid}", s.auth(s.putCobR))
-	mux.HandleFunc("POST /api/v2/cobr", s.auth(s.postCobR))
-	mux.HandleFunc("GET /api/v2/cobr/{txid}", s.auth(s.getCobR))
-	mux.HandleFunc("PATCH /api/v2/cobr/{txid}", s.auth(s.patchCobR))
-	mux.HandleFunc("GET /api/v2/cobr", s.auth(s.listCobR))
+	s.handle(mux, "POST /api/v2/rec", "rec.write", s.postRec)
+	s.handle(mux, "GET /api/v2/rec/{idRec}", "rec.read", s.getRec)
+	s.handle(mux, "PATCH /api/v2/rec/{idRec}", "rec.write", s.patchRec)
+	s.handle(mux, "GET /api/v2/rec", "rec.read", s.listRec)
+	s.handle(mux, "POST /api/v2/solicrec", "solicrec.write", s.postSolicRec)
+	s.handle(mux, "GET /api/v2/solicrec/{idSolicRec}", "solicrec.read", s.getSolicRec)
+	s.handle(mux, "PUT /api/v2/cobr/{txid}", "cobr.write", s.putCobR)
+	s.handle(mux, "POST /api/v2/cobr", "cobr.write", s.postCobR)
+	s.handle(mux, "GET /api/v2/cobr/{txid}", "cobr.read", s.getCobR)
+	s.handle(mux, "PATCH /api/v2/cobr/{txid}", "cobr.write", s.patchCobR)
+	s.handle(mux, "GET /api/v2/cobr", "cobr.read", s.listCobR)
 }
 
 type pessoaRec struct {

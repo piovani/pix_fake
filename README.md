@@ -114,8 +114,9 @@ the SPI's outcomes and the warnings and errors with their traces.
 
 No ICP-Brasil certificates or XML signatures, and no mTLS unless `PKI_MODE=on make setup` (the DICT and SPI mocks then
 require a simulated client certificate, see their READMEs; the default stays `off` until the wallet also speaks mTLS
-as a client): the caller is `X-Participant-ISPB` (DICT) or the `{ispb}` in the path (SPI). No real settlement or
-liquidity. Each mock lists its own simplifications.
+as a client): the caller is `X-Participant-ISPB` (DICT) or the `{ispb}` in the path (SPI). The wallet's own API takes
+the actor from a client certificate when `WALLET_SERVER_MTLS=on` (`make e2e` and `make sim` do; see `make pki-wallet`)
+and from a header otherwise. No real settlement or liquidity. Each mock lists its own simplifications.
 
 ## Layout
 

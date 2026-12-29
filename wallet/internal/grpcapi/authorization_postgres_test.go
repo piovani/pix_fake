@@ -15,7 +15,6 @@ import (
 	walletv1 "pixfake/wallet/gen/wallet/v1"
 	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/grpcapi"
-	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/pixkey"
 	"pixfake/wallet/internal/platform/db/dbtest"
 	"pixfake/wallet/internal/seed"
@@ -24,7 +23,7 @@ import (
 func TestTheCustomerModuleDecidesWhoReadsWhichBalance(t *testing.T) {
 	ctx := context.Background()
 	pool := dbtest.NewPool(t)
-	accounts := ledger.New(pool)
+	accounts := customer.Ledger(pool)
 	if err := seed.Run(ctx, accounts, pixkey.NewPostgres(pool)); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +32,7 @@ func TestTheCustomerModuleDecidesWhoReadsWhichBalance(t *testing.T) {
 		t.Fatal(err)
 	}
 	lis := bufconn.Listen(1 << 20)
-	srv := grpcapi.New(accounts, nil, nil, grpcapi.Authorization(customers, true))
+	srv := grpcapi.New(accounts, nil, nil, grpcapi.Authorization(customers, nil, true))
 	go srv.Serve(lis)
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("passthrough:///bufnet",
