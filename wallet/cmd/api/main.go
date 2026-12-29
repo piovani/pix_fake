@@ -24,7 +24,6 @@ import (
 	"pixfake/wallet/internal/grpcapi"
 	"pixfake/wallet/internal/identity"
 	"pixfake/wallet/internal/jws"
-	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/med"
 	"pixfake/wallet/internal/oauth"
 	"pixfake/wallet/internal/payment"
@@ -83,7 +82,7 @@ func main() {
 		slog.Error("listen", "addr", cfg.HTTPAddr, "api", "pix", "err", err)
 		os.Exit(1)
 	}
-	accounts := ledger.New(pool)
+	accounts := customer.Ledger(pool)
 	dict := pix.NewDictClient(cfg.DictBaseURL, cfg.ISPB, clients.Dict...)
 	keys := pixkey.New(accounts, dict, pixkey.NewPostgres(pool), cfg.ISPB)
 	payments := payment.New(accounts, keys, dict, pix.NewSPIClient(cfg.SPIBaseURL, cfg.ISPB, clients.SPI...), payment.NewPostgres(pool), cfg.ISPB).WithCity(cfg.QRCity).

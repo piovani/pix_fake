@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/pix"
 	"pixfake/wallet/internal/platform/db/dbtest"
@@ -95,7 +96,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := dbtest.NewPool(t)
 	f := &fixture{
-		ledger: ledger.New(pool),
+		ledger: customer.Ledger(pool),
 		store:  NewPostgres(pool),
 		dict: &fakeDict{entry: pix.Entry{
 			Key: "bruno@example.com", KeyType: pix.KeyEmail,

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"pixfake/wallet/internal/brcode"
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/jws"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
@@ -72,7 +73,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := dbtest.NewPool(t)
 	ctx := context.Background()
-	accounts := ledger.New(pool)
+	accounts := customer.Ledger(pool)
 	for i, id := range []string{anaID, brunoID, closed} {
 		if _, err := accounts.Open(ctx, ledger.Account{ID: id, Branch: "0001", Number: "0012345" + string(rune('0'+i)),
 			HolderName: "Ana Souza de Albuquerque Cavalcanti", TaxID: "1234567890" + string(rune('0'+i))}); err != nil {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"pixfake/wallet/internal/customer"
 	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/payment"
 	"pixfake/wallet/internal/pix"
@@ -25,7 +26,7 @@ func TestOnRequestSkipsAnotherPayersPSP(t *testing.T) {
 func TestOnRequestRefusalsByAccount(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	accounts := ledger.New(f.pool)
+	accounts := customer.Ledger(f.pool)
 	tests := []struct {
 		name   string
 		change func(*pix.Mandate)
@@ -91,7 +92,7 @@ func TestAcceptRules(t *testing.T) {
 		t.Errorf("unknown: %v", err)
 	}
 	// an account blocked since the request cannot be charged
-	accounts := ledger.New(f.pool)
+	accounts := customer.Ledger(f.pool)
 	if err := accounts.SetStatus(ctx, anaID, ledger.Blocked); err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +268,7 @@ func TestOnInstructionRefusalsByAccount(t *testing.T) {
 	f.svc.WithAllowToday(false)
 	r := request(0)
 	f.active(t, r, 0)
-	accounts := ledger.New(f.pool)
+	accounts := customer.Ledger(f.pool)
 	tests := []struct {
 		name   string
 		in     pix.Instruction

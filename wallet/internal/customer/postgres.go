@@ -96,6 +96,10 @@ func (p *Postgres) OfCustomer(ctx context.Context, customerID string) ([]Access,
 }
 
 func lockedRoles(ctx context.Context, tx pgx.Tx, accountID string) (map[string]Role, error) {
+	// An account with no rows has nothing to lock: the advisory lock serializes the first grants, which decide the holder.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, accountID); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, `SELECT customer_id::text, role FROM account_access WHERE account_id = $1 FOR UPDATE`, accountID)
 	if err != nil {
 		return nil, err
@@ -135,7 +139,10 @@ func (p *Postgres) Upsert(ctx context.Context, a Access) error {
 			`INSERT INTO account_access (account_id, customer_id, role, max_amount_cents) VALUES ($1, $2, $3, NULLIF($4, 0))
 			 ON CONFLICT (account_id, customer_id) DO UPDATE SET role = EXCLUDED.role, max_amount_cents = EXCLUDED.max_amount_cents`,
 			a.AccountID, a.CustomerID, a.Role, a.MaxAmountCents)
-		return err
+		if err != nil {
+			return err
+		}
+		return keepAHolder(ctx, tx, a.AccountID)
 	})
 	if isCode(err, "23503") || badInput(err) {
 		return ErrNotFound
@@ -156,10 +163,63 @@ func (p *Postgres) Remove(ctx context.Context, accountID, customerID string) err
 		if role == Owner && !keepsAnOwner(roles, customerID) {
 			return ErrLastOwner
 		}
-		_, err = tx.Exec(ctx, `DELETE FROM account_access WHERE account_id = $1 AND customer_id = $2`, accountID, customerID)
-		return err
+		if _, err = tx.Exec(ctx, `DELETE FROM account_access WHERE account_id = $1 AND customer_id = $2`, accountID, customerID); err != nil {
+			return err
+		}
+		return keepAHolder(ctx, tx, accountID)
 	})
 	if isCode(err, "22P02") || isCode(err, "22021") {
+		return ErrNotFound
+	}
+	return err
+}
+
+// keepAHolder leaves the account with one holder that is an OWNER: a holder that stopped being one is dropped, and with none
+// left the oldest OWNER takes over. Runs inside the transaction that changed the access, after lockedRoles.
+func keepAHolder(ctx context.Context, tx pgx.Tx, accountID string) error {
+	if _, err := tx.Exec(ctx, `UPDATE account_access SET is_holder = false WHERE account_id = $1 AND is_holder AND role <> 'OWNER'`, accountID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		UPDATE account_access SET is_holder = true
+		WHERE (account_id, customer_id) = (SELECT account_id, customer_id FROM account_access
+		                                   WHERE account_id = $1 AND role = 'OWNER' ORDER BY created_at, customer_id LIMIT 1)
+		  AND NOT EXISTS (SELECT 1 FROM account_access WHERE account_id = $1 AND is_holder)`, accountID)
+	return err
+}
+
+func (p *Postgres) Holder(ctx context.Context, accountID string) (Customer, bool, error) {
+	var c Customer
+	err := p.pool.QueryRow(ctx, `
+		SELECT c.id::text, c.kind, c.name, c.tax_id, c.created_at
+		FROM account_access x JOIN customers c ON c.id = x.customer_id WHERE x.account_id = $1 AND x.is_holder`, accountID).
+		Scan(&c.ID, &c.Kind, &c.Name, &c.TaxID, &c.CreatedAt)
+	if badInput(err) {
+		return Customer{}, false, nil
+	}
+	return c, err == nil, err
+}
+
+func (p *Postgres) SetHolder(ctx context.Context, accountID, customerID string) error {
+	err := db.InTx(ctx, p.pool, func(tx pgx.Tx) error {
+		roles, err := lockedRoles(ctx, tx, accountID)
+		if err != nil {
+			return err
+		}
+		role, found := roles[customerID]
+		if !found {
+			return ErrNotFound
+		}
+		if role != Owner {
+			return ErrInvalid
+		}
+		if _, err := tx.Exec(ctx, `UPDATE account_access SET is_holder = false WHERE account_id = $1 AND is_holder AND customer_id <> $2`, accountID, customerID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE account_access SET is_holder = true WHERE account_id = $1 AND customer_id = $2`, accountID, customerID)
+		return err
+	})
+	if badInput(err) {
 		return ErrNotFound
 	}
 	return err

@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"pixfake/wallet/internal/customer"
-	"pixfake/wallet/internal/ledger"
 	"pixfake/wallet/internal/pixkey"
 	"pixfake/wallet/internal/platform/config"
 	"pixfake/wallet/internal/platform/db"
@@ -29,7 +28,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	if err := seed.Run(ctx, ledger.New(pool), pixkey.NewPostgres(pool)); err != nil {
+	if err := seed.Run(ctx, customer.Ledger(pool), pixkey.NewPostgres(pool)); err != nil {
 		slog.Error("seed", "err", err)
 		os.Exit(1)
 	}
