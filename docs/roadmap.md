@@ -72,7 +72,7 @@ flowchart LR
 | 29 | Data lifecycle (LGPD): retention, export, anonymization | Planned |
 | 30 | Performance baseline | Planned |
 | 31 | Release engineering: images, versions, SBOM | Planned |
-| 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | In progress (32.1 to 32.6 and 32.9 done) |
+| 32 | Simulated PKI: production-like certificates, mTLS and XML signatures, at no cost | In progress (32.1 to 32.6, 32.9 done; 32.7, 32.8 and 32.10 to 32.13 open) |
 
 Phase 17 is the notification mock; the numbers 18 and up were chosen to not collide with it. Phases 18 to 32 are independent of each other and of phases 7 to 16, with these
 exceptions: 21 after 20, 24 after 18, 26 after 10, 28 and 29 after 22. Phase 32 comes **before phase 8** and takes over
@@ -163,7 +163,7 @@ published yet (checked 2026-11-23), so this phase waits for one.
 
 The wallet as the receiver of Pix Automático is in phase 10.
 
-## Phase 7: Security testing (planned)
+## Phase 7: Security testing (in progress, waves 1 to 4 done)
 
 An authorized penetration test of the wallet and the mocks, run locally and in isolation, using
 [The-Art-of-Hacking/h4cker](https://github.com/The-Art-of-Hacking/h4cker) as the methodology reference
