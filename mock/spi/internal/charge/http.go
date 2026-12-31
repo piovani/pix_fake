@@ -155,7 +155,7 @@ func (s *Service) Control() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /mock/charges", func(w http.ResponseWriter, r *http.Request) {
 		var req createRequest
-		dec := json.NewDecoder(r.Body)
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
 			fail(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
