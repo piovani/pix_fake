@@ -281,6 +281,7 @@ All branches are `0001`.
 ## Control API
 
 JSON under `/mock`, not part of Bacen's contract. Examples in the [integration guide](../../docs/integration-guide.md#the-control-api).
+The charge creation and Pix Automático JSON decoders read at most 1 MiB; an oversized JSON document returns `400` in the usual control error envelope.
 
 | | |
 |-|-|
